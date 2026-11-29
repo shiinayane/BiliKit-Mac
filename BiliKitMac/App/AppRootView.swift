@@ -41,6 +41,7 @@ struct AppRootView: View {
             danmakuComposer: window.danmakuComposer,
             commentWrite: window.commentWrite,
             authenticationModel: authenticationModel,
+            dynamicModel: window.dynamicModel,
             watchLaterModel: window.watchLaterModel,
             watchLaterSession: window.watchLaterSession,
             historyModel: historyModel,
@@ -101,8 +102,8 @@ struct AppRootView: View {
                 return
             }
             accountSessionCoordinator.publish(scope)
-            // 先通知不要求账户的来源（Browse 重启当前路由），关闭播放，再通知要求账户的来源（稍后再看、观看历史与
-            // 收藏夹清空并按需重载）；最后，当前来源所在的组在新范围下不再显示（登出时的收藏夹）就回到首页。
+            // 先通知不要求账户的来源（Browse 重启当前路由），关闭播放，再通知要求账户的来源（动态、稍后再看、观看历史、
+            // 关注与收藏夹清空并按需重载）；最后，当前来源所在的组在新范围下不再显示（登出时的收藏夹）就回到首页。
             notifyAccountSessionChange(
                 generation: accountSessionCoordinator.generation,
                 scope: scope,
@@ -235,7 +236,7 @@ struct AppRootView: View {
             .popular
         case .search:
             window.searchSession.browseActivation
-        case .watchLater, .history, .follows, .favorites:
+        case .dynamic, .watchLater, .history, .follows, .favorites:
             .inactive
         }
     }

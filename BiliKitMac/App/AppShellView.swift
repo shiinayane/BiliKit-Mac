@@ -27,6 +27,7 @@ struct AppShellView: View {
     let danmakuComposer: DanmakuComposerModel
     let commentWrite: PlaybackCommentWriteModel
     let authenticationModel: AuthenticationViewModel
+    let dynamicModel: DynamicFeedViewModel
     let watchLaterModel: WatchLaterViewModel
     let watchLaterSession: WatchLaterSession
     let historyModel: WatchHistoryViewModel
@@ -181,7 +182,7 @@ struct AppShellView: View {
             else {
                 return
             }
-            // 账户变化会替换每个来源的内容（Browse 丢弃全部工作集，稍后再看、观看历史、关注与收藏夹随账户重载），所有网格都
+            // 账户变化会替换每个来源的内容（Browse 丢弃全部工作集，动态、稍后再看、观看历史、关注与收藏夹随账户重载），所有网格都
             // 回到顶部；留住的网格还持有旧账户的卡片，一并丢弃。
             gridRetainer.discardAll()
             for tab in AppTab.allCases {
@@ -524,6 +525,17 @@ struct AppShellView: View {
                 model: browseModel,
                 gridHost: gridHost(.popular),
                 onSelect: navigationCoordinator.openPlayback(_:firstPageCIDHint:)
+            )
+        case .dynamic:
+            DynamicTabRoot(
+                title: sources[.dynamic].title,
+                model: dynamicModel,
+                accountState: authenticationModel.accountPresentationState,
+                gridHost: gridHost(.dynamic),
+                onSelect: navigationCoordinator.openPlayback,
+                onPresentAuthentication: {
+                    isAuthenticationPresented = true
+                }
             )
         case .watchLater:
             WatchLaterTabRoot(

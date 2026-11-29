@@ -285,6 +285,7 @@ func makeTestAdapters(
         uploaderProfileRepository: uploaderProfile,
         uploaderVideoRepository: UnavailableUploaderVideoRepository(),
         commentRepository: comments,
+        dynamicFeedRepository: DynamicFeedRepositoryStub(),
         historyRepository: WatchHistoryRepositoryStub(),
         watchLaterRepository: watchLater,
         watchLaterWriteRepository: watchLaterWrite,

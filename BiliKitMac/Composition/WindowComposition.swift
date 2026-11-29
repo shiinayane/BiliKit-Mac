@@ -10,7 +10,7 @@ import SwiftUI
 /// 窗口级组装：一个窗口必须同代、跨 SwiftUI `body` 重算保持稳定的整个对象图，由 `AppRootView` 在视图身份首次
 /// 出现时构造一次（`ProcessComposition.makeWindow()`）。
 ///
-/// 拥有本窗口的全部模型（浏览、视频、评论、弹幕、认证、稍后再看与稍后再看会话、观看历史、收藏夹列表与夹内页面、关注分组、关注页与
+/// 拥有本窗口的全部模型（浏览、视频、评论、弹幕、认证、动态、稍后再看与稍后再看会话、观看历史、收藏夹列表与夹内页面、关注分组、关注页与
 /// 关注关系、UP 主空间、热搜与联想、搜索会话）、账户写入的协调者与效果路由、导航协调、
 /// 来源描述与复核参与者、播放器视图、窗口图片管线、来源网格的保活、评论短链解析、评论图片预览面板与图片保存、Now Playing 与观看进度的连接，以及
 /// 经 `WindowAdapters` 拿到的具体实现。只引用进程级对象（账户会话、设置、Now Playing 控制器、搜索历史），不创建
@@ -34,6 +34,7 @@ final class WindowComposition {
     /// 播放页的「正在看」人数；停止播放（`AppPlaybackSession.stop`，关窗也经它）时 reset。
     let onlineViewerModel: VideoOnlineViewerModel
     let authenticationModel: AuthenticationViewModel
+    let dynamicModel: DynamicFeedViewModel
     let watchLaterModel: WatchLaterViewModel
     /// 稍后再看的排序、筛选与关键词；关窗与账户变化时由稍后再看来源的描述恢复默认。
     let watchLaterSession: WatchLaterSession
@@ -183,6 +184,9 @@ final class WindowComposition {
         let commentsModel = PlaybackCommentsViewModel(
             useCase: CommentUseCase(repository: adapters.commentRepository)
         )
+        let dynamicModel = DynamicFeedViewModel(
+            useCase: DynamicFeedUseCase(repository: adapters.dynamicFeedRepository)
+        )
         let watchLaterModel = WatchLaterViewModel(
             useCase: WatchLaterUseCase(repository: adapters.watchLaterRepository)
         )
@@ -200,6 +204,7 @@ final class WindowComposition {
         self.danmakuModel = danmakuModel
         self.chapterModel = chapterModel
         self.onlineViewerModel = onlineViewerModel
+        self.dynamicModel = dynamicModel
         self.watchLaterModel = watchLaterModel
         let watchLaterSession = WatchLaterSession(model: watchLaterModel)
         self.watchLaterSession = watchLaterSession
@@ -347,6 +352,7 @@ final class WindowComposition {
         self.searchSession = searchSession
         let sources = AppSources(
             browseModel: browseModel,
+            dynamicModel: dynamicModel,
             watchLaterModel: watchLaterModel,
             watchLaterSession: watchLaterSession,
             historyModel: historyModel,

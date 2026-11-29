@@ -32,6 +32,8 @@ struct WindowAdapters {
     let uploaderProfileRepository: any UploaderProfileRepository
     let uploaderVideoRepository: any UploaderVideoRepository
     let commentRepository: any CommentRepository
+    /// 关注动态流；生产实现走窗口 API 的账户读取。
+    let dynamicFeedRepository: any DynamicFeedRepository
     let historyRepository: any WatchHistoryRepository
     let watchLaterRepository: any WatchLaterRepository
     /// 稍后再看的加入与移除；生产实现走窗口 API 的账户写授权器，绑定窗口账户。
@@ -157,6 +159,7 @@ extension WindowAdapters {
             uploaderProfileRepository: contentRepository,
             uploaderVideoRepository: contentRepository,
             commentRepository: BiliCommentRepository(client: api),
+            dynamicFeedRepository: BiliDynamicFeedRepository(client: api),
             historyRepository: BiliWatchHistoryRepository(client: api),
             watchLaterRepository: BiliWatchLaterRepository(client: api),
             watchLaterWriteRepository: BiliWatchLaterWriteRepository(client: api),

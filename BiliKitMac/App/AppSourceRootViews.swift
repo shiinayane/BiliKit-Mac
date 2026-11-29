@@ -282,6 +282,29 @@ private enum LibraryToolbarText {
     }
 }
 
+/// 动态来源的 App 接线：登录门槛、刷新、加载语义与原生网格在 Library 的 `DynamicFeedView`，这里只转交账户呈现状态、
+/// 窗口级网格依赖、标题与打开登录页的动作。
+struct DynamicTabRoot: View {
+    let title: LocalizedStringResource
+    let model: DynamicFeedViewModel
+    let accountState: AccountPresentationState
+    let gridHost: NativeVideoGridHostContext
+    /// 卡片的 BVID；动态的视频不给分 P 的 CID。
+    let onSelect: (String) -> Void
+    let onPresentAuthentication: () -> Void
+
+    var body: some View {
+        DynamicFeedView(
+            model: model,
+            accountState: accountState,
+            gridHost: gridHost,
+            onSelect: onSelect,
+            onPresentAuthentication: onPresentAuthentication
+        )
+        .navigationTitle(Text(title))
+    }
+}
+
 /// 观看历史来源的 App 接线：登录门槛、刷新、加载语义与原生网格在 Library 的 `WatchHistoryView`，这里只转交
 /// 账户呈现状态、窗口级网格依赖、标题与打开登录页的动作。
 struct HistoryTabRoot: View {

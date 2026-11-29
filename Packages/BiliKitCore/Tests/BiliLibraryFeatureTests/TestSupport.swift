@@ -1,6 +1,7 @@
 import BiliApplication
 import BiliModels
 import Foundation
+import Testing
 
 @testable import BiliLibraryFeature
 
@@ -238,5 +239,37 @@ actor WatchLaterRepositoryStub: WatchLaterRepository {
     func releaseCall(_ call: Int) {
         releasedCalls.insert(call)
         releaseWaiters.removeValue(forKey: call)?.resume()
+    }
+}
+
+/// 一条视频动态：动态 ID 与视频的 BV 号分开给，重复视频也能有不同的动态。
+func dynamicItem(id: String, bvid: String) throws -> DynamicItem {
+    DynamicItem(
+        id: try #require(DynamicID(rawValue: id)),
+        content: DynamicContent(
+            author: DynamicAuthor(memberID: 1, name: "动态作者"),
+            body: .video(DynamicVideo(bvid: bvid, title: "动态视频 \(bvid)"))
+        ),
+        stats: DynamicStats(forwardCount: 0, commentCount: 0, likeCount: 0, viewerLiked: false)
+    )
+}
+
+/// 本 target 唯一的动态流仓库替身：按序返回结果并记录请求的游标；未读数恒为 0。
+actor DynamicFeedRepositoryStub: DynamicFeedRepository {
+    private var results: [Result<DynamicFeedRemotePage, any Error>]
+    private(set) var cursors: [DynamicFeedCursor] = []
+
+    init(results: [Result<DynamicFeedRemotePage, any Error>]) {
+        self.results = results
+    }
+
+    func page(_ cursor: DynamicFeedCursor) async throws -> DynamicFeedRemotePage {
+        cursors.append(cursor)
+        guard !results.isEmpty else { throw ContentApplicationError.invalidResponse }
+        return try results.removeFirst().get()
+    }
+
+    func unreadCount() async throws -> Int {
+        0
     }
 }

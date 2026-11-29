@@ -71,7 +71,7 @@ struct LibraryVideoListLoadedSurface<Item: Sendable & Equatable, Cursor: Equatab
     }
 }
 
-/// 已登录时的资料库列表主区：视频列表（观看历史、稍后再看）与关注页共用。
+/// 已登录时的资料库列表主区：视频列表（观看历史、稍后再看、动态）与关注页共用。
 ///
 /// 按 `LibraryVideoListModel` 的状态显示加载中、空页、失败页或原生网格，叠加刷新与分页状态胶囊；凭据失败的说明按模型的
 /// 账户复核进度区分。
@@ -240,7 +240,7 @@ struct LibraryListContentView<
     }
 }
 
-/// 视频列表（观看历史、稍后再看）的网格：视频卡片按位置缓存，卡片菜单取 `LibraryVideoCardMenu`，写入口来自 App 注入的
+/// 视频列表（观看历史、稍后再看、动态）的网格：视频卡片按位置缓存，卡片菜单取 `LibraryVideoCardMenu`，写入口来自 App 注入的
 /// 环境 `videoCardAccountWriting`；滚动位置、回顶请求与图片管线由根视图从 App 窗口转交。
 struct LibraryVideoGrid<Item: Sendable & Equatable>: View {
     @Environment(\.openURL) private var openURL
@@ -248,18 +248,21 @@ struct LibraryVideoGrid<Item: Sendable & Equatable>: View {
     let items: [Item]
     let tailState: NativeVideoGridTailState
     let accessibilityLabel: String
-    let card: (Item) -> NativeVideoCardPresentation
-    /// 卡片菜单的稍后再看写操作：稍后再看页是移除，观看历史是加入。
+    /// 条目到卡片；返回 nil 的条目不出卡片（动态里没有视频主体的条目）。
+    ///
+    /// 空页、显式继续与加载更多仍按模型的条目判断，不按卡片数：全部条目都不出卡片的一页显示为空网格而不是空态。
+    let card: (Item) -> NativeVideoCardPresentation?
+    /// 卡片菜单的稍后再看写操作：稍后再看页是移除，观看历史与动态是加入。
     let watchLaterAction: NativeVideoCardMenu.WatchLaterAction
     let gridHost: NativeVideoGridHostContext
     let onNearEnd: () -> Void
     let onSelect: (String) -> Void
-    /// 卡片展示数据按位置缓存，加载更多时只格式化新追加的条目，见 `NativeVideoCardCache`。
-    @State private var cards = NativeVideoCardCache<Item>()
+    /// 卡片展示数据按条目位置缓存（含不出卡片的条目），加载更多时只格式化新追加的条目，见 `NativeGridCardCache`。
+    @State private var cards = NativeGridCardCache<Item, NativeVideoCardPresentation?>()
 
     var body: some View {
         NativeVideoGridView(
-            items: cards.cards(for: items, make: card),
+            items: cards.cards(for: items, make: card).compactMap(\.self),
             accessibilityLabel: accessibilityLabel,
             tailState: tailState,
             host: gridHost,

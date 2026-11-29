@@ -10,6 +10,8 @@ enum AppTab: Hashable, CaseIterable {
     case search
     case home
     case popular
+    /// 动态：关注的人的视频投稿；在顶部无标题的一组里，但只按账户读取，未登录时是登录门槛。
+    case dynamic
     case watchLater
     case history
     /// 关注：侧栏「关注」组里「全部关注」与每个分组一行（`AppSidebarSelection.item`），选中的行记在关注会话里。

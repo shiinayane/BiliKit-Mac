@@ -3,7 +3,7 @@ import BiliUI
 import BiliVideoCollectionUI
 import SwiftUI
 
-/// 资料库列表来源（观看历史、稍后再看）共用的根视图：按账户呈现状态显示登录门槛，已登录时显示列表内容与
+/// 资料库列表来源（观看历史、稍后再看、动态）共用的根视图：按账户呈现状态显示登录门槛，已登录时显示列表内容与
 /// 原生网格，把页面可见性连接到 ViewModel 的加载与路由停用语义，并在工具栏提供刷新。
 ///
 /// `.task` 只在已登录、列表内容出现时触发并等待模型当前请求。真正的来源 Tab 停用由 App composition
@@ -15,8 +15,9 @@ import SwiftUI
 struct LibraryVideoListView<Item: Sendable & Equatable, Cursor: Equatable & Sendable>: View {
     let model: LibraryVideoListModel<Item, Cursor>
     let text: LibraryVideoListText
-    let card: (Item) -> NativeVideoCardPresentation
-    /// 卡片菜单的稍后再看写操作：稍后再看页是移除，观看历史是加入。
+    /// 条目到卡片；返回 nil 的条目不出卡片（见 `LibraryVideoGrid.card`）。
+    let card: (Item) -> NativeVideoCardPresentation?
+    /// 卡片菜单的稍后再看写操作：稍后再看页是移除，观看历史与动态是加入。
     let watchLaterAction: NativeVideoCardMenu.WatchLaterAction
     let accountState: AccountPresentationState
     let gridHost: NativeVideoGridHostContext
@@ -70,7 +71,7 @@ struct LibraryVideoListView<Item: Sendable & Equatable, Cursor: Equatable & Send
     }
 }
 
-/// 资料库来源（观看历史、稍后再看、收藏夹）共用的外壳：按账户呈现状态显示登录门槛，已登录时显示来源内容，并在工具栏
+/// 资料库来源（观看历史、稍后再看、动态、收藏夹）共用的外壳：按账户呈现状态显示登录门槛，已登录时显示来源内容，并在工具栏
 /// primaryAction 组里依次放来源给的控件（稍后再看与收藏夹的排序等，由 App 宿主）与刷新按钮，同一组保证顺序。
 ///
 /// 只负责排版；加载、刷新与内容状态归来源的模型，登录与账号页面由 App 注入的 `onPresentAuthentication` 打开。

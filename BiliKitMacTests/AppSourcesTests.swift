@@ -6,7 +6,7 @@ import Testing
 
 @testable import BiliKit
 
-/// 每个来源恰好一份描述，侧栏按固定的组顺序分段、组内按 case 顺序排列；只有稍后再看、观看历史、关注与收藏夹要求账户，
+/// 每个来源恰好一份描述，侧栏按固定的组顺序分段、组内按 case 顺序排列；只有动态、稍后再看、观看历史、关注与收藏夹要求账户，
 /// 离开、换号与关窗的停用与清理经描述作用到来源的模型；侧栏选择值在来源与关注、收藏夹的行之间映射，登出时离开只在登录后
 /// 显示的组回到首页。
 @Suite(.timeLimit(.minutes(1)))
@@ -23,12 +23,12 @@ struct AppSourcesTests {
         }
         #expect(
             sources.ordered.filter(\.requiresAccount).map(\.id) == [
-                .watchLater, .history, .follows, .favorites
+                .dynamic, .watchLater, .history, .follows, .favorites
             ]
         )
     }
 
-    /// 顶部无标题的一组是搜索、首页、热门，带标题的「资料库」组依次是稍后再看、观看历史，之后是只在登录后显示的
+    /// 顶部无标题的一组是搜索、首页、热门、动态（动态要求账户，但未登录也显示），带标题的「资料库」组依次是稍后再看、观看历史，之后是只在登录后显示的
     /// 「关注」与「收藏夹」组；侧栏顺序就是各段依次展开。
     @Test
     func sidebarGroupsSourcesUnderFixedSections() {
@@ -37,7 +37,8 @@ struct AppSourcesTests {
         #expect(sources.sections.map(\.group) == [.browse, .library, .follows, .favorites])
         #expect(
             sources.sections.map { $0.sources.map(\.id) } == [
-                [.search, .home, .popular], [.watchLater, .history], [.follows], [.favorites]
+                [.search, .home, .popular, .dynamic], [.watchLater, .history], [.follows],
+                [.favorites]
             ]
         )
         #expect(sources.ordered.map(\.id) == sources.sections.flatMap { $0.sources.map(\.id) })
@@ -105,6 +106,7 @@ struct AppSourcesTests {
         (.favorites, .signedIn(accountID: nil), .favorites),
         (.follows, .signedOut, .home),
         (.follows, .signedIn(accountID: 8), .follows),
+        (.dynamic, .signedOut, .dynamic),
         (.watchLater, .signedOut, .watchLater),
         (.history, .signedOut, .history)
     ])
@@ -188,6 +190,22 @@ struct AppSourcesTests {
 
         sources.resetAccountContent()
         #expect(historyModel.state == .idle)
+    }
+
+    /// 动态的描述跟随它的模型：刷新代次是模型的加载成功代次，换号前的清理作用到模型。
+    @Test
+    func dynamicDescriptorFollowsItsModel() async {
+        let dynamicModel = DynamicFeedViewModel(
+            useCase: DynamicFeedUseCase(repository: DynamicFeedRepositoryStub())
+        )
+        let sources = makeSources(dynamicModel: dynamicModel)
+
+        dynamicModel.loadIfNeeded()
+        await dynamicModel.waitForCurrentTask()
+        #expect(sources[.dynamic].refreshGeneration() == 1)
+
+        sources.resetAccountContent()
+        #expect(dynamicModel.state == .idle)
     }
 
     /// 离开稍后再看或观看历史时，只把离开的那个来源的凭据类失败恢复为 idle。
@@ -301,6 +319,9 @@ struct AppSourcesTests {
     }
 
     private func makeSources(
+        dynamicModel: DynamicFeedViewModel = DynamicFeedViewModel(
+            useCase: DynamicFeedUseCase(repository: DynamicFeedRepositoryStub())
+        ),
         watchLaterModel: WatchLaterViewModel = WatchLaterViewModel(
             useCase: WatchLaterUseCase(repository: WatchLaterRepositoryStub())
         ),
@@ -318,6 +339,7 @@ struct AppSourcesTests {
     ) -> AppSources {
         AppSources(
             browseModel: browseModel,
+            dynamicModel: dynamicModel,
             watchLaterModel: watchLaterModel,
             watchLaterSession: watchLaterSession ?? WatchLaterSession(model: watchLaterModel),
             historyModel: historyModel,

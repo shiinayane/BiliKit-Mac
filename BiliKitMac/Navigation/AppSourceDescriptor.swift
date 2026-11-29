@@ -8,7 +8,7 @@ import Foundation
 /// 每个来源在 `AppSources.init` 的穷尽 switch 里必须给出所属的组。组只决定侧栏怎样分段、是否带标题、是否可折叠与
 /// 未登录时是否显示，不改变来源的停用、账户变化与清理语义。
 enum AppSourceGroup: CaseIterable {
-    /// 顶部不带标题的一组：搜索、首页、热门。
+    /// 顶部不带标题的一组：搜索、首页、热门、动态；动态要求账户，未登录时仍显示、点开是登录门槛。
     case browse
     /// 「资料库」：只属于当前账户的个人列表（稍后再看、观看历史）。
     case library
@@ -60,7 +60,7 @@ struct AppSourceDescriptor: Identifiable {
     let requiresAccount: Bool
     /// 内容被整体替换的代次；`AppShellView` 在它前进时只把这个来源的网格滚回顶部。
     ///
-    /// 按各来源现有语义透传：推荐、热门与搜索只在原地刷新成功时前进，稍后再看、观看历史与关注每次加载成功（含首次加载、
+    /// 按各来源现有语义透传：推荐、热门与搜索只在原地刷新成功时前进，动态、稍后再看、观看历史与关注每次加载成功（含首次加载、
     /// 换行、换排序或关键词）都前进，收藏夹每次整体替换成功（选夹、换夹、翻页、换排序或关键词、刷新）都前进。
     let refreshGeneration: @MainActor () -> UInt64
     /// 从本来源切到另一个来源时调用一次；推荐、热门与搜索的停用由 Browse 激活（`AppRootView.browseActivation`）
@@ -74,11 +74,11 @@ struct AppSourceDescriptor: Identifiable {
     let synchronizeAccountSession: @MainActor (AccountSessionChange) -> Void
     /// 绑定本来源的账户复核参与者：只在本来源是当前来源时收到复核结果（`AccountRevalidationParticipants`）。
     ///
-    /// 稍后再看、观看历史、关注页与收藏夹的夹内页面复核成功后会加载，不在本页时不能让它在后台读取账户内容。不绑定来源
+    /// 动态、稍后再看、观看历史、关注页与收藏夹的夹内页面复核成功后会加载，不在本页时不能让它在后台读取账户内容。不绑定来源
     /// 的参与者（视频、弹幕、评论、UP 主空间、三个来源共用的 Browse，以及侧栏常驻的收藏夹列表与关注分组）由
     /// `WindowComposition` 另行登记；侧栏的这两组是例外：它们是侧栏行的元数据，窗口已登录就读取（见 SECURITY-MODEL §3）。
     let revalidationParticipant: (any AccountRevalidationParticipant)?
-    /// 取消本来源自己的请求并丢弃自己的内容（搜索的草稿与热搜、稍后再看的列表与条件、观看历史、关注的分组、选中的行、
+    /// 取消本来源自己的请求并丢弃自己的内容（搜索的草稿与热搜、动态、稍后再看的列表与条件、观看历史、关注的分组、选中的行、
     /// 条件与列表、收藏夹的列表、选择、条件与夹内内容）。
     ///
     /// 由 `AppSources` 调用：关窗时对所有来源，其他窗口换号时只对 `requiresAccount` 的来源。推荐、热门与搜索
@@ -121,6 +121,7 @@ struct AppSources {
 
     init(
         browseModel: BrowseViewModel,
+        dynamicModel: DynamicFeedViewModel,
         watchLaterModel: WatchLaterViewModel,
         watchLaterSession: WatchLaterSession,
         historyModel: WatchHistoryViewModel,
@@ -186,6 +187,25 @@ struct AppSources {
                     revalidationParticipant: nil,
                     // 推荐与热门只有共用的 Browse 工作集，没有自己的内容。
                     reset: {}
+                )
+            case .dynamic:
+                AppSourceDescriptor(
+                    id: tab,
+                    title: "动态",
+                    systemImage: "dot.radiowaves.left.and.right",
+                    group: .browse,
+                    itemSelection: nil,
+                    requiresAccount: true,
+                    refreshGeneration: { dynamicModel.successfulReloadGeneration },
+                    deactivate: dynamicModel.deactivateRoute,
+                    synchronizeAccountSession: {
+                        dynamicModel.synchronizeAuthenticationSession(
+                            scope: $0.scope,
+                            isCurrentRoute: $0.isCurrentRoute
+                        )
+                    },
+                    revalidationParticipant: dynamicModel,
+                    reset: dynamicModel.reset
                 )
             case .watchLater:
                 AppSourceDescriptor(

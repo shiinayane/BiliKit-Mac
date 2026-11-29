@@ -154,6 +154,21 @@ struct FeedRepositoryStub: FeedRepository {
     }
 }
 
+/// 动态流 port 的唯一测试替身：给了 `error` 时每次读取都失败，否则返回到底的空页；未读数恒为 0。
+struct DynamicFeedRepositoryStub: DynamicFeedRepository {
+    var error: ContentApplicationError?
+
+    func page(_ cursor: DynamicFeedCursor) async throws -> DynamicFeedRemotePage {
+        if let error { throw error }
+        return DynamicFeedRemotePage(items: [], rowCount: 0, nextOffset: nil)
+    }
+
+    func unreadCount() async throws -> Int {
+        if let error { throw error }
+        return 0
+    }
+}
+
 /// 观看历史 port 的唯一测试替身：给了 `error` 时每次读取都失败，否则返回空页。
 struct WatchHistoryRepositoryStub: WatchHistoryRepository {
     var error: ContentApplicationError?

@@ -1,0 +1,25 @@
+import BiliApplication
+import BiliModels
+
+/// 动态页的 ViewModel：资料库列表的共用状态机，游标是列表种类加接口给的 offset。
+public typealias DynamicFeedViewModel = LibraryVideoListModel<DynamicItem, DynamicFeedCursor>
+
+extension LibraryVideoListModel where Item == DynamicItem, Cursor == DynamicFeedCursor {
+    /// 按 offset 翻页、按动态 ID 去重，无进展页交给用户显式继续。
+    ///
+    /// 一页的条目全被 adapter 丢掉（折叠或解码失败）时仍有下一页游标：保留它、显示显式继续，不静默停在这里；到底判断在
+    /// `DynamicFeedUseCase`。列表种类是第一页游标的一部分：第一页固定是「视频」列表（`firstPageCursor`），下一页沿用本页
+    /// 的种类。接口不给总数，所以不传每页条数。游标缺失按无效请求失败。
+    public convenience init(useCase: DynamicFeedUseCase) {
+        self.init(
+            stallPolicy: .requireManualContinue,
+            pageSize: nil,
+            firstPageCursor: { DynamicFeedCursor(filter: .video) },
+            bvid: \.id.rawValue,
+            load: { cursor in
+                guard let cursor else { throw ContentApplicationError.invalidRequest }
+                return (try await useCase.page(cursor), nil)
+            }
+        )
+    }
+}
