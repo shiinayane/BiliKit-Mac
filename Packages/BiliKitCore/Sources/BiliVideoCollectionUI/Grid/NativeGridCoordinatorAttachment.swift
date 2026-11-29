@@ -13,6 +13,7 @@ extension NativeGridView.Coordinator {
         DispatchQueue.main.async { [weak self] in
             guard let self, !self.isDetached else { return }
             self.resizeDocument()
+            self.resumeMeasuredRefinementIfNeeded()
             self.restorePendingOffsetIfPossible()
             self.viewportDidChange()
         }
@@ -31,6 +32,7 @@ extension NativeGridView.Coordinator {
         recordCurrentScrollOffset(requireAttachedWindow: false)
         persistScrollOffset()
         isDetached = true
+        refinement.cancel()
         // 被切断的手势收不到结束通知；不清掉的话挂回后会一直当作实时滚动，跳过锚点恢复。
         isLiveScrolling = false
         hover.forgetHoveredItem()
@@ -146,6 +148,7 @@ extension NativeGridView.Coordinator {
         recordCurrentScrollOffset(requireAttachedWindow: false)
         persistScrollOffset()
         isReset = true
+        refinement.cancel()
         decorationHost.reset()
         images.release()
         hover.forgetHoveredItem()

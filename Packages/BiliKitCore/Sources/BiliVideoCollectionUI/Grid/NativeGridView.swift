@@ -11,7 +11,8 @@ import SwiftUI
 /// 不可激活的卡片（`NativeGridCardPresentation.isActivatable` 为 false）不能被鼠标选中或按下高亮，点击、回车、空格与
 /// 读屏按下都不回调 `onSelect`；键盘方向键仍可把选择停在上面。`cardMenu` 是来源按卡片给出的菜单
 /// （`NativeVideoCardMenu`），右键与读屏操作共用。`bottomInset` 是末行下方为悬浮控件（收藏夹的页码条）额外留出的
-/// 高度，布局与内容高度共用这个值。列数、卡片尺寸与间距取 `Kind.geometry`。
+/// 高度，布局与内容高度共用这个值。排法取 `Kind.layoutStyle`：多列网格的列数、卡片尺寸与间距取它的
+/// `CardGridGeometry`，测高单列的行高取 `Kind.measuredHeight(of:width:)`。
 package struct NativeGridView<Kind: NativeGridCardKind>: NSViewRepresentable {
     package typealias Presentation = Kind.Item.Presentation
 
@@ -72,20 +73,13 @@ package struct NativeGridView<Kind: NativeGridCardKind>: NSViewRepresentable {
 
         let scrollView = NativeVideoGridScrollView()
         let clipView = NativeVideoGridClipView()
-        let collectionView = NativeVideoCollectionView(geometry: Kind.geometry)
-        /// 组合布局：section provider 按容器宽度重算这一节，宽度一变由系统自己失效重排，卡片尺寸从不落后于视口宽度。
+        let collectionView = NativeVideoCollectionView(layoutStyle: Kind.layoutStyle)
+        /// 按排法建的布局（`makeLayout()`）：多列网格是组合布局，测高单列是 `NativeMeasuredColumnLayout`。
+        lazy var layout: NSCollectionViewLayout = makeLayout()
+        /// 测高单列改宽度后的分批精测；多列网格不用它。
         ///
-        /// 不用流式布局加 `sizeForItemAt`：流式布局在宽度变化时先按旧卡片尺寸重排，要等网格手动失效才换新尺寸，
-        /// 两者之间按旧尺寸排出少一列的错列。provider 另外读 `bottomInset`，它不属于布局环境，变化时由 `update`
-        /// 手动失效。
-        lazy var layout = NSCollectionViewCompositionalLayout {
-            [weak self] _, environment in
-            Kind.geometry.layoutSection(
-                forWidth: environment.container.effectiveContentSize.width,
-                bottomInset: self?.bottomInset ?? 0,
-                topInset: self?.decorationHost.topInset ?? 0
-            )
-        }
+        /// 改宽度、摘下与 `reset()` 时取消。
+        let refinement = NativeMeasuredColumnRefinementScheduler()
         var images: NativeVideoGridHeldImages
         var dataSource: NSCollectionViewDiffableDataSource<Int, String>?
         var contents: NativeCardContents<Presentation>

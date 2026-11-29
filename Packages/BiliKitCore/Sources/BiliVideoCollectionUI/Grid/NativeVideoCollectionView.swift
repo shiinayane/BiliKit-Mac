@@ -6,11 +6,11 @@ import BiliUI
 /// 只由 `NativeGridView` 创建，各种卡片共用；用 AppKit 的理由见 ARCHITECTURE「原生 AppKit 集合视图」。
 @MainActor
 final class NativeVideoCollectionView: NativeVideoCardCollectionView {
-    /// 所在网格的几何；上下方向键按它的列数移动，与组合布局的每行张数同源。
-    private let geometry: CardGridGeometry
+    /// 所在网格的排法；上下方向键按它的每行张数移动，与布局同源。
+    private let layoutStyle: NativeGridLayoutStyle
 
-    init(geometry: CardGridGeometry) {
-        self.geometry = geometry
+    init(layoutStyle: NativeGridLayoutStyle) {
+        self.layoutStyle = layoutStyle
         super.init(frame: .zero)
     }
 
@@ -107,7 +107,7 @@ final class NativeVideoCollectionView: NativeVideoCardCollectionView {
         }
         if let delta = NativeVideoCollectionKeys.selectionDelta(
             for: event,
-            rowLength: geometry.columnCount(for: bounds.width)
+            rowLength: layoutStyle.rowLength(forWidth: bounds.width)
         ), numberOfItems(inSection: 0) > 0 {
             let visibleStart = firstVisibleItem()?.indexPath?.item ?? 0
             let current = selectionIndexPaths.first?.item ?? visibleStart

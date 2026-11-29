@@ -49,19 +49,38 @@ package protocol NativeGridCardItem: NativeCardCollectionItem {
     )
 }
 
-/// `NativeGridView` 的一种卡片：集合项（连同它的展示值）与网格几何。
+/// `NativeGridView` 的一种卡片：集合项（连同它的展示值）与排法。
 ///
 /// 网格自己拥有保活、滚动位置恢复、近尾翻页、尾部状态、顶部附加视图、回顶与键盘选择；卡片种类只给出这两样，
-/// 读屏描述、取图与外观都在集合项里，菜单由调用方按展示值经 `cardMenu` 给出。
-package protocol NativeGridCardKind {
+/// 读屏描述、取图与外观都在集合项里，菜单由调用方按展示值经 `cardMenu` 给出。排法是测高单列的种类另给
+/// `measuredHeight(of:width:)`。
+///
+/// `SendableMetatype`：网格在主线程的属性初始化里读 `layoutStyle`，种类的遵从不能是隔离的。
+package protocol NativeGridCardKind: SendableMetatype {
     associatedtype Item: NativeGridCardItem
 
-    static var geometry: CardGridGeometry { get }
+    static var layoutStyle: NativeGridLayoutStyle { get }
+
+    /// 测高单列里一张卡片在 `width` 下的高度；网格每次排到它（含改宽度后的精测）都调用，实现自己负责缓存。
+    ///
+    /// 只有 `layoutStyle` 是 `.measuredColumn` 的种类会被调用，多列网格的种类用默认实现。
+    @MainActor
+    static func measuredHeight(of presentation: Item.Presentation, width: CGFloat) -> CGFloat
+}
+
+extension NativeGridCardKind {
+    @MainActor
+    package static func measuredHeight(
+        of presentation: Item.Presentation,
+        width: CGFloat
+    ) -> CGFloat {
+        1
+    }
 }
 
 /// 视频卡片：BiliUI 的 `CardGridGeometry.video` 与加载骨架共用。
 package enum NativeVideoCardKind: NativeGridCardKind {
     package typealias Item = NativeVideoCollectionItem
 
-    package static var geometry: CardGridGeometry { .video }
+    package static var layoutStyle: NativeGridLayoutStyle { .cards(.video) }
 }

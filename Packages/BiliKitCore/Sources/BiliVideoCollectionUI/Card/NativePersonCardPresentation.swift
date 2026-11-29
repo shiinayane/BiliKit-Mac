@@ -48,7 +48,7 @@ package struct NativePersonCardPresentation: NativeGridCardPresentation {
 package enum NativePersonCardKind: NativeGridCardKind {
     package typealias Item = NativePersonCollectionItem
 
-    package static var geometry: CardGridGeometry { .person }
+    package static var layoutStyle: NativeGridLayoutStyle { .cards(.person) }
 }
 
 extension CardGridGeometry {

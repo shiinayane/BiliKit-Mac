@@ -338,11 +338,9 @@ struct PlaybackSidebarScrollAnchorTests: PlaybackSidebarFixtures {
     @Test
     @MainActor
     func resizeEstimatesImmediatelyAndRefinesAtMostThirtyTwoRowsPerBatch() {
-        let layout = NativePlaybackSidebarLayout()
-        let collectionView = NSCollectionView(
-            frame: NSRect(x: 0, y: 0, width: 440, height: 600)
-        )
-        collectionView.collectionViewLayout = layout
+        let host = MeasuredLayoutHost()
+        let layout = host.layout
+        let collectionView = host.collectionView
         let subject = CommentSubjectIdentity.video(aid: 700_001)
         let entries = (0..<80).map { index in
             NativePlaybackSidebarLayout.Entry(
@@ -358,7 +356,7 @@ struct PlaybackSidebarScrollAnchorTests: PlaybackSidebarFixtures {
             measurements += 1
             return 80 + width.truncatingRemainder(dividingBy: 7)
         }
-        layout.update(entries: entries)
+        host.show(entries)
         layout.prepare()
         #expect(measurements == 80)
 
@@ -381,11 +379,8 @@ struct PlaybackSidebarScrollAnchorTests: PlaybackSidebarFixtures {
     @Test
     @MainActor
     func commentAppendMeasuresOnlyNewRowsAndTheMovedFooter() {
-        let layout = NativePlaybackSidebarLayout()
-        let collectionView = NSCollectionView(
-            frame: NSRect(x: 0, y: 0, width: 440, height: 600)
-        )
-        collectionView.collectionViewLayout = layout
+        let host = MeasuredLayoutHost()
+        let layout = host.layout
         let subject = CommentSubjectIdentity.video(aid: 700_001)
         let first = NativePlaybackSidebarLayout.Entry(
             indexPath: IndexPath(item: 0, section: 0),
@@ -409,11 +404,11 @@ struct PlaybackSidebarScrollAnchorTests: PlaybackSidebarFixtures {
             return 80
         }
 
-        layout.update(entries: [first, oldFooter])
+        host.show([first, oldFooter])
         layout.prepare()
         #expect(measurements == 2)
-        layout.update(
-            entries: [first, second, movedFooter],
+        host.show(
+            [first, second, movedFooter],
             invalidating: [second.itemID, movedFooter.itemID]
         )
         layout.prepare()
@@ -428,11 +423,9 @@ struct PlaybackSidebarScrollAnchorTests: PlaybackSidebarFixtures {
     @Test
     @MainActor
     func commentAppendPreservesPendingPrefixRefinementAfterResize() {
-        let layout = NativePlaybackSidebarLayout()
-        let collectionView = NSCollectionView(
-            frame: NSRect(x: 0, y: 0, width: 440, height: 600)
-        )
-        collectionView.collectionViewLayout = layout
+        let host = MeasuredLayoutHost()
+        let layout = host.layout
+        let collectionView = host.collectionView
         let subject = CommentSubjectIdentity.video(aid: 700_001)
         let first = NativePlaybackSidebarLayout.Entry(
             indexPath: IndexPath(item: 0, section: 0),
@@ -455,7 +448,7 @@ struct PlaybackSidebarScrollAnchorTests: PlaybackSidebarFixtures {
             measurements += 1
             return 80
         }
-        layout.update(entries: [first, oldFooter])
+        host.show([first, oldFooter])
         layout.prepare()
 
         collectionView.frame.size.width = 520
@@ -464,8 +457,8 @@ struct PlaybackSidebarScrollAnchorTests: PlaybackSidebarFixtures {
         #expect(layout.pendingRefinementIndexes == IndexSet(integersIn: 0..<2))
         #expect(measurements == 2)
 
-        layout.update(
-            entries: [first, second, movedFooter],
+        host.show(
+            [first, second, movedFooter],
             invalidating: [second.itemID, movedFooter.itemID]
         )
         layout.prepare()
@@ -651,5 +644,43 @@ struct PlaybackSidebarScrollAnchorTests: PlaybackSidebarFixtures {
         )
         #expect(otherEntry.rootView.scrollView.documentVisibleRect.minY <= 1)
         otherEntry.tearDown()
+    }
+}
+
+/// 布局单元测试的宿主：集合视图只靠一个报条目数的数据源，`show` 把条目交给布局、再把同样条数交给集合视图，与生产里
+/// 先交条目、再应用快照的顺序相同（布局按集合视图认的条目数排版）。
+@MainActor
+private final class MeasuredLayoutHost: NSObject, NSCollectionViewDataSource {
+    let layout = NativePlaybackSidebarLayout()
+    let collectionView = NSCollectionView(frame: NSRect(x: 0, y: 0, width: 440, height: 600))
+    private var itemCount = 0
+
+    override init() {
+        super.init()
+        collectionView.collectionViewLayout = layout
+        collectionView.dataSource = self
+    }
+
+    func show(
+        _ entries: [NativePlaybackSidebarLayout.Entry],
+        invalidating itemIDs: Set<NativePlaybackSidebarItemID> = []
+    ) {
+        layout.update(entries: entries, invalidating: itemIDs)
+        itemCount = entries.count
+        collectionView.reloadData()
+    }
+
+    func collectionView(
+        _ collectionView: NSCollectionView,
+        numberOfItemsInSection section: Int
+    ) -> Int {
+        itemCount
+    }
+
+    func collectionView(
+        _ collectionView: NSCollectionView,
+        itemForRepresentedObjectAt indexPath: IndexPath
+    ) -> NSCollectionViewItem {
+        NSCollectionViewItem()
     }
 }
