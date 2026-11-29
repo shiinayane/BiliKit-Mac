@@ -3,6 +3,7 @@ import BiliAPI
 import BiliApplication
 import BiliAuth
 import BiliAuthFeature
+import BiliCommentsUI
 import BiliDanmaku
 import BiliModels
 import BiliPlayback

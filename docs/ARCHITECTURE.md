@@ -43,6 +43,8 @@ BiliKit App（Composition Root、AppKit/AVKit 宿主、Sparkle）
  ├─ BiliAuthFeature ────────┘         ^ ports
  │    (全部 Feature ─> BiliUI ─> BiliApplication / SwiftUI)
  │    (Browse/VideoDetail/Library ─> BiliVideoCollectionUI)
+ │    (VideoDetail ─> BiliCommentsUI)
+ ├─ BiliCommentsUI ─> BiliApplication / BiliUI / BiliVideoCollectionUI / AppKit
  ├─ BiliVideoCollectionUI ─> BiliUI / AppKit
  ├─ BiliAPI ──────┐
  ├─ BiliAuth ─────┼─> BiliApplication / BiliModels / BiliNetworking
@@ -63,10 +65,11 @@ BiliNetworking 不依赖任何 Bili 模块
 | `BiliPlayback` | DASH→HLS bridge、loopback server、SIDX、`AVPlayerEngine`、线路偏好与测速 | `BiliAPI`、`BiliAuth` |
 | `BiliDanmaku` | 弹幕会话与分段缓存、车道布局、按媒体时间的 materializer、Core Animation renderer。`Session/`、`Layout/`、`Presentation/` 是纯逻辑，渲染框架只在 `Rendering/` | `BiliAPI`、`BiliAuth`、`BiliNetworking`、`BiliPlayback`、Feature、SwiftUI |
 | `Bili*Feature` | SwiftUI View 与 `@MainActor` ViewModel：Browse（推荐、热门、搜索）、Library（观看历史、稍后再看、收藏夹）、Auth（扫码登录、登出与账户投影的来源）。来源条目到卡片的网格包装在拥有该来源的 Feature | adapter target、其他 Feature、直接 import AppKit/AVKit/AVFoundation |
-| `BiliVideoDetailFeature` | 播放页、侧栏上下文层的 UP 主空间预览与右侧的整页空间页（页面由 App 构造，其他 Feature 经 App 的导航打开它）：视频与分 P 意图、续播与链接起播、评论、弹幕设置、空间投稿，以及这些页面的呈现投影与 AppKit 视图（播放侧栏、评论图片预览、相关推荐横排、空间列表）。导航给出的选择意图怎样落到当前视频、失败后由谁重试，以及播放页失败的文案与是否可重试，只在这里 | 同其他 Feature，但可 import AppKit、CoreText（评论排版）与 ImageIO（动图逐帧解码）；不依赖 AVKit/AVFoundation、网络与 adapter；下载、校验、首帧解码、动图门槛与缓存只在 App 管线 |
+| `BiliVideoDetailFeature` | 播放页、侧栏上下文层的 UP 主空间预览与右侧的整页空间页（页面由 App 构造，其他 Feature 经 App 的导航打开它）：视频与分 P 意图、续播与链接起播、弹幕设置、空间投稿，以及这些页面的呈现投影与 AppKit 视图（播放侧栏、相关推荐横排、空间列表）；侧栏里的评论区用 BiliCommentsUI 的条目与 ViewModel。导航给出的选择意图怎样落到当前视频、失败后由谁重试，以及播放页失败的文案与是否可重试，只在这里 | 同其他 Feature，但可 import AppKit 与 BiliCommentsUI；不依赖 AVKit/AVFoundation、网络与 adapter |
 | `BiliUI` | Feature 共享的 SwiftUI 呈现：卡片与网格几何、骨架、状态胶囊、页码条、失败视图与文案、登录门槛、格式化、B 站图片缩略地址、临时反馈的读屏通告（全仓唯一入口，App 的播放器浮层也用它）；自己的字符串目录。默认 `package`，App 直接使用的才 `public`；无 library product | 除 Foundation、SwiftUI、BiliApplication 外的任何模块（含 BiliModels、AppKit 与其他 Feature） |
 | `BiliVideoCollectionUI` | 网格与横排共用的 AppKit 卡片（视频卡片、关注列表的人物卡片）、按卡片种类泛型的原生网格及其状态（回顶、锚点、准备区域）、集合视图的悬停、键盘与通知观察、可点条目的悬停与按下外观（卡片与 UP 主空间投稿行共用）与网格卡片共用的交互状态、大会员名字配色 `NativeMemberNameColor`（评论、播放侧栏与空间页头部也用）、图片淡入、近尾分页、内容差异、按内容测高的单列布局与它的分批精测（`NativeMeasuredColumnLayout`，播放侧栏与测高单列的网格共用；行高测量与缓存归调用方）、卡片取图 port `NativeVideoImageLoading` 与网格从窗口拿到的依赖 `NativeVideoGridHostContext`。App 用到的为 `public`，只有 Feature 用到的为 `package` | 除 BiliUI 外的 Bili 模块（含 BiliNetworking、adapter 与 Feature）；图片下载与缓存只经 port 注入 |
-| App `BiliKitMac` | composition root（`Composition/` 的进程级与窗口级组装）、导航协调、来源描述、复核汇总与账户写入的协调和效果路由（`Navigation/`）、AVKit 宿主、图片管线、Settings、Now Playing、Sparkle | `App/` 与 `Navigation/` 不直接 import adapter 或平台框架，`Navigation/` 只依赖 Feature、Application 与 Models；具体实现只在 `Composition/`、`Platform/`、`Settings/`；`App/` 里 import Application 或 BiliVideoCollectionUI 的文件由脚本逐个登记 |
+| `BiliCommentsUI` | 评论界面：评论的 ViewModel 与写入状态（`PlaybackCommentsViewModel`、`PlaybackCommentWriteModel`）、原生评论行与评论区的标题、状态与分页 footer 条目、排版与正文渲染（含侧栏共用的只读文字与文字测量）、图片九宫格与评论图片预览（含保存原图）、评论用的取图 port `VideoDetailImageLoading`（播放页的 UP 主名片与空间也用）；自己的字符串目录。单独成 target 是为了让播放页之外显示评论的 Feature（ROADMAP 的动态）也能用，Feature 之间不能互相 import。App 用到的为 `public`，只有 Feature 用到的为 `package` | Feature、adapter 与 BiliNetworking；可 import AppKit、CoreText（评论排版）与 ImageIO（动图逐帧解码）；下载、校验、首帧解码、动图门槛与缓存只在 App 管线，经 port 注入 |
+| App `BiliKitMac` | composition root（`Composition/` 的进程级与窗口级组装）、导航协调、来源描述、复核汇总与账户写入的协调和效果路由（`Navigation/`）、AVKit 宿主、图片管线、Settings、Now Playing、Sparkle | `App/` 与 `Navigation/` 不直接 import adapter 或平台框架，`Navigation/` 只依赖 Feature、Application 与 Models；具体实现只在 `Composition/`、`Platform/`、`Settings/`；`App/` 里 import Application、BiliVideoCollectionUI 或 BiliCommentsUI 的文件由脚本逐个登记 |
 
 补充规则：
 
@@ -575,7 +578,7 @@ Keychain，并按新 generation 重启依赖账户的内容。账户变化由来
   看不到那一条。措辞取自结果胶囊的同一套文案。成功不产生跨视图效果。换视频与离开
   播放页时收起胶囊，草稿不会发到另一个视频上。样式选项是胶囊上方同一浮层里的一行，不用 popover：popover 是另一个窗口，会让输入框失去第一响应者，
   播放器快捷键随之接管按键。
-- 评论的发表与赞踩：写入状态在 BiliVideoDetailFeature 的 `PlaybackCommentWriteModel`（每窗口一个、关窗时 reset，持有草稿、回复对象、
+- 评论的发表与赞踩：写入状态在 BiliCommentsUI 的 `PlaybackCommentWriteModel`（每窗口一个、关窗时 reset，持有草稿、回复对象、
   展开状态与失败说明），请求交给同一个协调者（`AccountWriteCoordinator+Comments`）：窗口里同时只有一条评论在发、同一条评论同时
   只有一次表态在途（赞与踩互斥，两次请求到达服务端的先后不可知），关窗取消、凭据类失败按同一节流复核。表态先在
   `PlaybackCommentsViewModel` 里乐观改动同一条评论的每一处出现（根评论、预览、当前页、对话），失败或被取消时放回，换对象、换排序、

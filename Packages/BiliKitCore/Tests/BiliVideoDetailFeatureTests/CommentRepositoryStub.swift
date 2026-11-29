@@ -1,4 +1,5 @@
 import BiliApplication
+import BiliCommentsUI
 import BiliModels
 
 @testable import BiliVideoDetailFeature

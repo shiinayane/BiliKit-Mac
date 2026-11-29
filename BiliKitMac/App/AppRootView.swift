@@ -8,6 +8,7 @@
 import BiliApplication
 import BiliAuthFeature
 import BiliBrowseFeature
+import BiliCommentsUI
 import BiliLibraryFeature
 import BiliVideoDetailFeature
 import Combine

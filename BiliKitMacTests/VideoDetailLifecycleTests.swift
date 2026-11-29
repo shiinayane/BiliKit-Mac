@@ -2,6 +2,7 @@ import AppKit
 import BiliApplication
 import BiliAuthFeature
 import BiliBrowseFeature
+import BiliCommentsUI
 import BiliDanmaku
 import BiliLibraryFeature
 import BiliModels

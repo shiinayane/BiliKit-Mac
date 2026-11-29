@@ -1,5 +1,6 @@
 import AppKit
 import BiliApplication
+import BiliCommentsUI
 import BiliModels
 import BiliUI
 import Foundation
@@ -384,5 +385,22 @@ struct PlaybackSidebarPresentationTests: PlaybackSidebarFixtures {
         #expect(plain.revision != verified.revision)
         #expect(verified.revision != linked.revision)
         #expect(linked.revision != pictured.revision)
+    }
+
+    /// 评论区已关闭成为终态说明行，其余失败仍是失败状态行。
+    @Test
+    @MainActor
+    func closedCommentSectionBecomesATerminalStateRow() async {
+        let subject = CommentSubjectIdentity.video(aid: 700_001)
+        for (error, kind) in [
+            (CommentReadError.closed, NativePlaybackCommentsStateKind.closed),
+            (.transportFailure, .failed(.transportFailure))
+        ] {
+            let comments = await liveCommentsPresentation(subject: subject, rootFailure: error)
+            #expect(
+                presentation(bvid: "BVCurrent", comments: comments).itemIDs.last
+                    == .commentsState(subject: subject, kind: kind)
+            )
+        }
     }
 }

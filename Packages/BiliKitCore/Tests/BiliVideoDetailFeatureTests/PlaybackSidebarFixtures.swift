@@ -1,5 +1,6 @@
 import AppKit
 import BiliApplication
+import BiliCommentsUI
 import BiliModels
 import BiliUI
 import Foundation
@@ -209,60 +210,6 @@ extension PlaybackSidebarFixtures {
                 collection: collection
             )
         )
-    }
-
-    @MainActor
-    func makeCommentTextRenderer(
-        resolveURL: @escaping CommentAssetURLResolver = { _, _ in nil }
-    ) -> NativePlaybackCommentTextRenderer {
-        NativePlaybackCommentTextRenderer(
-            imagePipeline: StubVideoDetailImageLoader(),
-            resolveURL: resolveURL
-        )
-    }
-
-    /// 按评论行自己的测量高度（宽 408）装配一条评论行并完成布局；取图全部未命中，没传的回调都不做事。
-    @MainActor
-    func configureThreadItem(
-        _ item: NativePlaybackCommentThreadItem,
-        with row: NativePlaybackCommentThreadPresentation,
-        textRenderer: NativePlaybackCommentTextRenderer? = nil,
-        onShowDialog: @escaping (BiliModels.Comment) -> Void = { _ in },
-        onCloseDialog: @escaping () -> Void = {},
-        onOpenPictures: @escaping (NativePlaybackCommentPictureGallery) -> Void = { _ in },
-        onOpenAuthorSpace: ((CommentAuthor) -> Void)? = nil
-    ) {
-        item.view.frame = NSRect(
-            x: 0,
-            y: 0,
-            width: 408,
-            height: NativePlaybackCommentsItemMeasurement.thread(row, width: 408)
-        )
-        item.configure(
-            presentation: row,
-            textRenderer: textRenderer ?? makeCommentTextRenderer(),
-            avatarLoader: NativePlaybackCommentAvatarLoader(
-                imagePipeline: StubVideoDetailImageLoader(),
-                resolveURL: { _, _ in nil }
-            ),
-            pictureLoader: NativePlaybackCommentPictureLoader(
-                imagePipeline: StubVideoDetailImageLoader(),
-                resolveURL: { _, _ in nil }
-            ),
-            onTextLayoutChange: {},
-            onExpand: {},
-            onCollapse: {},
-            onShowPage: { _ in },
-            onRetry: {},
-            onShowDialog: onShowDialog,
-            onLoadMoreDialog: {},
-            onCloseDialog: onCloseDialog,
-            onOpenLink: { _ in },
-            onOpenPictures: onOpenPictures,
-            onOpenAuthorSpace: onOpenAuthorSpace,
-            rowActions: nil
-        )
-        item.view.layoutSubtreeIfNeeded()
     }
 }
 

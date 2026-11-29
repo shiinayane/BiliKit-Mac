@@ -1,6 +1,7 @@
 import BiliApplication
 import BiliAuthFeature
 import BiliBrowseFeature
+import BiliCommentsUI
 import BiliLibraryFeature
 import BiliUI
 import BiliVideoCollectionUI

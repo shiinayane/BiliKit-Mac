@@ -20,7 +20,8 @@ let package = Package(
         .library(name: "BiliAuthFeature", targets: ["BiliAuthFeature"]),
         .library(name: "BiliLibraryFeature", targets: ["BiliLibraryFeature"]),
         .library(name: "BiliVideoDetailFeature", targets: ["BiliVideoDetailFeature"]),
-        .library(name: "BiliVideoCollectionUI", targets: ["BiliVideoCollectionUI"])
+        .library(name: "BiliVideoCollectionUI", targets: ["BiliVideoCollectionUI"]),
+        .library(name: "BiliCommentsUI", targets: ["BiliCommentsUI"])
     ],
     dependencies: [
         .package(
@@ -75,7 +76,9 @@ let package = Package(
         ),
         .target(
             name: "BiliVideoDetailFeature",
-            dependencies: ["BiliApplication", "BiliModels", "BiliUI", "BiliVideoCollectionUI"],
+            dependencies: [
+                "BiliApplication", "BiliCommentsUI", "BiliModels", "BiliUI", "BiliVideoCollectionUI"
+            ],
             resources: [.process("Resources")]
         ),
         .target(
@@ -86,6 +89,11 @@ let package = Package(
         .target(
             name: "BiliVideoCollectionUI",
             dependencies: ["BiliUI"]
+        ),
+        .target(
+            name: "BiliCommentsUI",
+            dependencies: ["BiliApplication", "BiliModels", "BiliUI", "BiliVideoCollectionUI"],
+            resources: [.process("Resources")]
         ),
         .testTarget(
             name: "BiliModelsTests",
@@ -157,6 +165,7 @@ let package = Package(
             name: "BiliVideoDetailFeatureTests",
             dependencies: [
                 "BiliApplication",
+                "BiliCommentsUI",
                 "BiliModels",
                 "BiliUI",
                 "BiliVideoCollectionUI",
@@ -170,6 +179,16 @@ let package = Package(
         .testTarget(
             name: "BiliVideoCollectionUITests",
             dependencies: ["BiliUI", "BiliVideoCollectionUI"]
+        ),
+        .testTarget(
+            name: "BiliCommentsUITests",
+            dependencies: [
+                "BiliApplication",
+                "BiliCommentsUI",
+                "BiliModels",
+                "BiliUI",
+                "BiliVideoCollectionUI"
+            ]
         )
     ]
 )

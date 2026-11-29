@@ -1,5 +1,6 @@
 import AppKit
 import BiliApplication
+import BiliCommentsUI
 import BiliModels
 import BiliUI
 import Foundation

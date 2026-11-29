@@ -28,11 +28,11 @@ FEATURE_SHARED = {
 FEATURES = {"BiliAuthFeature", "BiliBrowseFeature", "BiliLibraryFeature", "BiliVideoDetailFeature"}
 # 只有渲染共享卡片网格或横排的 Feature 才依赖 BiliVideoCollectionUI。
 COLLECTION_FEATURES = {"BiliBrowseFeature", "BiliLibraryFeature", "BiliVideoDetailFeature"}
-# 自己拥有 AppKit 视图的 Feature 与它直接 import 的界面框架：播放页的侧栏、评论（正文排版用 CoreText）、
-# 评论图片预览（动图逐帧解码用 ImageIO）、相关推荐横排与 UP 主空间列表是本 Feature 的原生集合视图。
-# 播放、网络与 adapter 仍然禁止：下载、来源与响应校验、首帧解码、动图播放门槛和缓存只在 App 管线（经 port
-# 注入），本 Feature 只对管线按门槛放行的动图数据逐帧解码播放。
-APPKIT_FEATURES = {"BiliVideoDetailFeature": {"AppKit", "CoreText", "ImageIO"}}
+# 只有显示评论区的 Feature 才依赖 BiliCommentsUI（评论 ViewModel、评论行、正文渲染与图片预览）。
+COMMENTS_FEATURES = {"BiliVideoDetailFeature"}
+# 自己拥有 AppKit 视图的 Feature 与它直接 import 的界面框架：播放页的侧栏、相关推荐横排与 UP 主空间列表是
+# 本 Feature 的原生集合视图；评论行、正文排版与评论图片预览在 BiliCommentsUI。播放、网络与 adapter 仍然禁止。
+APPKIT_FEATURES = {"BiliVideoDetailFeature": {"AppKit"}}
 ADAPTERS = {"BiliAPI", "BiliAuth", "BiliNetworking", "BiliPlayback", "BiliDanmaku"}
 
 SOURCES = "Packages/BiliKitCore/Sources"
@@ -79,13 +79,26 @@ SCOPES = {
         {"BiliUI", "AppKit", "QuartzCore", "CoreText", "CoreGraphics", "SwiftUI"},
         "BiliVideoCollectionUI 是共享的 AppKit 卡片与网格，只依赖 BiliUI 与界面框架；图片经 port 注入，不依赖网络或 adapter",
     ),
+    # 评论界面单独成 target，播放页之外显示评论的 Feature 也能用（Feature 之间不能互相 import）：正文排版用
+    # CoreText，动图逐帧解码用 ImageIO。下载、来源与响应校验、首帧解码、动图播放门槛和缓存只在 App 管线（经 port 注入），这里只对管线按门槛
+    # 放行的动图数据逐帧解码播放。
+    f"{SOURCES}/BiliCommentsUI": (
+        {
+            "BiliModels", "BiliApplication", "BiliUI", "BiliVideoCollectionUI",
+            "SwiftUI", "Observation", "AppKit", "CoreText", "ImageIO", "CoreGraphics",
+        },
+        "BiliCommentsUI 是共享的评论界面，只依赖 Application/Models、BiliUI、BiliVideoCollectionUI 与界面框架；"
+        "图片经 port 注入，不依赖网络、adapter 或 Feature",
+    ),
     **{
         f"{SOURCES}/{feature}": (
             (FEATURE_SHARED if feature in COLLECTION_FEATURES else FEATURE_SHARED - {"BiliVideoCollectionUI"})
+            | ({"BiliCommentsUI"} if feature in COMMENTS_FEATURES else set())
             | APPKIT_FEATURES.get(feature, set()),
             "Feature 不能依赖 adapter、其他 Feature 或播放与网络框架；共享的 AppKit 卡片与网格只经 "
-            "BiliVideoCollectionUI，且只有 COLLECTION_FEATURES 登记的 Feature 依赖它；只有 APPKIT_FEATURES "
-            "登记的 Feature 直接 import AppKit 与登记的界面框架",
+            "BiliVideoCollectionUI，且只有 COLLECTION_FEATURES 登记的 Feature 依赖它；评论界面只经 BiliCommentsUI，"
+            "且只有 COMMENTS_FEATURES 登记的 Feature 依赖它；只有 APPKIT_FEATURES 登记的 Feature 直接 import "
+            "AppKit 与登记的界面框架",
         )
         for feature in sorted(FEATURES)
     },
@@ -138,11 +151,13 @@ EXTRA_ALLOWED = {
     # `NativeVideoGridHostContext`，AppSourceRootViews 把它转交给 Feature；AppShellView 还把图片管线作为
     # `NativeVideoImageLoading` 传给播放页的相关推荐横排。网格与横排本身在 Feature 里，App 壳其余文件不接触
     # AppKit 集合视图。
-    "BiliKitMac/App/AppRootView.swift": {"BiliApplication"},
+    # App 壳持有窗口的评论 ViewModel 与写入模型并交给播放页（AppRootView、AppShellView），评论图片预览由 AppShellView
+    # 按播放页交出的图集发起。
+    "BiliKitMac/App/AppRootView.swift": {"BiliApplication", "BiliCommentsUI"},
     # AppShellView 还把窗口的账户写入协调者包成 BiliUI 的卡片写入口（`VideoCardAccountWriting`，经环境交给各来源的卡片
     # 菜单）；右侧的 AppDetailColumn 宿主 BiliUI 的写入结果胶囊（`AccountWriteStatusCapsule`）。
     "BiliKitMac/App/AppDetailColumn.swift": {"BiliUI"},
-    "BiliKitMac/App/AppShellView.swift": {"BiliApplication", "BiliUI", "BiliVideoCollectionUI"},
+    "BiliKitMac/App/AppShellView.swift": {"BiliApplication", "BiliCommentsUI", "BiliUI", "BiliVideoCollectionUI"},
     "BiliKitMac/App/AppSidebarViews.swift": {"BiliApplication"},
     "BiliKitMac/App/AppSourceRootViews.swift": {"BiliApplication", "BiliVideoCollectionUI"},
     "BiliKitMac/App/SearchToolbarControls.swift": {"BiliApplication"},
@@ -154,6 +169,10 @@ EXTRA_ALLOWED = {
     # （AccountAvatarImage）的 SwiftUI 淡入与评论图片预览共用 NativeImageFadeTransition；同一文件还实现弹幕关联视频
     # 卡片的取封面 port（DanmakuCoverImageLoading）。
     "BiliKitMac/Composition/WatchProgressWindowConnection.swift": {"BiliVideoCollectionUI"},
+    # 窗口组装构造评论 ViewModel、写入模型、评论图片预览与保存的 owner（WindowComposition），评论资源地址闭包由
+    # WindowAdapters 组装。
+    "BiliKitMac/Composition/WindowAdapters.swift": {"BiliCommentsUI"},
+    "BiliKitMac/Composition/WindowComposition.swift": {"BiliCommentsUI"},
     "BiliKitMac/Platform/AccountAvatarImage.swift": {"BiliVideoCollectionUI"},
     # 播放器宿主的 SwiftUI representable：配置 AVPlayerView 子类（AVKit），接收弹幕 renderer 与 controller、播放引擎的字幕切换结果。
     "BiliKitMac/Platform/AVPlayerContainerView.swift": {"AVKit", "BiliDanmaku", "BiliPlayback"},
@@ -162,8 +181,11 @@ EXTRA_ALLOWED = {
     # 通知在后台队列上驱动，弹幕动画随它运行。
     "BiliKitMac/Platform/DanmakuOverlayView.swift": {"AVFoundation", "BiliDanmaku"},
     "BiliKitMac/Platform/DanmakuTimebaseClock.swift": {"CoreMedia", "QuartzCore"},
-    "BiliKitMac/Platform/NativeVideoImageLoadingPorts.swift": {"BiliDanmaku", "BiliVideoCollectionUI"},
-    "BiliKitMac/Platform/NativeVideoImagePipeline.swift": {"BiliNetworking"},
+    # 图片管线在 NativeVideoImageLoadingPorts 实现评论与 UP 主名片用的取图 port（VideoDetailImageLoading），管线与它的
+    # 缓存（NativeVideoImagePipeline、NativeVideoImageCache）产出并缓存 BiliCommentsUI 的动图值（NativeAnimatedImage）。
+    "BiliKitMac/Platform/NativeVideoImageCache.swift": {"BiliCommentsUI"},
+    "BiliKitMac/Platform/NativeVideoImageLoadingPorts.swift": {"BiliCommentsUI", "BiliDanmaku", "BiliVideoCollectionUI"},
+    "BiliKitMac/Platform/NativeVideoImagePipeline.swift": {"BiliCommentsUI", "BiliNetworking"},
     # 窗口网格保活的 owner 持有 BiliVideoCollectionUI 的保活容器，并在内存压力与关窗时调用它；WindowComposition 持有
     # 这个 owner，AppShellView 只拿到其中的保活容器。
     "BiliKitMac/Platform/NativeVideoGridRetainerOwner.swift": {"BiliVideoCollectionUI"},

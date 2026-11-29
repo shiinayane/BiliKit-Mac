@@ -1,4 +1,5 @@
 import BiliApplication
+import BiliCommentsUI
 import BiliModels
 import CoreGraphics
 import Foundation
@@ -97,16 +98,6 @@ enum NativePlaybackSidebarItemID: Hashable {
     case commentsState(subject: CommentSubjectIdentity?, kind: NativePlaybackCommentsStateKind)
     case commentThread(subject: CommentSubjectIdentity, rootID: CommentID)
     case commentsFooter(subject: CommentSubjectIdentity)
-}
-
-/// 评论区没有评论列表时显示的状态行。
-enum NativePlaybackCommentsStateKind: Hashable {
-    case idle
-    case loading
-    case empty
-    case closed
-    /// 是否给重试只由 `CommentReadError.isRetryable` 决定。
-    case failed(CommentReadError)
 }
 
 /// 一个分区及其条目，供更新策略比较当前快照与下一快照。
