@@ -112,11 +112,22 @@ struct DynamicOpusPayload: Decodable, Sendable {
             ) ?? []
     }
 
-    /// 按接口顺序的图片；地址不合规的图不占位（与评论图片不同，动态的图没有固定格数要留）。
+    func pictures() -> [CommentImage] {
+        DynamicPicturePayload.images(rawPictures)
+    }
+}
+
+/// 一张图：地址与像素尺寸。
+struct DynamicPicturePayload: Decodable, Sendable {
+    let url: String
+    let width: Int?
+    let height: Int?
+
+    /// 按接口顺序的图片（动态的图文与专栏正文共用）；地址不合规的图不占位（与评论图片不同，动态的图没有固定格数要留）。
     ///
     /// 资源引用与评论图片同一规则，来源由 `BiliCommentAssetResolver` 复核（见 SECURITY-MODEL §4）。
-    func pictures() -> [CommentImage] {
-        rawPictures.enumerated().compactMap { position, payload in
+    static func images(_ payloads: [LossyDecodable<Self>]) -> [CommentImage] {
+        payloads.enumerated().compactMap { position, payload in
             guard let payload = payload.value,
                 let asset = commentAvatarReference(payload.url)
             else { return nil }
@@ -128,13 +139,6 @@ struct DynamicOpusPayload: Decodable, Sendable {
             )
         }
     }
-}
-
-/// 一张图：地址与像素尺寸。
-struct DynamicPicturePayload: Decodable, Sendable {
-    let url: String
-    let width: Int?
-    let height: Int?
 }
 
 /// 视频主体（投稿视频与合集更新同形）：BV 号或 av 号、标题、封面、时长文字与「1.8万」式计数文字。
