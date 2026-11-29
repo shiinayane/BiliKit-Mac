@@ -2,6 +2,7 @@ import AppKit
 import BiliApplication
 import BiliModels
 import BiliUI
+import BiliVideoCollectionUI
 import Foundation
 import Testing
 

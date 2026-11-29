@@ -78,7 +78,7 @@ final class NativePlaybackSidebarController: NSObject, NSCollectionViewDelegate 
     /// 快照的代次与在途数（含义见 `NativePlaybackSidebarSnapshotTracker`）。
     let snapshots = NativePlaybackSidebarSnapshotTracker()
     /// 分批精测行高；本控制器拥有，`cancelRefinement` 与 `tearDown` 取消。
-    let refinement = NativePlaybackSidebarRefinementScheduler()
+    let refinement = NativeMeasuredColumnRefinementScheduler()
     /// 评论分页判断；快照更新、条目原地变化与 `tearDown` 时取消。
     let pagination = NativePlaybackSidebarPaginationScheduler()
     /// 评论近尾分页的布防状态：同一尾部只请求一次，离开阈值后才重新布防（阈值比一页评论矮，见
