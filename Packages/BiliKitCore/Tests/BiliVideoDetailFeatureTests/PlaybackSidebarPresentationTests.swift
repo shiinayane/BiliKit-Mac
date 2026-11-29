@@ -23,9 +23,9 @@ struct PlaybackSidebarPresentationTests: PlaybackSidebarFixtures {
         #expect(
             presentation.itemIDs
                 == [
-                    .uploader(bvid: "BVCurrent"),
-                    .summary(bvid: "BVCurrent"),
-                    .selection(bvid: "BVCurrent"),
+                    .uploader(context: .video(bvid: "BVCurrent")),
+                    .summary(context: .video(bvid: "BVCurrent")),
+                    .selection(context: .video(bvid: "BVCurrent")),
                     .commentsHeader(subject: nil),
                     .commentsState(subject: nil, kind: .idle)
                 ]
@@ -78,7 +78,7 @@ struct PlaybackSidebarPresentationTests: PlaybackSidebarFixtures {
         let content = try #require(original.content)
         let updatedUploader = NativePlaybackSidebarPresentation(
             content: NativePlaybackSidebarContent(
-                bvid: content.bvid,
+                contextID: content.contextID,
                 uploader: VideoUploaderHeaderContent(
                     owner: VideoOwner(id: 1, name: "UP 主"),
                     profileState: .loaded(UploaderProfile(signature: "新签名"))
@@ -98,7 +98,7 @@ struct PlaybackSidebarPresentationTests: PlaybackSidebarFixtures {
 
         #expect(
             updatedUploader.changedItemIDs(comparedTo: original)
-                == [.uploader(bvid: content.bvid)]
+                == [.uploader(context: content.contextID)]
         )
         #expect(overlayOnly.changedItemIDs(comparedTo: original).isEmpty)
     }
@@ -206,7 +206,7 @@ struct PlaybackSidebarPresentationTests: PlaybackSidebarFixtures {
         ) -> NativePlaybackSidebarPresentation {
             NativePlaybackSidebarPresentation(
                 content: NativePlaybackSidebarContent(
-                    bvid: base.bvid,
+                    contextID: base.contextID,
                     uploader: base.uploader,
                     summary: "1:00 开始",
                     summaryLinks: summaryLinks,
@@ -228,11 +228,12 @@ struct PlaybackSidebarPresentationTests: PlaybackSidebarFixtures {
         let long = limited(600, summaryLinks: [timestamp])
         let changed = long.changedItemIDs(comparedTo: short)
 
-        #expect(changed == [.summary(bvid: "BVCurrent"), timedThread])
+        #expect(changed == [.summary(context: .video(bvid: "BVCurrent")), timedThread])
         #expect(limited(120, summaryLinks: [timestamp]).changedItemIDs(comparedTo: short).isEmpty)
         #expect(
             limited(120, selectedPageNumber: 2, summaryLinks: [timestamp])
-                .changedItemIDs(comparedTo: short) == [.summary(bvid: "BVCurrent"), timedThread]
+                .changedItemIDs(comparedTo: short)
+                == [.summary(context: .video(bvid: "BVCurrent")), timedThread]
         )
         #expect(
             limited(600, summaryLinks: [])
@@ -242,7 +243,7 @@ struct PlaybackSidebarPresentationTests: PlaybackSidebarFixtures {
         #expect(
             limited(120, summaryLinks: [timestamp])
                 .changedItemIDs(comparedTo: limited(120, summaryLinks: []))
-                == [.summary(bvid: "BVCurrent")]
+                == [.summary(context: .video(bvid: "BVCurrent"))]
         )
         #expect(
             NativePlaybackSidebarCollectionUpdatePolicy.resolve(

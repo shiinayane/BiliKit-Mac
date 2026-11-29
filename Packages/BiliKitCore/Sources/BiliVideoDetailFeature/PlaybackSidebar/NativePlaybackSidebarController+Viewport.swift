@@ -59,14 +59,14 @@ extension NativePlaybackSidebarController {
     func saveReadingPosition() {
         guard let readingPosition else { return }
         guard let placement = readingPositionPlacement,
-            let bvid = presentation.content?.bvid,
+            let contextID = presentation.content?.contextID,
             let anchor = pendingReadingPosition?.anchor
                 ?? captureAnchor(allowsBottomFollowing: false)
         else {
             readingPosition.save(nil)
             return
         }
-        readingPosition.save(.init(placement: placement, bvid: bvid, anchor: anchor))
+        readingPosition.save(.init(placement: placement, contextID: contextID, anchor: anchor))
     }
 
     /// 当场精测会被画出来的行：视野内的行与集合视图已建出视图的行；

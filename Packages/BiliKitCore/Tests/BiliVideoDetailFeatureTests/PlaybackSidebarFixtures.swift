@@ -54,7 +54,7 @@ extension PlaybackSidebarFixtures {
         let context = context(bvid: bvid)
         return NativePlaybackSidebarPresentation(
             content: NativePlaybackSidebarContent(
-                bvid: bvid,
+                contextID: .video(bvid: bvid),
                 uploader: VideoUploaderHeaderContent(
                     owner: context.detail.owner,
                     profileState: .loaded(
@@ -101,7 +101,7 @@ extension PlaybackSidebarFixtures {
         guard let content = base.content else { return base }
         return NativePlaybackSidebarPresentation(
             content: NativePlaybackSidebarContent(
-                bvid: content.bvid,
+                contextID: content.contextID,
                 uploader: content.uploader,
                 summary: content.summary,
                 summaryLinks: content.summaryLinks,

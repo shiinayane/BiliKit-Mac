@@ -493,29 +493,36 @@ struct PlaybackSidebarScrollAnchorTests: PlaybackSidebarFixtures {
     }
 
     @Test
-    func firstPresentedVideoAndReplacementBothResetToTop() {
+    func firstPresentedContentAndReplacementBothResetToTop() {
         #expect(
             NativePlaybackSidebarIdentityPolicy.resetsToTop(
-                previousBVID: nil,
-                nextBVID: "BVFirst"
+                previous: nil,
+                next: .video(bvid: "BVFirst")
             )
         )
         #expect(
             NativePlaybackSidebarIdentityPolicy.resetsToTop(
-                previousBVID: "BVFirst",
-                nextBVID: "BVSecond"
+                previous: .video(bvid: "BVFirst"),
+                next: .video(bvid: "BVSecond")
             )
         )
         #expect(
             !NativePlaybackSidebarIdentityPolicy.resetsToTop(
-                previousBVID: "BVFirst",
-                nextBVID: "BVFirst"
+                previous: .video(bvid: "BVFirst"),
+                next: .video(bvid: "BVFirst")
             )
         )
         #expect(
             !NativePlaybackSidebarIdentityPolicy.resetsToTop(
-                previousBVID: "BVFirst",
-                nextBVID: nil
+                previous: .video(bvid: "BVFirst"),
+                next: nil
+            )
+        )
+        // 动态详情与视频共用一个侧栏时，从视频换到动态也是换内容。
+        #expect(
+            NativePlaybackSidebarIdentityPolicy.resetsToTop(
+                previous: .video(bvid: "BVFirst"),
+                next: .dynamic(id: "1")
             )
         )
     }

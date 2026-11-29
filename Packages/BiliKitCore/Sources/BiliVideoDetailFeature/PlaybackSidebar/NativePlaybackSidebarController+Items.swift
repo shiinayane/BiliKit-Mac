@@ -35,8 +35,8 @@ extension NativePlaybackSidebarController {
                 let item = collectionView.item(at: indexPath)
             else { continue }
             switch (itemID, item) {
-            case (.uploader(let bvid), let item as NativePlaybackSidebarUploaderItem)
-            where bvid == content.bvid:
+            case (.uploader(let context), let item as NativePlaybackSidebarUploaderItem)
+            where context == content.contextID:
                 configureUploader(item, content: content.uploader)
                 handled.insert(itemID)
             case (.commentThread(_, let rootID), let item as NativePlaybackCommentThreadItem):
@@ -139,17 +139,19 @@ extension NativePlaybackSidebarController {
             )
             return item
         case .selection:
-            guard
+            guard let projection = content.selection,
                 let item = collectionView.makeItem(
                     withIdentifier: NativePlaybackSidebarSelectionItem.reuseIdentifier,
                     for: indexPath
                 ) as? NativePlaybackSidebarSelectionItem
             else { return nil }
             item.configure(
-                projection: content.selection,
+                projection: projection,
                 onSelectPage: { [weak self] cid in
-                    guard self?.presentation.content?.bvid == content.bvid else { return }
-                    self?.actions.selectPage(content.bvid, cid)
+                    guard case .video(let bvid) = content.contextID,
+                        self?.presentation.content?.contextID == content.contextID
+                    else { return }
+                    self?.actions.selectPage(bvid, cid)
                 },
                 onRetryPages: { [weak self] in self?.actions.retryPages() }
             )
