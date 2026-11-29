@@ -9,6 +9,8 @@ import SwiftUI
 /// 独立成 View 结构体，在自己的 `body` 里读模型，打开另一条动态时只刷新这一页。
 struct DynamicDetailDestinationView: View {
     let model: DynamicDetailModel
+    /// 专栏正文字号；在本视图的 body 里读，改字号只刷新这一页。
+    let articleFontSize: ArticleReaderFontSizeStore
     let gridHost: NativeVideoGridHostContext
     let onSelectVideo: (String) -> Void
     let onOpenSpace: DynamicFeedView.OpenSpace
@@ -19,6 +21,7 @@ struct DynamicDetailDestinationView: View {
         DynamicDetailView(
             model: model,
             gridHost: gridHost,
+            articleBodyFontSize: articleFontSize.bodyFontSize,
             onSelectVideo: onSelectVideo,
             onOpenSpace: onOpenSpace,
             onOpenLink: onOpenLink,

@@ -67,7 +67,8 @@ func makeDynamicDetailPage() -> DynamicDetailModel {
         rendering: DynamicCardRendering(
             imagePipeline: EmptyVideoDetailImageLoader(),
             resolveURL: { _, _ in nil }
-        )
+        ),
+        articleUseCase: DynamicArticleUseCase(repository: DynamicArticleRepositoryStub())
     )
 }
 

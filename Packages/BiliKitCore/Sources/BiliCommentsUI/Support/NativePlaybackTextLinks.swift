@@ -15,7 +15,7 @@ package enum NativePlaybackTextLinks {
     /// 替换系统默认链接样式时要带上手形指针，否则链接（含 @）悬停时仍是文本光标；手形只用在这里：
     /// HIG 只给链接用手形，卡片、列表行与作者入口等应用内点击区保持箭头。系统链接提示会把序号原样弹出，
     /// 必须关掉。
-    static func configure(_ textView: NSTextView) {
+    package static func configure(_ textView: NSTextView) {
         textView.linkTextAttributes = [
             .foregroundColor: NSColor.linkColor,
             .cursor: NSCursor.pointingHand
@@ -68,13 +68,30 @@ package enum NativePlaybackTextLinks {
     }
 
     /// 点击时系统交回的链接值对应的目标；不是本类型编码的值时为 nil。
-    static func target(for value: Any, in targets: [CommentLinkTarget]) -> CommentLinkTarget? {
+    package static func target(
+        for value: Any,
+        in targets: [CommentLinkTarget]
+    ) -> CommentLinkTarget? {
         guard let value = value as? String,
             value.hasPrefix(valuePrefix),
             let index = Int(value.dropFirst(valuePrefix.count)),
             targets.indices.contains(index)
         else { return nil }
         return targets[index]
+    }
+
+    /// 把分段渲染的富文本拼成一份时，后面各段的链接序号顺延 `offset`，与拼起来的目标数组对上（专栏阅读栏）。
+    package static func shiftIndexes(in attributed: NSMutableAttributedString, by offset: Int) {
+        guard offset != 0 else { return }
+        attributed.enumerateAttribute(
+            .link,
+            in: NSRange(location: 0, length: attributed.length)
+        ) { value, range, _ in
+            guard let value = value as? String, value.hasPrefix(valuePrefix),
+                let index = Int(value.dropFirst(valuePrefix.count))
+            else { return }
+            attributed.addAttribute(.link, value: "\(valuePrefix)\(index + offset)", range: range)
+        }
     }
 
     /// 有没有时间戳链接；只有这些文字随正在播的分 P 与其时长变化需要重新配置。

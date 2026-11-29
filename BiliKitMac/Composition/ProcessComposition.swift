@@ -20,6 +20,8 @@ final class ProcessComposition {
     let settings: AppSettingsModel
     let nowPlaying: SystemNowPlayingController
     let searchHistory: SearchHistoryStore
+    /// 专栏阅读栏的正文字号，所有窗口共用。
+    let articleReaderFontSize: ArticleReaderFontSizeStore
     let updater: AppUpdater
     /// 把一个窗口确认成功的账户写入效果转给其他窗口；窗口打开时登记、关闭时注销。
     let accountWriteEffects = AccountWriteEffectHub()
@@ -33,6 +35,7 @@ final class ProcessComposition {
         settings: AppSettingsModel,
         nowPlaying: SystemNowPlayingController,
         searchHistory: SearchHistoryStore,
+        articleReaderFontSize: ArticleReaderFontSizeStore,
         updater: AppUpdater
     ) {
         self.accountSession = accountSession
@@ -41,6 +44,7 @@ final class ProcessComposition {
         self.settings = settings
         self.nowPlaying = nowPlaying
         self.searchHistory = searchHistory
+        self.articleReaderFontSize = articleReaderFontSize
         self.updater = updater
     }
 
@@ -66,6 +70,7 @@ final class ProcessComposition {
             ),
             nowPlaying: SystemNowPlayingController(),
             searchHistory: SearchHistoryStore(),
+            articleReaderFontSize: ArticleReaderFontSizeStore(),
             updater: AppUpdater()
         )
     }

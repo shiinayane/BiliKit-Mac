@@ -1,0 +1,163 @@
+import AppKit
+import BiliApplication
+import BiliCommentsUI
+import BiliModels
+import Testing
+
+@testable import BiliLibraryFeature
+
+/// 固定专栏阅读栏的契约。
+///
+/// 打开专栏按动态 ID 读一次正文；换成另一篇后前一篇迟到的结果不显示，同一篇重开不重读，关闭后回到空闲。排出的整篇里，
+/// 每段的链接都指向自己那一段的目标（拼接时序号顺延），作者的样式落在对应文字上，图片按序号打开、不超过栏宽。
+@Suite
+@MainActor
+struct DynamicArticleTests {
+    @Test
+    func aStaleArticleIsDroppedAndTheSameArticleIsNotReloaded() async throws {
+        let second = try Self.article(id: "2", blocks: [])
+        let repository = DynamicArticleRepositoryStub(
+            results: ["1": .article(try Self.article(id: "1", blocks: [])), "2": .article(second)],
+            suspendedIDs: ["1"]
+        )
+        let model = DynamicDetailModel(
+            comments: PlaybackCommentsViewModel(
+                useCase: CommentUseCase(repository: CommentRepositoryStub())
+            ),
+            rendering: makeDynamicCardRendering(),
+            articleUseCase: DynamicArticleUseCase(repository: repository)
+        )
+
+        model.open(try Self.item(id: "1"))
+        try await repository.waitUntilCallCount(1)
+        model.open(try Self.item(id: "2"))
+        try await repository.waitUntilReturnCount(1)
+        await repository.release("1")
+        try await repository.waitUntilReturnCount(2)
+        await Self.settle()
+
+        #expect(model.article == .loaded(second))
+        model.open(try Self.item(id: "2"))
+        await Self.settle()
+        #expect(await repository.requestedIDs == ["1", "2"])
+
+        model.close()
+        #expect(model.article == .idle)
+    }
+
+    @Test
+    func eachParagraphsLinkOpensItsOwnTargetAndStylesLandOnTheirText() throws {
+        let first = CommentLinkTarget.video(bvid: "BV1First", page: nil, startSeconds: nil)
+        let second = CommentLinkTarget.video(bvid: "BV1Second", page: nil, startSeconds: nil)
+        let article = try Self.article(
+            id: "1",
+            blocks: [
+                .text(Self.text("看第一个", link: (1, 3), first), alignment: .natural),
+                .pictures([DynamicCardFixture.picture(width: 2_000, height: 1_000)]),
+                .text(
+                    Self.text(
+                        "粗体第二个",
+                        link: (2, 3),
+                        second,
+                        styles: [
+                            DynamicArticleStyleSpan(
+                                range: CommentTextRange(location: 0, length: 2),
+                                style: DynamicArticleTextStyle(isBold: true)
+                            )
+                        ]
+                    ),
+                    alignment: .natural
+                )
+            ]
+        )
+
+        let document = DynamicArticleDocument(
+            article: article,
+            title: "标题",
+            byline: "作者",
+            bodySize: 17,
+            column: 608,
+            rendering: makeDynamicCardRendering()
+        )
+
+        let string = document.attributedString
+        let text = string.string as NSString
+        let secondLink = string.attribute(
+            .link,
+            at: text.range(of: "第二个").location,
+            effectiveRange: nil
+        )
+        #expect(
+            NativePlaybackTextLinks.target(for: secondLink as Any, in: document.linkTargets)
+                == second
+        )
+        let firstLink = string.attribute(
+            .link,
+            at: text.range(of: "第一个").location,
+            effectiveRange: nil
+        )
+        #expect(
+            NativePlaybackTextLinks.target(for: firstLink as Any, in: document.linkTargets) == first
+        )
+
+        let bold = try #require(
+            string.attribute(.font, at: text.range(of: "粗体").location, effectiveRange: nil)
+                as? NSFont
+        )
+        #expect(
+            NSFontManager.shared.weight(of: bold)
+                > NSFontManager.shared.weight(of: .systemFont(ofSize: 17))
+        )
+
+        #expect(document.pictures.map(\.size.width) == [608])
+        let pictureLink = string.attribute(
+            .link,
+            at: text.range(of: "\u{FFFC}").location,
+            effectiveRange: nil
+        )
+        #expect(pictureLink.flatMap(DynamicArticleDocument.pictureIndex(for:)) == 0)
+    }
+
+    private static func text(
+        _ message: String,
+        link: (location: Int, length: Int),
+        _ target: CommentLinkTarget,
+        styles: [DynamicArticleStyleSpan] = []
+    ) -> DynamicArticleText {
+        DynamicArticleText(
+            content: CommentContent(
+                message: message,
+                links: [
+                    CommentLink(
+                        range: CommentTextRange(location: link.location, length: link.length),
+                        target: target
+                    )
+                ]
+            ),
+            styles: styles
+        )
+    }
+
+    private static func article(id: String, blocks: [DynamicArticleBlock]) throws -> DynamicArticle
+    {
+        DynamicArticle(id: try #require(DynamicID(rawValue: id)), title: nil, blocks: blocks)
+    }
+
+    private static func item(id: String) throws -> DynamicItem {
+        DynamicItem(
+            id: try #require(DynamicID(rawValue: id)),
+            content: DynamicContent(
+                author: DynamicAuthor(memberID: 1, name: "作者"),
+                title: "专栏",
+                body: .article(covers: [])
+            ),
+            stats: DynamicStats(forwardCount: 0, commentCount: 0, likeCount: 0, viewerLiked: false),
+            commentSubject: CommentSubjectIdentity(type: 12, oid: 1)
+        )
+    }
+
+    /// 让模型在主线程上写回读取结果：读取 Task 返回后还要回到主 actor 才写状态。
+    private static func settle() async {
+        for _ in 0..<10 { await Task.yield() }
+    }
+}

@@ -294,3 +294,72 @@ actor DynamicFeedRepositoryStub: DynamicFeedRepository {
         0
     }
 }
+
+/// 本 target 唯一的专栏正文仓库替身：按动态 ID 返回结果，`suspendedIDs` 里的读取挂起到测试放行；记录请求与返回的次数。
+actor DynamicArticleRepositoryStub: DynamicArticleRepository {
+    private let results: [String: DynamicArticleReading]
+    private var suspendedIDs: Set<String>
+    private var waiters: [String: CheckedContinuation<Void, Never>] = [:]
+    private(set) var requestedIDs: [String] = []
+    private let callEvents = TestEventCounter()
+    private let returnEvents = TestEventCounter()
+
+    init(results: [String: DynamicArticleReading], suspendedIDs: Set<String> = []) {
+        self.results = results
+        self.suspendedIDs = suspendedIDs
+    }
+
+    func article(id: DynamicID) async throws -> DynamicArticleReading {
+        requestedIDs.append(id.rawValue)
+        await callEvents.signal()
+        if suspendedIDs.contains(id.rawValue) {
+            await withCheckedContinuation { waiters[id.rawValue] = $0 }
+        }
+        defer { Task { await returnEvents.signal() } }
+        guard let result = results[id.rawValue] else { throw ContentApplicationError.unavailable }
+        return result
+    }
+
+    func release(_ id: String) {
+        suspendedIDs.remove(id)
+        waiters.removeValue(forKey: id)?.resume()
+    }
+
+    func waitUntilCallCount(_ expectedCount: Int) async throws {
+        try await callEvents.wait(until: expectedCount)
+    }
+
+    func waitUntilReturnCount(_ expectedCount: Int) async throws {
+        try await returnEvents.wait(until: expectedCount)
+    }
+}
+
+/// 本 target 唯一的评论仓库替身：每次读取都失败（动态详情的测试不看评论）。
+struct CommentRepositoryStub: CommentRepository {
+    func rootComments(
+        for subject: CommentSubjectIdentity,
+        sort: CommentSort,
+        after continuation: CommentContinuation?
+    ) async throws -> CommentRootPage {
+        throw CommentReadError.unavailable
+    }
+
+    func replies(
+        for subject: CommentSubjectIdentity,
+        rootID: CommentID,
+        page: Int,
+        pageSize: Int
+    ) async throws -> CommentReplyPage {
+        throw CommentReadError.unavailable
+    }
+
+    func dialog(
+        for subject: CommentSubjectIdentity,
+        rootID: CommentID,
+        dialogID: CommentID,
+        fromFloor: Int?,
+        pageSize: Int
+    ) async throws -> CommentDialogPage {
+        throw CommentReadError.unavailable
+    }
+}

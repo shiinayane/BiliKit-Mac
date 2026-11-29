@@ -77,6 +77,17 @@ public final class DynamicCardRendering {
         resolveURL(reference, nil)
     }
 
+    /// 专栏正文图片的地址：按显示尺寸（点）乘屏幕倍率请求图床的缩小图。
+    func articlePictureURL(for picture: CommentImage, size: CGSize, scale: CGFloat) -> URL? {
+        resolveURL(
+            picture.asset,
+            CommentAssetPixelBox(
+                width: Int((size.width * scale).rounded(.up)),
+                height: Int((size.height * scale).rounded(.up))
+            )
+        )
+    }
+
     /// 图片格子的地址：按格子能达到的最大尺寸请求图床的缩小图（`DynamicPictureCrop.requestBox`）。
     func pictureURL(for picture: CommentImage, pictureCount: Int) -> URL? {
         resolveURL(

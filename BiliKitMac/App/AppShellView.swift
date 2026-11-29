@@ -39,6 +39,8 @@ struct AppShellView: View {
     let searchSession: VideoSearchSession
     let searchHistory: SearchHistoryStore
     let searchSuggestionSource: SearchSuggestionSource
+    /// 专栏阅读栏的正文字号（进程级，所有窗口共用）。
+    let articleReaderFontSize: ArticleReaderFontSizeStore
     let playerContent: AnyView
     let commentAssetURLResolver: CommentAssetURLResolver
     let commentLinkRouter: CommentLinkRouter
@@ -149,6 +151,7 @@ struct AppShellView: View {
                 canGoHome: navigationCoordinator.canGoBack
             )
         )
+        .focusedSceneValue(\.showsArticleReader, showsArticleReader)
         .frame(minWidth: 760, minHeight: 560)
         .sheet(isPresented: $isAuthenticationPresented) {
             AuthenticationView(model: authenticationModel)
@@ -306,6 +309,12 @@ struct AppShellView: View {
         )
     }
 
+    /// 栈顶是专栏的动态详情：「显示」菜单的字号项可用。
+    private var showsArticleReader: Bool {
+        navigationCoordinator.currentDynamicDetailID != nil
+            && navigationCoordinator.dynamicDetailPage.isShowingArticle
+    }
+
     private var sidebarContextID: String {
         if navigationCoordinator.currentPlaybackBVID != nil { return "playback" }
         if navigationCoordinator.currentDynamicDetailID != nil { return "dynamicDetail" }
@@ -397,6 +406,7 @@ struct AppShellView: View {
     private var dynamicDetailPage: DynamicDetailDestinationView {
         DynamicDetailDestinationView(
             model: navigationCoordinator.dynamicDetailPage,
+            articleFontSize: articleReaderFontSize,
             gridHost: NativeVideoGridHostContext(
                 scrollOffsetY: $dynamicDetailGridScroll.offsetY,
                 scrollReset: $dynamicDetailGridScroll.reset,

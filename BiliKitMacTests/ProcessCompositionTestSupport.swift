@@ -8,7 +8,7 @@ import Synchronization
 
 /// 测试用的进程级组装：与生产同一个类型，换成不碰网络、系统 Now Playing 与真实偏好的替身。
 ///
-/// 搜索历史用一份 `ScratchDefaults`，搜索历史在构造时读完初值后即丢弃。经它构造的窗口不写入搜索历史
+/// 搜索历史与专栏字号用一份 `ScratchDefaults`，两者在构造时读完初值后即丢弃。经它构造的窗口不写入搜索历史
 /// （测试的搜索会话各自注入写入闭包）。
 @MainActor
 func makeTestProcess() -> ProcessComposition {
@@ -32,6 +32,7 @@ func makeTestProcess() -> ProcessComposition {
             artworkLoader: { _ in nil }
         ),
         searchHistory: SearchHistoryStore(defaults: scratch.defaults),
+        articleReaderFontSize: ArticleReaderFontSizeStore(defaults: scratch.defaults),
         updater: AppUpdater()
     )
 }

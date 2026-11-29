@@ -186,7 +186,10 @@ final class WindowComposition {
             searchPage: searchPage,
             dynamicDetailPage: DynamicDetailModel(
                 comments: dynamicDetailComments,
-                rendering: dynamicCardRendering
+                rendering: dynamicCardRendering,
+                articleUseCase: DynamicArticleUseCase(
+                    repository: adapters.dynamicArticleRepository
+                )
             )
         )
         playerHostOwner.pictureInPicture.onRestore = { [weak navigationCoordinator] in

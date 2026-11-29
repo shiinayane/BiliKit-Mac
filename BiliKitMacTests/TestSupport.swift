@@ -169,6 +169,13 @@ struct DynamicFeedRepositoryStub: DynamicFeedRepository {
     }
 }
 
+/// 专栏正文 port 的唯一测试替身：恒为旧格式（App 测试不经过阅读栏的排版）。
+struct DynamicArticleRepositoryStub: DynamicArticleRepository {
+    func article(id: DynamicID) async throws -> DynamicArticleReading {
+        .legacyFormat
+    }
+}
+
 /// 观看历史 port 的唯一测试替身：给了 `error` 时每次读取都失败，否则返回空页。
 struct WatchHistoryRepositoryStub: WatchHistoryRepository {
     var error: ContentApplicationError?

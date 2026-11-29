@@ -10,6 +10,7 @@ package struct NativePlaybackCommentTextScope: Hashable {
     private enum Owner: Hashable {
         case comments(subject: CommentSubjectIdentity, rootID: CommentID)
         case dynamic(id: String, isForwardedOriginal: Bool)
+        case article(id: String, paragraph: Int)
     }
 
     private let owner: Owner
@@ -30,6 +31,11 @@ package struct NativePlaybackCommentTextScope: Hashable {
             owner: .dynamic(id: dynamicID, isForwardedOriginal: isForwardedOriginal),
             revision: revision
         )
+    }
+
+    /// 专栏阅读栏里的一段（`paragraph` 是它在正文里的序号）；`articleID` 是这篇专栏的动态 `id_str`。
+    package static func article(id articleID: String, paragraph: Int) -> Self {
+        Self(owner: .article(id: articleID, paragraph: paragraph), revision: 0)
     }
 
     private init(owner: Owner, revision: Int) {
@@ -56,17 +62,17 @@ package struct NativePlaybackCommentTextMeasurement: Equatable {
 @MainActor
 package final class NativePlaybackCommentTextRenderer {
     /// 一个需要加载的附件：资源引用与解析出的地址；同一引用在一次渲染里只加载一次。
-    struct PendingAsset: Hashable {
-        let reference: CommentAssetReference
+    package struct PendingAsset: Hashable {
+        package let reference: CommentAssetReference
         let url: URL
     }
 
     /// 一次渲染的结果：富文本、按引用分组的附件（加载后统一换图）、待加载的附件、链接目标与读屏文本。
-    struct RenderedText {
-        let attributedString: NSAttributedString
-        let attachments: [CommentAssetReference: [NSTextAttachment]]
-        let pendingAssets: [PendingAsset]
-        let linkTargets: [CommentLinkTarget]
+    package struct RenderedText {
+        package let attributedString: NSAttributedString
+        package let attachments: [CommentAssetReference: [NSTextAttachment]]
+        package let pendingAssets: [PendingAsset]
+        package let linkTargets: [CommentLinkTarget]
         /// 读屏文本：带标题的链接读标题，表情保留原文写法，图标不读。
         let accessibilityText: String
     }
@@ -127,8 +133,25 @@ package final class NativePlaybackCommentTextRenderer {
         _ content: CommentContent,
         scope: NativePlaybackCommentTextScope
     ) -> RenderedText {
-        let font = NativePlaybackCommentRowGeometry.bodyFont
-        let baseAttributes = NativePlaybackCommentRowGeometry.bodyAttributes
+        render(
+            content,
+            scope: scope,
+            baseAttributes: NativePlaybackCommentRowGeometry.bodyAttributes
+        )
+    }
+
+    /// 按 `baseAttributes`（字体与段落样式）渲染：评论与动态卡片用评论正文的样式，专栏阅读栏用自己的字号与段落样式。
+    ///
+    /// `styling` 在链接着色之后、表情与带标题的链接替换原文之前调用，按 `content.message` 里的位置给文字加样式：替换会
+    /// 改变后面文字的位置，样式先加上就随文字一起移动。附件的基线按 `baseAttributes` 的字体对齐。不缓存渲染结果
+    /// （只缓存评论与卡片的正文高度，见 `BodyHeightKey`），不同样式的调用方互不影响。
+    package func render(
+        _ content: CommentContent,
+        scope: NativePlaybackCommentTextScope,
+        baseAttributes: [NSAttributedString.Key: Any],
+        styling: (NSMutableAttributedString) -> Void = { _ in }
+    ) -> RenderedText {
+        let font = baseAttributes[.font] as? NSFont ?? NativePlaybackCommentRowGeometry.bodyFont
         let attributed = NSMutableAttributedString(
             string: content.message,
             attributes: baseAttributes
@@ -138,6 +161,7 @@ package final class NativePlaybackCommentTextRenderer {
             to: attributed,
             timestampLimits: timestampLimits
         )
+        styling(attributed)
 
         // 表情、带标题或图标的链接与搜索词都要替换原文；从后往前替换，前面的位置不受影响，重叠的跳过。
         // 表情优先：与表情重叠的链接不替换，避免表情被拆开。
@@ -206,7 +230,7 @@ package final class NativePlaybackCommentTextRenderer {
         )
     }
 
-    func load(_ pending: PendingAsset) async -> VideoDetailImage? {
+    package func load(_ pending: PendingAsset) async -> VideoDetailImage? {
         await imagePipeline.image(for: pending.url, purpose: .commentEmote)
     }
 
@@ -246,7 +270,7 @@ package final class NativePlaybackCommentTextRenderer {
         bodyHeights.removeAll()
     }
 
-    func apply(
+    package func apply(
         _ result: VideoDetailImage,
         to attachments: [NSTextAttachment]
     ) {
