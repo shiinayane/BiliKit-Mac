@@ -52,6 +52,7 @@ struct DynamicCardLayout: Equatable {
             content: input.content,
             forward: input.forward,
             isForwardedOriginal: false,
+            maximumTextLines: input.maximumTextLines,
             origin: CGPoint(x: padding, y: y),
             width: innerWidth,
             renderer: renderer
@@ -107,6 +108,7 @@ struct DynamicContentLayout: Equatable {
         content: DynamicCardContent,
         forward: DynamicCardForward?,
         isForwardedOriginal: Bool,
+        maximumTextLines: Int?,
         origin: CGPoint,
         width: CGFloat,
         renderer: NativePlaybackCommentTextRenderer
@@ -133,7 +135,7 @@ struct DynamicContentLayout: Equatable {
             let measured = renderer.measurement(
                 text,
                 width: width,
-                maximumLines: Geometry.maximumTextLines,
+                maximumLines: maximumTextLines,
                 scope: textScope(id: id, isForwardedOriginal: isForwardedOriginal)
             )
             textFrame = CGRect(x: 0, y: y, width: width, height: measured.height)
@@ -157,6 +159,7 @@ struct DynamicContentLayout: Equatable {
             let layout = DynamicForwardLayout.make(
                 id: id,
                 forward: forward,
+                maximumTextLines: maximumTextLines,
                 y: y,
                 width: width,
                 renderer: renderer
@@ -229,6 +232,7 @@ indirect enum DynamicForwardLayout: Equatable {
     static func make(
         id: String,
         forward: DynamicCardForward,
+        maximumTextLines: Int?,
         y: CGFloat,
         width: CGFloat,
         renderer: NativePlaybackCommentTextRenderer
@@ -249,6 +253,7 @@ indirect enum DynamicForwardLayout: Equatable {
                 content: content,
                 forward: nil,
                 isForwardedOriginal: true,
+                maximumTextLines: maximumTextLines,
                 origin: CGPoint(x: padding, y: header.maxY + Geometry.forwardHeaderSpacing),
                 width: innerWidth,
                 renderer: renderer

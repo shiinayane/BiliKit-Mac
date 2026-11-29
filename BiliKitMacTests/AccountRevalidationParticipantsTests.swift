@@ -73,6 +73,7 @@ struct AccountRevalidationParticipantsTests {
             (owner.navigationCoordinator.searchPage.browseModel, nil),
             (owner.danmakuModel, nil),
             (owner.commentsModel, nil),
+            (owner.navigationCoordinator.dynamicDetailPage.comments, nil),
             (owner.navigationCoordinator.uploaderSpace, nil),
             (owner.navigationCoordinator.uploaderSpacePage, nil),
             (owner.favoriteFolderList, nil),

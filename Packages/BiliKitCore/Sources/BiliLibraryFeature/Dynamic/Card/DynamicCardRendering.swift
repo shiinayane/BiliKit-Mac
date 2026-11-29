@@ -19,10 +19,12 @@ public final class DynamicCardRendering {
     private let resolveURL: CommentAssetURLResolver
     let textRenderer: NativePlaybackCommentTextRenderer
 
-    /// 排版缓存的键：卡片与宽度桶（半点精度，与播放侧栏的行高缓存相同）。
+    /// 排版缓存的键：卡片、宽度桶（半点精度，与播放侧栏的行高缓存相同）与是否显示全文；列表与详情页里的同一条
+    /// 动态各占一项，来回切换时不互相顶掉。
     private struct LayoutKey: Hashable {
         let id: String
         let widthBucket: Int
+        let showsFullText: Bool
     }
 
     /// 缓存的排版连同它所依据的输入：同一张卡片的内容变了（刷新后同 ID 的动态被编辑）就不再命中。
@@ -47,7 +49,11 @@ public final class DynamicCardRendering {
 
     /// 卡片在 `width` 下的排版；测高（`DynamicCardKind.measuredHeight`）与卡片视图的 `layout()` 都经这里。
     func layout(of presentation: DynamicCardPresentation, width: CGFloat) -> DynamicCardLayout {
-        let key = LayoutKey(id: presentation.id, widthBucket: Int((width * 2).rounded()))
+        let key = LayoutKey(
+            id: presentation.id,
+            widthBucket: Int((width * 2).rounded()),
+            showsFullText: presentation.layoutInput.showsFullText
+        )
         if let cached = layouts.value(for: key), cached.input == presentation.layoutInput {
             return cached.layout
         }
@@ -64,6 +70,11 @@ public final class DynamicCardRendering {
     /// 作者头像的地址：按评论头像的同一像素框缩小，经网格的取图 port 以头像用途加载。
     func avatarURL(for reference: CommentAssetReference) -> URL? {
         resolveURL(reference, NativePlaybackCommentAssetSizing.pixelBox(for: .avatar))
+    }
+
+    /// 作者头像的图床原地址（不带像素框）：交给按各自尺寸追加缩略参数的界面（详情页侧栏的作者行）。
+    func originalAvatarURL(for reference: CommentAssetReference) -> URL? {
+        resolveURL(reference, nil)
     }
 
     /// 图片格子的地址：按格子能达到的最大尺寸请求图床的缩小图（`DynamicPictureCrop.requestBox`）。

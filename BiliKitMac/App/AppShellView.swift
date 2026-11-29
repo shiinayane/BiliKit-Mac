@@ -70,6 +70,10 @@ struct AppShellView: View {
     @State private var isFollowsExpanded = true
     /// 播放页被浏览类页面盖住时播放侧栏随导航侧栏替换而拆除；这一格留住评论的阅读位置，返回同一播放项时恢复。
     @State private var playbackSidebarReadingPosition = NativePlaybackSidebarReadingPosition()
+    /// 动态详情侧栏的阅读位置，规则同播放页那一格；分开两格，详情页盖在播放页上挂上时不取走播放页留下的位置。
+    @State private var dynamicSidebarReadingPosition = NativePlaybackSidebarReadingPosition()
+    /// 动态详情主区网格的滚动位置；换详情项时回顶。
+    @State private var dynamicDetailGridScroll = SourceGridScrollState()
 
     var body: some View {
         NavigationSplitView(columnVisibility: $columnVisibility) {
@@ -81,6 +85,8 @@ struct AppShellView: View {
                 Group {
                     if navigationCoordinator.currentPlaybackBVID != nil {
                         playbackSidebar
+                    } else if navigationCoordinator.currentDynamicDetailID != nil {
+                        dynamicDetailSidebar
                     } else {
                         AppNavigationSidebar(
                             sections: sources.sections,
@@ -125,7 +131,8 @@ struct AppShellView: View {
                 root: { selectedSourceRoot },
                 playback: { playbackDestination },
                 space: { spacePage },
-                search: { searchPage }
+                search: { searchPage },
+                dynamic: { dynamicDetailPage }
             )
         }
         // 来源网格、相关推荐横排与它们的卡片菜单都在这棵树里；写入口只转发意图，门槛与请求在 `AccountWriteCoordinator`。
@@ -202,16 +209,25 @@ struct AppShellView: View {
             searchPageGridScroll = SourceGridScrollState()
             if entryID == nil { gridRetainer.discard(key: Self.searchPageGridRetentionKey) }
         }
+        .onChange(of: navigationCoordinator.liveDynamicEntryID) { _, entryID in
+            // 同空间项：新的详情项不沿用上一项的滚动位置，详情页关闭时它的网格不留在保活里。
+            dynamicDetailGridScroll = SourceGridScrollState()
+            if entryID == nil { gridRetainer.discard(key: Self.dynamicDetailGridRetentionKey) }
+        }
         .onChange(of: commentImagePreviewOwner) { previousOwner, owner in
             guard previousOwner != owner else { return }
             commentImagePreview.ownerDidChange(to: owner)
         }
     }
 
-    /// 窗口此刻显示的页面能挂哪一种评论图片预览：播放页是正在播放的视频，动态来源的根页是动态卡片，其余页面没有。
+    /// 窗口此刻显示的页面能挂哪一种评论图片预览：播放页是正在播放的视频，动态详情是这条动态，动态来源的根页是动态卡片，
+    /// 其余页面没有。
     private var commentImagePreviewOwner: NativeCommentImagePreviewOwner? {
         if let bvid = navigationCoordinator.currentPlaybackBVID {
             return .video(bvid: bvid)
+        }
+        if let id = navigationCoordinator.currentDynamicDetailID {
+            return .dynamicDetail(id: id)
         }
         guard navigationCoordinator.selectedTab == .dynamic, navigationCoordinator.history.isEmpty
         else { return nil }
@@ -291,9 +307,9 @@ struct AppShellView: View {
     }
 
     private var sidebarContextID: String {
-        navigationCoordinator.currentPlaybackBVID == nil
-            ? "navigation"
-            : "playback"
+        if navigationCoordinator.currentPlaybackBVID != nil { return "playback" }
+        if navigationCoordinator.currentDynamicDetailID != nil { return "dynamicDetail" }
+        return "navigation"
     }
 
     private var historyAccountScope: AccountSessionScope {
@@ -376,6 +392,51 @@ struct AppShellView: View {
             searchPageGridScroll.reset.request()
         }
     }
+
+    /// 动态详情：主区是这条动态的整张卡片，侧栏是作者与评论（`DynamicDetailSidebar`）；网格保活按占用详情模型的项区分。
+    private var dynamicDetailPage: DynamicDetailDestinationView {
+        DynamicDetailDestinationView(
+            model: navigationCoordinator.dynamicDetailPage,
+            gridHost: NativeVideoGridHostContext(
+                scrollOffsetY: $dynamicDetailGridScroll.offsetY,
+                scrollReset: $dynamicDetailGridScroll.reset,
+                imageLoader: imagePipeline,
+                retention: NativeVideoGridRetention(
+                    retainer: gridRetainer,
+                    key: Self.dynamicDetailGridRetentionKey,
+                    contentIdentity: navigationCoordinator.liveDynamicEntryID
+                )
+            ),
+            onSelectVideo: navigationCoordinator.openPlayback,
+            onOpenSpace: { navigationCoordinator.openUploaderSpace(owner: $0) },
+            onOpenLink: { commentLinkOpener.open(commentLinkRouter($0)) },
+            onOpenPictures: openDynamicDetailPictures
+        )
+    }
+
+    private var dynamicDetailSidebar: some View {
+        DynamicDetailSidebar(
+            model: navigationCoordinator.dynamicDetailPage,
+            entryID: dynamicDetailEntryID,
+            commentAssetURLResolver: commentAssetURLResolver,
+            commentImagePipeline: imagePipeline,
+            onOpenCommentLink: { commentLinkOpener.open(commentLinkRouter($0)) },
+            onOpenCommentPictures: openDynamicDetailPictures,
+            onOpenUserSpace: { navigationCoordinator.openUploaderSpace(owner: $0) },
+            isObscured: isSidebarContextOpen,
+            readingPosition: dynamicSidebarReadingPosition
+        )
+    }
+
+    /// 栈顶动态详情的历史项标识，规则同 `playbackEntryID`：栈顶不是动态详情时为 nil，侧栏拆除前的最后一次更新不会拿到
+    /// 盖上来的那一项。
+    private var dynamicDetailEntryID: UInt64? {
+        guard navigationCoordinator.currentDynamicDetailID != nil else { return nil }
+        return navigationCoordinator.history.last?.id
+    }
+
+    /// 动态详情的网格在窗口保活里只占一个位置，规则同空间页。
+    private static let dynamicDetailGridRetentionKey = "dynamicDetailPage"
 
     /// 压栈搜索页的网格在窗口保活里只占一个位置，规则同空间页。
     private static let searchPageGridRetentionKey = "searchPage"
@@ -486,9 +547,9 @@ struct AppShellView: View {
     }
 
     // 浏览态与播放态共用一列：ideal 只在首次布局生效，切换状态时宽度被夹进新范围，
-    // 因此进入播放时侧栏宽度等于播放态最小值；更宽由用户自行拖动。
+    // 因此进入播放时侧栏宽度等于播放态最小值；更宽由用户自行拖动。动态详情的侧栏也是评论，按播放态。
     private var sidebarColumnMode: SidebarColumnMode {
-        navigationCoordinator.currentPlaybackBVID == nil ? .browsing : .playback
+        navigationCoordinator.isContentPageOnTop ? .playback : .browsing
     }
 
     private var commentLinkOpener: CommentLinkOpener {
@@ -525,6 +586,20 @@ struct AppShellView: View {
     ) {
         guard commentImagePreviewOwner == .dynamicFeed,
             let request = NativeCommentImagePreviewRequest(owner: .dynamicFeed, gallery: gallery)
+        else { return }
+        commentImagePreview.present(request)
+    }
+
+    /// 动态详情主区卡片与侧栏评论里点开的图片：只在窗口仍显示这条动态的详情时打开，离开由 `commentImagePreviewOwner`
+    /// 的变化关闭。
+    private func openDynamicDetailPictures(
+        _ gallery: NativePlaybackCommentPictureGallery
+    ) {
+        guard let id = navigationCoordinator.currentDynamicDetailID,
+            let request = NativeCommentImagePreviewRequest(
+                owner: .dynamicDetail(id: id),
+                gallery: gallery
+            )
         else { return }
         commentImagePreview.present(request)
     }
@@ -568,6 +643,7 @@ struct AppShellView: View {
                 onOpenSpace: { navigationCoordinator.openUploaderSpacePage(owner: $0) },
                 onOpenLink: { commentLinkOpener.open(commentLinkRouter($0)) },
                 onOpenPictures: openDynamicPictures,
+                onOpenDetail: navigationCoordinator.openDynamicDetail,
                 onPresentAuthentication: {
                     isAuthenticationPresented = true
                 }
@@ -680,11 +756,11 @@ private struct PlaybackDestinationView: View {
 }
 
 extension View {
-    /// 历史页（播放页、整页空间页）的不透明窗口底色，延伸到工具栏与侧栏下方。
+    /// 历史页（播放页、整页空间页、动态详情等）的不透明窗口底色，延伸到工具栏与侧栏下方。
     ///
     /// macOS 没有给页面设底色的接口，页面本身透明，所以自铺。换页转场让移动的历史页叠在不动的那一页上滑，也靠这层
     /// 不透明；新增历史页类型都要铺它（见 ARCHITECTURE「播放页布局」）。
-    fileprivate func historyPageBackground() -> some View {
+    func historyPageBackground() -> some View {
         background {
             Color(nsColor: .windowBackgroundColor)
                 .ignoresSafeArea()

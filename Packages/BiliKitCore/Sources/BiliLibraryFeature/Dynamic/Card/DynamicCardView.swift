@@ -85,6 +85,7 @@ final class DynamicCardView: NativeInteractiveCardView {
             content: presentation.layoutInput.content,
             forward: presentation.layoutInput.forward,
             isForwardedOriginal: false,
+            maximumTextLines: presentation.layoutInput.maximumTextLines,
             rendering: rendering,
             locale: locale,
             actions: DynamicCardContentActions(

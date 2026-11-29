@@ -161,6 +161,9 @@ EXTRA_ALLOWED = {
     "BiliKitMac/App/AppDetailColumn.swift": {"BiliUI"},
     "BiliKitMac/App/AppShellView.swift": {"BiliApplication", "BiliCommentsUI", "BiliUI", "BiliVideoCollectionUI"},
     "BiliKitMac/App/AppSidebarViews.swift": {"BiliApplication"},
+    # 动态详情页由 App 把 Library 的主区与 VideoDetail 的评论侧栏配成一页：主区接网格的宿主依赖，侧栏接评论资源解析器、
+    # 取图 port 与评论里点开的链接和图集。
+    "BiliKitMac/App/DynamicDetailPageViews.swift": {"BiliCommentsUI", "BiliVideoCollectionUI"},
     "BiliKitMac/App/AppSourceRootViews.swift": {"BiliApplication", "BiliVideoCollectionUI"},
     "BiliKitMac/App/SearchToolbarControls.swift": {"BiliApplication"},
     "BiliKitMac/App/WatchLaterToolbarControls.swift": {"BiliApplication"},

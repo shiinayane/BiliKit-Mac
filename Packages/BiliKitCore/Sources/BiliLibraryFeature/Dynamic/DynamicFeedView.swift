@@ -19,17 +19,21 @@ public struct DynamicFeedView: View {
     public typealias OpenLink = (CommentLinkTarget) -> Void
     /// 点图片：评论图片预览。
     public typealias OpenPictures = (NativePlaybackCommentPictureGallery) -> Void
+    /// 点开一条动态（卡片、「全文」与评论数）：压一层详情页。
+    public typealias OpenDetail = (DynamicItem) -> Void
 
     @Environment(\.locale) private var locale
     private let session: DynamicFeedSession
     private let accountState: AccountPresentationState
     private let gridHost: NativeVideoGridHostContext
     private let actions: DynamicCardActions
+    private let onOpenDetail: OpenDetail
     private let onPresentAuthentication: () -> Void
     private let toolbarControls: AnyView
 
     /// `onSelectVideo` 是选中视频（「视频」网格的卡片与「全部」卡片里的内嵌视频）的 BVID；`onOpenSpace` 只给有正整数 mid
-    /// 的作者；`onOpenLink` 与 `onOpenPictures` 与评论区同一条链接路由与同一个图片预览。
+    /// 的作者；`onOpenLink` 与 `onOpenPictures` 与评论区同一条链接路由与同一个图片预览；`onOpenDetail` 只收到能在应用内
+    /// 显示的动态（`DynamicItem.opensDetailPage`），其余在浏览器中打开。
     public init(
         session: DynamicFeedSession,
         accountState: AccountPresentationState,
@@ -38,6 +42,7 @@ public struct DynamicFeedView: View {
         onOpenSpace: @escaping OpenSpace,
         onOpenLink: @escaping OpenLink,
         onOpenPictures: @escaping OpenPictures,
+        onOpenDetail: @escaping OpenDetail,
         onPresentAuthentication: @escaping () -> Void,
         toolbarControls: AnyView
     ) {
@@ -50,6 +55,7 @@ public struct DynamicFeedView: View {
             openLink: onOpenLink,
             openPictures: onOpenPictures
         )
+        self.onOpenDetail = onOpenDetail
         self.onPresentAuthentication = onPresentAuthentication
         self.toolbarControls = toolbarControls
     }
@@ -104,6 +110,7 @@ public struct DynamicFeedView: View {
                             gridHost: gridHost,
                             rendering: session.cardRendering,
                             actions: actions,
+                            onOpenDetail: onOpenDetail,
                             onNearEnd: model.loadMore
                         )
                     }

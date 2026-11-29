@@ -15,9 +15,8 @@ struct DynamicCardPresentation: NativeGridCardPresentation {
     let layoutInput: DynamicCardLayoutInput
     let footer: DynamicCardFooter
     let accessibilityLabel: String
-
-    /// 每张卡片都能激活：动态详情页上线前在浏览器里打开这条动态。
-    var isActivatable: Bool { true }
+    /// 列表里的卡片都能激活（进入详情页，或在浏览器里打开）；详情页里的卡片就是打开的那条，不能再激活。
+    let isActivatable: Bool
 }
 
 /// 头部的作者：名字、头像引用与「时间 · 动作」一行；`memberID` 为 nil（剧集、合集更新）时头像与名字不可点。
@@ -28,10 +27,17 @@ struct DynamicCardAuthor: Equatable, Sendable {
     let subtitle: String
 }
 
-/// 决定卡片高度的全部输入：动态本身的内容与被转发的原动态；测高缓存按它核对（`DynamicCardRendering`）。
+/// 决定卡片高度的全部输入：动态本身的内容、被转发的原动态与是否显示全文；测高缓存按它核对（`DynamicCardRendering`）。
 struct DynamicCardLayoutInput: Equatable, Sendable {
     let content: DynamicCardContent
     let forward: DynamicCardForward?
+    /// 详情页里显示全文：正文与原动态的正文都不截断，没有「全文」。
+    let showsFullText: Bool
+
+    /// 正文的行数上限；显示全文时为 nil。
+    var maximumTextLines: Int? {
+        showsFullText ? nil : DynamicCardGeometry.maximumTextLines
+    }
 }
 
 /// 动态本身与被转发的原动态共用的内容：标题、正文、主体与附加卡片。
@@ -85,7 +91,14 @@ struct DynamicCardFooter: Equatable, Sendable {
 
 extension DynamicCardPresentation {
     /// 按 `locale` 格式化时间、计数与文案；`now` 决定相对时间。
-    init(item: DynamicItem, now: Date = .now, locale: Locale = InterfaceLocale.current) {
+    ///
+    /// `isDetail` 是详情页里的那张：显示全文、不能激活。
+    init(
+        item: DynamicItem,
+        isDetail: Bool = false,
+        now: Date = .now,
+        locale: Locale = InterfaceLocale.current
+    ) {
         let author = item.content.author
         let published = author.publishedAt.map {
             VideoMetadataFormatting.commentDate($0, relativeTo: now, locale: locale)
@@ -101,7 +114,12 @@ extension DynamicCardPresentation {
             avatar: author.avatar,
             subtitle: [published, author.action].compactMap(\.self).joined(separator: " · ")
         )
-        layoutInput = DynamicCardLayoutInput(content: content, forward: forward)
+        layoutInput = DynamicCardLayoutInput(
+            content: content,
+            forward: forward,
+            showsFullText: isDetail
+        )
+        isActivatable = !isDetail
         self.footer = footer
         accessibilityLabel = ListFormatter.localizedString(
             byJoining: [author.name, published, author.action].compactMap(\.self)

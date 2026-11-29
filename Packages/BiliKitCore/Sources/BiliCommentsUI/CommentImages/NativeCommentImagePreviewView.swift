@@ -10,6 +10,8 @@ public enum NativeCommentImagePreviewOwner: Hashable, Sendable {
     case video(bvid: String)
     /// 「动态」来源根页的动态卡片。
     case dynamicFeed
+    /// 动态详情页：主区卡片与侧栏评论的图片都属于这条动态。
+    case dynamicDetail(id: String)
 }
 
 /// App 壳打开一次评论图片预览的请求，交给 `NativeCommentImagePreviewPresenter`：面板挂在被点开的格子所在的

@@ -35,7 +35,6 @@ final class DynamicCardContentView: NSView {
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         textView.hitsOnlyLinks = true
-        textView.maximumLines = DynamicCardGeometry.maximumTextLines
         moreButton.restingColor = .linkColor
         moreButton.configure(symbolName: nil, title: LibraryFeatureStrings.localized("全文"))
         moreButton.setAccessibilityLabel(LibraryFeatureStrings.localized("全文"))
@@ -54,6 +53,7 @@ final class DynamicCardContentView: NSView {
         content: DynamicCardContent,
         forward: DynamicCardForward?,
         isForwardedOriginal: Bool,
+        maximumTextLines: Int?,
         rendering: DynamicCardRendering,
         locale: Locale,
         actions: DynamicCardContentActions
@@ -69,6 +69,8 @@ final class DynamicCardContentView: NSView {
             color: .labelColor
         )
         textView.isHidden = content.text == nil
+        // 与排版（`DynamicContentLayout`）同一个行数上限，排出的高度才与卡片给的框一致。
+        textView.maximumLines = maximumTextLines
         textView.onOpenLink = actions.openLink
         let scope = DynamicContentLayout.textScope(id: id, isForwardedOriginal: isForwardedOriginal)
         if let text = content.text {
@@ -91,6 +93,7 @@ final class DynamicCardContentView: NSView {
             view.configure(
                 id: id,
                 forward: forward,
+                maximumTextLines: maximumTextLines,
                 rendering: rendering,
                 locale: locale,
                 actions: actions
@@ -303,6 +306,7 @@ final class DynamicCardForwardView: NSView {
     func configure(
         id: String,
         forward: DynamicCardForward,
+        maximumTextLines: Int?,
         rendering: DynamicCardRendering,
         locale: Locale,
         actions: DynamicCardContentActions
@@ -326,6 +330,7 @@ final class DynamicCardForwardView: NSView {
                 content: original,
                 forward: nil,
                 isForwardedOriginal: true,
+                maximumTextLines: maximumTextLines,
                 rendering: rendering,
                 locale: locale,
                 actions: actions

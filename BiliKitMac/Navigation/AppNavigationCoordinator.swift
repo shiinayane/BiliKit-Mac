@@ -1,4 +1,5 @@
 import BiliBrowseFeature
+import BiliLibraryFeature
 import BiliModels
 import BiliVideoDetailFeature
 import Foundation
@@ -31,7 +32,7 @@ enum AppPageTransition {
 
 /// 右侧历史里一页的内容；来源根页不在历史里。
 ///
-/// 播放页是内容类页面（侧栏是它的详情），空间页与搜索页是浏览类页面（侧栏是来源导航）。
+/// 播放页与动态详情是内容类页面（侧栏是它的详情），空间页与搜索页是浏览类页面（侧栏是来源导航）。
 enum AppDestination: Equatable {
     /// 播放页：选择意图。活视频被新视频取代时，换成带离开时分 P 与秒数的意图，回到这一页时按它重建。
     case playback(PlaybackSelectionIntent)
@@ -39,6 +40,8 @@ enum AppDestination: Equatable {
     case uploaderSpace(UploaderSpaceDestination)
     /// 压栈的搜索结果页：回到这一页时按记下的草稿、排序与筛选重建。
     case search(VideoSearchSession.Snapshot)
+    /// 动态详情：列表里的那一条（已是全文），回到这一页时按它重建，评论从第一页重新加载。
+    case dynamic(DynamicItem)
 }
 
 /// 整页空间页这一项记下的内容条件；页面上改排序或搜索时，在模型被另一项占用之前写回这里。
@@ -135,6 +138,15 @@ final class AppNavigationCoordinator {
     var currentPlaybackBVID: String? {
         currentPlaybackIntent?.bvid
     }
+    /// 栈顶的动态详情所显示的动态 ID；栈顶不是动态详情时为 nil。
+    var currentDynamicDetailID: String? {
+        guard case .dynamic(let item) = history.last?.destination else { return nil }
+        return item.id.rawValue
+    }
+    /// 栈顶是不是内容类页面（播放页、动态详情）：侧栏是这一页的详情，宽度按播放态。
+    var isContentPageOnTop: Bool {
+        currentPlaybackIntent != nil || currentDynamicDetailID != nil
+    }
     /// 活视频：此刻载入播放器的视频；它所在的项可能是栈顶，也可能被盖住。
     var livePlaybackBVID: String? {
         liveIntent?.bvid
@@ -164,6 +176,18 @@ final class AppNavigationCoordinator {
     /// 视图按它区分网格保活与滚动位置。
     var liveSearchEntryID: UInt64? {
         searchPages.liveEntryID
+    }
+    /// 动态详情的那一份活模型与占用它的详情项。
+    @ObservationIgnored private let dynamicPages: HistoryPageSlot<DynamicDetailModel>
+    /// 动态详情的内容模型。
+    var dynamicDetailPage: DynamicDetailModel {
+        dynamicPages.model
+    }
+    /// 此刻占用动态详情模型的详情项；没有时为 nil。
+    ///
+    /// 视图按它区分网格保活与滚动位置。
+    var liveDynamicEntryID: UInt64? {
+        dynamicPages.liveEntryID
     }
     /// 上下文层是否打开：底层要隐藏、侧栏要叠上空间列表。
     var isSidebarContextOpen: Bool {
@@ -201,10 +225,11 @@ final class AppNavigationCoordinator {
     ///   - transitionPage: 进出页面的转场。必须同步调用 `change` 恰好一次，转场结束（或没有转场）后调用 `completion`
     ///     恰好一次；`completion` 可以晚于本次调用。
     ///   - transitionSidebarContext: 侧栏上下文层打开（`.push`）与用户关闭（`.pop`）的转场。必须同步调用 `change` 恰好一次。
-    ///   - uploaderSpace: 侧栏上下文层（UP 主空间预览）的模型。上下文层只在播放页上存在，离开播放页、或从
-    ///     上下文层以外的入口换视频时关闭它。
+    ///   - uploaderSpace: 侧栏上下文层（UP 主空间预览）的模型。上下文层只在内容类页面（播放页、动态详情）上存在，
+    ///     换页、或从上下文层以外的入口换视频时关闭它。
     ///   - uploaderSpacePage: 整页空间页的模型。
     ///   - searchPage: 压栈搜索页的模型，与侧栏「搜索」的会话与 Browse 模型分开。
+    ///   - dynamicDetailPage: 动态详情的模型，带这一页专用的评论 ViewModel。
     init(
         playback: AppPlaybackSession,
         transitionPage:
@@ -214,7 +239,8 @@ final class AppNavigationCoordinator {
         transitionSidebarContext: @escaping (AppPageTransition, _ change: () -> Void) -> Void,
         uploaderSpace: UploaderSpaceViewModel,
         uploaderSpacePage: UploaderSpaceViewModel,
-        searchPage: SearchPageModel
+        searchPage: SearchPageModel,
+        dynamicDetailPage: DynamicDetailModel
     ) {
         self.playback = playback
         self.transitionPage = transitionPage
@@ -236,9 +262,17 @@ final class AppNavigationCoordinator {
             },
             embed: AppDestination.search
         )
+        dynamicPages = HistoryPageSlot(
+            model: dynamicDetailPage,
+            extract: { destination in
+                guard case .dynamic(let item) = destination else { return nil }
+                return item
+            },
+            embed: AppDestination.dynamic
+        )
     }
 
-    /// 在侧栏上下文层打开某位 UP 主的空间（播放侧栏的 UP 主行、评论作者与 @ 提及）。
+    /// 在侧栏上下文层打开某位 UP 主的空间（内容类页面侧栏的作者行、评论作者与 @ 提及）。
     func openUploaderSpace(owner: VideoOwner) {
         openSidebarContext { uploaderSpace.open(owner: owner) }
     }
@@ -291,6 +325,20 @@ final class AppNavigationCoordinator {
             return
         }
         pushBrowsePage(destination)
+    }
+
+    /// 压一层动态详情；栈顶已是动态详情时原地换成这一条（同一条时不动作）。
+    ///
+    /// 被盖住的活视频暂停，还在加载的直接停止：盖住与恢复的规则与浏览类页面相同；它是内容类页面，只是侧栏换成这条动态的
+    /// 作者与评论。
+    func openDynamicDetail(_ item: DynamicItem) {
+        closeSidebarContext()
+        if let top = history.last, case .dynamic(let current) = top.destination {
+            guard current.id != item.id else { return }
+            replaceTopPage(with: .dynamic(item))
+            return
+        }
+        pushBrowsePage(.dynamic(item))
     }
 
     /// 栈顶浏览类页面的模型被认证会话切换关掉时（会话切换通常会清空历史，这里兜底），按栈顶那一项重新打开。
@@ -391,7 +439,7 @@ final class AppNavigationCoordinator {
     /// 工具栏「返回」：弹出栈顶一页，按新的栈顶恢复；在根页时不动作，所以连点只停止一次。
     ///
     /// - 回到播放页：是被盖住的活视频就接着它（只恢复盖住暂停的）；不是就按这一项记下的意图重建。
-    /// - 离开活视频所在的播放页、回到浏览类页面（空间页、搜索页）：下面最近的播放项是同一个视频时按被盖住处理，活视频改绑过去；否则先暂停、
+    /// - 离开活视频所在的播放页、回到浏览类页面（空间页、搜索页）或动态详情：下面最近的播放项是同一个视频时按被盖住处理，活视频改绑过去；否则先暂停、
     ///   转场结束后再停止（停止播放会立即清空画面，放在换页的同一次提交里时，旧页面带着黑掉的视频区离开）。
     /// - 回到根页：同上，先暂停、转场后停止；还没有画面可留时照样转场，但立即停止。
     func goBack() {
@@ -414,7 +462,7 @@ final class AppNavigationCoordinator {
                 makeLive(intent, entryID: newTop.id)
             }
         case let destination?:
-            // 浏览类页面（整页空间页、搜索页）。
+            // 浏览类页面（整页空间页、搜索页）与动态详情。
             guard let newTop else { return }
             if top.id == liveEntryID, let lower = nearestPlaybackEntry(below: newTop.id),
                 case .playback(let lowerIntent) = lower.destination,
@@ -623,7 +671,7 @@ final class AppNavigationCoordinator {
         history.firstIndex { $0.id == entryID } ?? history.count
     }
 
-    /// 压一层浏览类页面：被盖住的活视频暂停，还在加载的直接停止。
+    /// 压一层播放页以外的页面（浏览类页面与动态详情）：被盖住的活视频暂停，还在加载的直接停止。
     private func pushBrowsePage(_ destination: AppDestination) {
         completePendingStop()
         coverLivePlayback()
@@ -632,7 +680,7 @@ final class AppNavigationCoordinator {
         showPage(destination, entryID: entry.id)
     }
 
-    /// 栈顶已是同类浏览类页面时原地换内容：保留这一项的 id，不转场。
+    /// 栈顶已是同类的非播放页时原地换内容：保留这一项的 id，不转场。
     private func replaceTopPage(with destination: AppDestination) {
         guard let top = history.last else { return }
         history[history.count - 1].destination = destination
@@ -643,24 +691,30 @@ final class AppNavigationCoordinator {
     private func showPage(_ destination: AppDestination, entryID: UInt64) {
         apply(spacePages.show(destination, entryID: entryID, history: history))
         apply(searchPages.show(destination, entryID: entryID, history: history))
+        apply(dynamicPages.show(destination, entryID: entryID, history: history))
     }
 
     /// 回到这一项时它所属那种页面的模型要不要重建；播放页为 false。
     private func pageSlotNeedsShowing(_ entry: AppHistoryEntry) -> Bool {
-        (spacePages.owns(entry.destination) && spacePages.needsShowing(entryID: entry.id))
-            || (searchPages.owns(entry.destination) && searchPages.needsShowing(entryID: entry.id))
+        let destination = entry.destination
+        if spacePages.owns(destination) { return spacePages.needsShowing(entryID: entry.id) }
+        if searchPages.owns(destination) { return searchPages.needsShowing(entryID: entry.id) }
+        if dynamicPages.owns(destination) { return dynamicPages.needsShowing(entryID: entry.id) }
+        return false
     }
 
     /// 被盖住之前，把各种页面模型此刻的条件写回占用它们的那一项。
     private func capturePages() {
         apply(spacePages.capture(from: history))
         apply(searchPages.capture(from: history))
+        apply(dynamicPages.capture(from: history))
     }
 
     /// 关闭占用者已不在历史里的页面模型。
     private func closeUnusedPages() {
         spacePages.closeIfUnused(history: history)
         searchPages.closeIfUnused(history: history)
+        dynamicPages.closeIfUnused(history: history)
     }
 
     private func apply(_ update: HistoryDestinationUpdate?) {

@@ -7,7 +7,8 @@ import Testing
 @testable import BiliLibraryFeature
 
 /// 动态卡片的测高与卡片本身的排版一致：网格按测出的行高给卡片的框，卡片里的文本视图排出的正文、内嵌内容与底栏都正好
-/// 落在这个框里（底栏下面只剩卡片内边距）；正文超过 6 行时截断在 6 行并给「全文」，没超过时不给。
+/// 落在这个框里（底栏下面只剩卡片内边距），列表与详情页的卡片都如此；列表里正文超过 6 行时截断在 6 行并给「全文」，
+/// 没超过时不给，详情页的卡片显示全文、不给「全文」。
 @Suite
 @MainActor
 struct DynamicCardLayoutTests {
@@ -18,8 +19,19 @@ struct DynamicCardLayoutTests {
         fixture: DynamicCardFixture,
         width: CGFloat
     ) throws {
+        for isDetail in [false, true] {
+            try expectMeasuredHeightIsLaidOut(
+                DynamicCardPresentation(item: try fixture.item(), isDetail: isDetail),
+                width: width
+            )
+        }
+    }
+
+    private func expectMeasuredHeightIsLaidOut(
+        _ presentation: DynamicCardPresentation,
+        width: CGFloat
+    ) throws {
         let rendering = makeDynamicCardRendering()
-        let presentation = DynamicCardPresentation(item: try fixture.item())
         let measured = DynamicCardKind.measuredHeight(
             of: presentation,
             width: width,
@@ -45,10 +57,13 @@ struct DynamicCardLayoutTests {
     }
 
     @Test
-    func longTextStopsAtSixLinesAndOffersFullTextShortTextDoesNot() throws {
+    func longTextStopsAtSixLinesInTheFeedAndShowsInFullInTheDetail() throws {
         let rendering = makeDynamicCardRendering()
-        for (fixture, truncates) in [(DynamicCardFixture.longText, true), (.shortText, false)] {
-            let presentation = DynamicCardPresentation(item: try fixture.item())
+        let cases: [(DynamicCardFixture, isDetail: Bool, truncates: Bool)] = [
+            (.longText, false, true), (.shortText, false, false), (.longText, true, false)
+        ]
+        for (fixture, isDetail, truncates) in cases {
+            let presentation = DynamicCardPresentation(item: try fixture.item(), isDetail: isDetail)
             let layout = rendering.layout(of: presentation, width: 640)
             let card = Self.layOut(
                 presentation,
@@ -64,10 +79,12 @@ struct DynamicCardLayoutTests {
 
             #expect((layout.content.more != nil) == truncates, "\(fixture)")
             let lines = Self.lineCount(textView)
-            #expect(
-                truncates ? lines == DynamicCardGeometry.maximumTextLines : lines == 1,
-                "\(fixture)"
-            )
+            let expectsLines: (Int) -> Bool =
+                truncates
+                ? { $0 == DynamicCardGeometry.maximumTextLines }
+                : fixture == .longText
+                    ? { $0 > DynamicCardGeometry.maximumTextLines } : { $0 == 1 }
+            #expect(expectsLines(lines), "\(fixture) 详情页 \(isDetail)：\(lines) 行")
             let more = try layout.content.more.map { more in
                 try #require(
                     Self.visibleDescendants(of: card)

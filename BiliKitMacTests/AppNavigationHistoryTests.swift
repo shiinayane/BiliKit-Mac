@@ -1,28 +1,33 @@
 import BiliApplication
 import BiliBrowseFeature
+import BiliCommentsUI
+import BiliLibraryFeature
 import BiliModels
 import BiliVideoDetailFeature
 import Testing
 
 @testable import BiliKit
 
-/// 右侧历史栈里活视频被浏览类页面（空间页、搜索页）盖住、回来与被取代后重建的规则：被盖住时不出声（画中画除外），回来只恢复由盖住暂停、
-/// 被盖住期间用户也没动过的，被取代的按离开时的分 P 与秒数重建，并按离开先后记进「刚才看过」。
+/// 右侧历史栈里活视频被非播放页（空间页、搜索页、动态详情）盖住、回来与被取代后重建的规则：被盖住时不出声（画中画
+/// 除外），回来只恢复由盖住暂停、被盖住期间用户也没动过的，被取代的按离开时的分 P 与秒数重建，并按离开先后记进
+/// 「刚才看过」；同类的非播放页原地替换，离开历史的页面模型关闭。
 @MainActor
 struct AppNavigationHistoryTests {
     private let owner = VideoOwner(id: 7, name: "UP 主")
     private let anotherOwner = VideoOwner(id: 8, name: "另一位 UP 主")
 
-    /// 盖住活视频的浏览类页面；两种页面共用协调器里同一支盖住与返回。
+    /// 盖住活视频的非播放页（浏览类页面与动态详情）；几种页面共用协调器里同一支盖住与返回。
     enum CoveringPage: CaseIterable {
         case space
         case search
+        case dynamic
 
         @MainActor
         func open(on coordinator: AppNavigationCoordinator) {
             switch self {
             case .space: coordinator.openUploaderSpacePage(owner: VideoOwner(id: 7, name: "UP 主"))
             case .search: coordinator.openSearchPage(keyword: "关键词")
+            case .dynamic: coordinator.openDynamicDetail(dynamicItem(id: 1))
             }
         }
     }
@@ -279,6 +284,27 @@ struct AppNavigationHistoryTests {
         #expect(recorded.keywords.isEmpty)
     }
 
+    /// 栈顶已是动态详情时点开另一条：原地换成那一条、不再压一层，同一条不动作；离开历史后详情模型关闭，评论也一起丢掉。
+    @Test
+    func openingAnotherDynamicFromTheDetailReplacesItAndLeavingClosesIt() {
+        let page = makeDynamicDetailPage()
+        let coordinator = PlaybackRecorder().makeCoordinator(dynamicDetailPage: page)
+
+        coordinator.openDynamicDetail(dynamicItem(id: 1))
+        let entryID = coordinator.history.last?.id
+        coordinator.openDynamicDetail(dynamicItem(id: 2))
+        coordinator.openDynamicDetail(dynamicItem(id: 2))
+
+        #expect(coordinator.history.map(\.id) == [entryID].compactMap(\.self))
+        #expect(coordinator.currentDynamicDetailID == "2")
+        #expect(page.comments.subject == CommentSubjectIdentity(type: 17, oid: 2))
+
+        coordinator.goBack()
+
+        #expect(page.item == nil)
+        #expect(page.comments.subject == nil)
+    }
+
     /// 整页空间模型在空间页被盖住时被关掉（认证会话切换），回到这一项时按它记下的条件重新打开，不停在骨架屏。
     @Test
     func returningToASpaceWhoseModelWasClosedReopensIt() {
@@ -382,6 +408,7 @@ private final class PlaybackRecorder {
     func makeCoordinator(
         uploaderSpacePage: UploaderSpaceViewModel = makeUploaderSpace(),
         searchPage: SearchPageModel = makeSearchPage(),
+        dynamicDetailPage: DynamicDetailModel = makeDynamicDetailPage(),
         transitionPage:
             @escaping (
                 AppPageTransition, _ change: () -> Void, _ completion: @escaping () -> Void
@@ -414,7 +441,8 @@ private final class PlaybackRecorder {
             isPictureInPictureActive: { [unowned self] in isPictureInPictureActive },
             transitionPage: transitionPage,
             uploaderSpacePage: uploaderSpacePage,
-            searchPage: searchPage
+            searchPage: searchPage,
+            dynamicDetailPage: dynamicDetailPage
         )
     }
 }

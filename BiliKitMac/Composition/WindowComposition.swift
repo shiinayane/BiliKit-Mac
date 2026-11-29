@@ -156,6 +156,15 @@ final class WindowComposition {
             ),
             browseModel: searchPageBrowseModel
         )
+        // 动态列表与动态详情共用一份卡片渲染资源（测高缓存与取图）。
+        let dynamicCardRendering = DynamicCardRendering(
+            imagePipeline: imagePipelineOwner.pipeline,
+            resolveURL: adapters.commentAssetURLResolver
+        )
+        // 动态详情自己的一份评论 ViewModel：详情页可以盖在被暂停的播放页上，不能换掉播放页的评论。
+        let dynamicDetailComments = PlaybackCommentsViewModel(
+            useCase: CommentUseCase(repository: adapters.commentRepository)
+        )
         let playerHostOwner = PlayerHostOwner()
         let navigationCoordinator = AppNavigationCoordinator(
             playback: Self.makePlaybackSession(
@@ -174,7 +183,11 @@ final class WindowComposition {
             },
             uploaderSpace: uploaderSpace,
             uploaderSpacePage: uploaderSpacePage,
-            searchPage: searchPage
+            searchPage: searchPage,
+            dynamicDetailPage: DynamicDetailModel(
+                comments: dynamicDetailComments,
+                rendering: dynamicCardRendering
+            )
         )
         playerHostOwner.pictureInPicture.onRestore = { [weak navigationCoordinator] in
             navigationCoordinator?.restoreLivePlaybackPage() ?? false
@@ -354,10 +367,7 @@ final class WindowComposition {
         self.searchSession = searchSession
         let dynamicSession = DynamicFeedSession(
             model: dynamicModel,
-            cardRendering: DynamicCardRendering(
-                imagePipeline: imagePipelineOwner.pipeline,
-                resolveURL: adapters.commentAssetURLResolver
-            )
+            cardRendering: dynamicCardRendering
         )
         self.dynamicSession = dynamicSession
         let sources = AppSources(
@@ -377,7 +387,7 @@ final class WindowComposition {
         // 收藏夹列表与关注分组是侧栏常驻的元数据，窗口已登录就读取，不绑定来源；夹内页面与关注页经各自来源的描述绑定。
         let windowWide: [any AccountRevalidationParticipant] = [
             videoModel, browseModel, searchPageBrowseModel, danmakuModel, commentsModel,
-            uploaderSpace, uploaderSpacePage,
+            dynamicDetailComments, uploaderSpace, uploaderSpacePage,
             favoriteFolderList, followGroupList,
             accountWrites, engagementModel
         ]

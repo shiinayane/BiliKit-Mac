@@ -297,6 +297,7 @@ struct DynamicTabRoot: View {
     let onOpenSpace: DynamicFeedView.OpenSpace
     let onOpenLink: DynamicFeedView.OpenLink
     let onOpenPictures: DynamicFeedView.OpenPictures
+    let onOpenDetail: DynamicFeedView.OpenDetail
     let onPresentAuthentication: () -> Void
 
     var body: some View {
@@ -308,6 +309,7 @@ struct DynamicTabRoot: View {
             onOpenSpace: onOpenSpace,
             onOpenLink: onOpenLink,
             onOpenPictures: onOpenPictures,
+            onOpenDetail: onOpenDetail,
             onPresentAuthentication: onPresentAuthentication,
             toolbarControls: AnyView(DynamicToolbarControls(session: session))
         )
