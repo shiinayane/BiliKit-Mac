@@ -16,7 +16,7 @@ extension BiliAPIClient {
         sort: CommentSort,
         offset: String?
     ) async throws -> CommentRemoteRootPage {
-        guard subject.type == 1, subject.oid > 0 else {
+        guard CommentSubjectIdentity.readableTypes.contains(subject.type), subject.oid > 0 else {
             throw BiliAPIError.invalidRequest
         }
         let paginationData = try JSONSerialization.data(
@@ -55,7 +55,7 @@ extension BiliAPIClient {
         page: Int,
         pageSize: Int
     ) async throws -> CommentRemoteReplyPage {
-        guard subject.type == 1, subject.oid > 0,
+        guard CommentSubjectIdentity.readableTypes.contains(subject.type), subject.oid > 0,
             rootID.rawValue > 0, page > 0, pageSize == 10
         else { throw BiliAPIError.invalidRequest }
         let payload: CommentReplyListPayload = try await get(
@@ -84,7 +84,7 @@ extension BiliAPIClient {
         fromFloor: Int?,
         pageSize: Int
     ) async throws -> CommentRemoteDialogPage {
-        guard subject.type == 1, subject.oid > 0,
+        guard CommentSubjectIdentity.readableTypes.contains(subject.type), subject.oid > 0,
             rootID.rawValue > 0, dialogID.rawValue > 0,
             fromFloor.map({ $0 > 0 }) ?? true, pageSize == 20
         else { throw BiliAPIError.invalidRequest }

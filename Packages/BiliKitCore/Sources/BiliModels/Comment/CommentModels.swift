@@ -2,11 +2,17 @@ import Foundation
 
 /// 评论区所属对象（评论接口的 `type` 与 `oid`），是评论读取 port 的请求键。
 ///
-/// 目前只用视频（`type` 1，`oid` 为 aid）；`BiliAPIClient` 请求前拒绝其他 `type` 与非正 `oid`，
-/// 映射时 `oid`／`type` 与之不符的评论按解码失败处理。
+/// 读取只接受 `readableTypes` 里的 `type`：视频（1，`oid` 为 aid）、图文动态（11，相簿 id）、专栏（12，cv 号）与
+/// 纯文字和转发动态（17，动态 id）；`BiliAPIClient` 请求前拒绝其他 `type` 与非正 `oid`，映射时 `oid`／`type` 与之不符的
+/// 评论按解码失败处理。评论写入只接受视频（见 SECURITY-MODEL §3）。
 public struct CommentSubjectIdentity: Sendable, Equatable, Hashable {
     public let type: Int
     public let oid: Int64
+
+    /// 评论读取支持的 `type`；动态的 `basic.comment_type` 不在其中时，动态不带评论区。
+    ///
+    /// 四种都已用真实账号实测读取与映射；加入新的 `type` 前同样要先实测。
+    public static let readableTypes: Set<Int> = [1, 11, 12, 17]
 
     public static func video(aid: Int64) -> Self {
         Self(type: 1, oid: aid)

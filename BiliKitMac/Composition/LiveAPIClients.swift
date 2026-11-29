@@ -40,7 +40,9 @@ enum LiveAPIClients {
         BiliAccountReadPath.followingSearch,
         BiliAccountReadPath.followGroups,
         BiliAccountReadPath.followGroupMembers,
-        BiliAccountReadPath.relation
+        BiliAccountReadPath.relation,
+        BiliAccountReadPath.dynamicFeed,
+        BiliAccountReadPath.dynamicFeedUpdate
     ]
 
     /// 窗口主 API 可发出的用户账户写入；只引用 BiliAPI 的 `BiliAccountWritePath`，授权器另按自己的 schema 表逐条校验。

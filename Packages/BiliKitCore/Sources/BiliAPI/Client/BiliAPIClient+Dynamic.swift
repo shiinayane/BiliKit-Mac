@@ -1,0 +1,66 @@
+import BiliApplication
+import BiliModels
+import Foundation
+
+/// 关注动态流与新动态数：都只属于当前账户，只按账户读取，本地无凭据时直接失败（匿名请求一律 -101，见
+/// SECURITY-MODEL §3）。
+///
+/// 两者都不签 WBI：网页端如此，实测不签也能读。
+extension BiliAPIClient {
+    /// 列表的 `features`：照抄网页端新版。
+    ///
+    /// 带 `itemOpusStyle` 时图文与专栏都是 `MAJOR_TYPE_OPUS`（标题、摘要与图），
+    /// 不带时是旧的 `MAJOR_TYPE_DRAW`／`MAJOR_TYPE_ARTICLE`，映射只认前一种；改它要先实测各类型的主体形状。
+    private static let dynamicFeedFeatures =
+        "itemOpusStyle,listOnlyfans,opusBigCover,onlyfansVote,decorationCard,onlyfansAssetsV2,forwardListHidden,ugcDelete"
+    /// 网页端动态页的 `web_location`，列表与新动态数都带。
+    private static let dynamicWebLocation = "333.1365"
+    private static let dynamicReferer = "https://t.bilibili.com/"
+
+    /// 读取动态流的一页；接口说还有更多却没给游标时整页失败，免得把“还有”误当成到底。
+    func dynamicFeedPage(_ cursor: DynamicFeedCursor) async throws -> DynamicFeedRemotePage {
+        var queryItems = [
+            URLQueryItem(name: "type", value: Self.dynamicFeedType(cursor.filter)),
+            URLQueryItem(name: "timezone_offset", value: "-480"),
+            URLQueryItem(name: "platform", value: "web"),
+            URLQueryItem(name: "features", value: Self.dynamicFeedFeatures),
+            URLQueryItem(name: "web_location", value: Self.dynamicWebLocation)
+        ]
+        if let offset = cursor.offset {
+            queryItems.append(URLQueryItem(name: "offset", value: offset.rawValue))
+        }
+        let payload: DynamicFeedPagePayload = try await get(
+            url: try endpoint(path: BiliAccountReadPath.dynamicFeed, queryItems: queryItems),
+            referer: Self.dynamicReferer,
+            access: .accountRead(missingCredential: .fail)
+        )
+        return try payload.page()
+    }
+
+    /// 上次读取全部动态之后的新动态数。
+    ///
+    /// `update_baseline=0` 只取计数、不需要先读列表；读取全部动态后它归零（实测）。负数按解码失败。
+    func dynamicUnreadCount() async throws -> Int {
+        let payload: DynamicFeedUpdatePayload = try await get(
+            url: try endpoint(
+                path: BiliAccountReadPath.dynamicFeedUpdate,
+                queryItems: [
+                    URLQueryItem(name: "type", value: "all"),
+                    URLQueryItem(name: "update_baseline", value: "0"),
+                    URLQueryItem(name: "web_location", value: Self.dynamicWebLocation)
+                ]
+            ),
+            referer: Self.dynamicReferer,
+            access: .accountRead(missingCredential: .fail)
+        )
+        guard payload.updateNumber >= 0 else { throw BiliAPIError.decodingFailed }
+        return payload.updateNumber
+    }
+
+    private static func dynamicFeedType(_ filter: DynamicFeedFilter) -> String {
+        switch filter {
+        case .all: "all"
+        case .video: "video"
+        }
+    }
+}

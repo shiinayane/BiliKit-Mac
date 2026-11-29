@@ -55,6 +55,8 @@ struct AccountReadAuthorizationCompositionTests {
             LiveAPIClients.mainAccountReadAllowedPaths == [
                 "/x/player/wbi/playurl",
                 "/x/player/wbi/v2",
+                "/x/polymer/web-dynamic/v1/feed/all",
+                "/x/polymer/web-dynamic/v1/feed/all/update",
                 "/x/relation",
                 "/x/relation/followings",
                 "/x/relation/followings/search",

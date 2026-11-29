@@ -49,4 +49,8 @@ public enum BiliAccountReadPath {
     public static let followGroupMembers = "/x/relation/tag"
     /// 当前账户与一个人的关注关系：是否关注、特别关注与所在分组（只按账户读取）。
     public static let relation = "/x/relation"
+    /// 关注的人的动态流（只按账户读取）。
+    public static let dynamicFeed = "/x/polymer/web-dynamic/v1/feed/all"
+    /// 上次读取动态流之后的新动态数（只按账户读取）。
+    public static let dynamicFeedUpdate = "/x/polymer/web-dynamic/v1/feed/all/update"
 }
