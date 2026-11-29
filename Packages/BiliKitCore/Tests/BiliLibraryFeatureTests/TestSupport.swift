@@ -254,19 +254,40 @@ func dynamicItem(id: String, bvid: String) throws -> DynamicItem {
     )
 }
 
-/// 本 target 唯一的动态流仓库替身：按序返回结果并记录请求的游标；未读数恒为 0。
+/// 本 target 唯一的动态流仓库替身：按序返回结果并记录请求的游标，可让指定调用挂起到测试放行；未读数恒为 0。
 actor DynamicFeedRepositoryStub: DynamicFeedRepository {
     private var results: [Result<DynamicFeedRemotePage, any Error>]
+    private let suspendedCalls: Set<Int>
     private(set) var cursors: [DynamicFeedCursor] = []
+    private let callEvents = TestEventCounter()
+    private var releaseWaiters: [Int: CheckedContinuation<Void, Never>] = [:]
+    private var releasedCalls: Set<Int> = []
 
-    init(results: [Result<DynamicFeedRemotePage, any Error>]) {
+    init(results: [Result<DynamicFeedRemotePage, any Error>], suspendedCalls: Set<Int> = []) {
         self.results = results
+        self.suspendedCalls = suspendedCalls
     }
 
     func page(_ cursor: DynamicFeedCursor) async throws -> DynamicFeedRemotePage {
         cursors.append(cursor)
+        let currentCall = cursors.count
+        await callEvents.signal()
         guard !results.isEmpty else { throw ContentApplicationError.invalidResponse }
-        return try results.removeFirst().get()
+        let result = results.removeFirst()
+        if suspendedCalls.contains(currentCall), !releasedCalls.contains(currentCall) {
+            // 挂起期间忽略取消以模拟迟到结果。
+            await withCheckedContinuation { releaseWaiters[currentCall] = $0 }
+        }
+        return try result.get()
+    }
+
+    func waitUntilCallCount(_ expectedCount: Int) async throws {
+        try await callEvents.wait(until: expectedCount)
+    }
+
+    func releaseCall(_ call: Int) {
+        releasedCalls.insert(call)
+        releaseWaiters.removeValue(forKey: call)?.resume()
     }
 
     func unreadCount() async throws -> Int {

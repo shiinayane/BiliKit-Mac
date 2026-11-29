@@ -1,7 +1,7 @@
 import AppKit
 import BiliVideoCollectionUI
 
-/// 评论图片预览的窗口级 owner：把预览放进铺满父窗口的子窗口面板，换视频、关窗时关闭。
+/// 评论图片预览的窗口级 owner：把预览放进铺满父窗口的子窗口面板，窗口换页（换视频、退出播放、离开动态页）与关窗时关闭。
 ///
 /// 父窗口是被点开的格子所在的窗口（侧栏只在主窗口里，AVKit detached 全屏时同样挂在主窗口上）。面板有自己的
 /// key window：播放器的按键监视只截获播放窗口的事件，Esc、←→ 与 ⌘S 直接交给预览，导航与侧栏不必为预览守护，
@@ -45,7 +45,7 @@ public final class NativeCommentImagePreviewPresenter {
 
     /// 打开预览；格子已不在窗口里时不打开。
     ///
-    /// 调用方只在 `request.bvid` 是当前播放视频时调用。
+    /// 调用方只在 `request.owner` 是窗口此刻显示的页面时调用。
     public func present(_ request: NativeCommentImagePreviewRequest) {
         dismiss(restoringFocus: false, animated: false)
         guard let parent = request.sourceWindow() else { return }
@@ -103,9 +103,10 @@ public final class NativeCommentImagePreviewPresenter {
         }
     }
 
-    /// 播放的视频变化（含退出播放）时由 App 调用：预览属于别的视频就关闭，不交还焦点。
-    public func playbackDidChange(to bvid: String?) {
-        guard let presentation, presentation.request.bvid != bvid else { return }
+    /// 窗口显示的页面变化时由 App 调用（换视频、退出或开始播放、换来源、压一层页面；nil 是不能显示预览的页面）：预览
+    /// 属于别的页面就关闭，不交还焦点。
+    public func ownerDidChange(to owner: NativeCommentImagePreviewOwner?) {
+        guard let presentation, presentation.request.owner != owner else { return }
         dismiss(restoringFocus: false, animated: false)
     }
 

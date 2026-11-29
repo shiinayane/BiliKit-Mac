@@ -28,11 +28,13 @@ FEATURE_SHARED = {
 FEATURES = {"BiliAuthFeature", "BiliBrowseFeature", "BiliLibraryFeature", "BiliVideoDetailFeature"}
 # 只有渲染共享卡片网格或横排的 Feature 才依赖 BiliVideoCollectionUI。
 COLLECTION_FEATURES = {"BiliBrowseFeature", "BiliLibraryFeature", "BiliVideoDetailFeature"}
-# 只有显示评论区的 Feature 才依赖 BiliCommentsUI（评论 ViewModel、评论行、正文渲染与图片预览）。
-COMMENTS_FEATURES = {"BiliVideoDetailFeature"}
+# 只有显示评论区或评论式正文的 Feature 才依赖 BiliCommentsUI（评论 ViewModel、评论行、正文渲染与图片预览）：播放页的
+# 评论区，以及动态卡片的正文、底栏与图片预览。
+COMMENTS_FEATURES = {"BiliLibraryFeature", "BiliVideoDetailFeature"}
 # 自己拥有 AppKit 视图的 Feature 与它直接 import 的界面框架：播放页的侧栏、相关推荐横排与 UP 主空间列表是
-# 本 Feature 的原生集合视图；评论行、正文排版与评论图片预览在 BiliCommentsUI。播放、网络与 adapter 仍然禁止。
-APPKIT_FEATURES = {"BiliVideoDetailFeature": {"AppKit"}}
+# 本 Feature 的原生集合视图；动态的「全部」卡片是资料库的原生集合项；评论行、正文排版与评论图片预览在 BiliCommentsUI。
+# 播放、网络与 adapter 仍然禁止。
+APPKIT_FEATURES = {"BiliLibraryFeature": {"AppKit"}, "BiliVideoDetailFeature": {"AppKit"}}
 ADAPTERS = {"BiliAPI", "BiliAuth", "BiliNetworking", "BiliPlayback", "BiliDanmaku"}
 
 SOURCES = "Packages/BiliKitCore/Sources"
@@ -164,6 +166,8 @@ EXTRA_ALLOWED = {
     "BiliKitMac/App/WatchLaterToolbarControls.swift": {"BiliApplication"},
     "BiliKitMac/App/FavoritesToolbarControls.swift": {"BiliApplication"},
     "BiliKitMac/App/FollowsToolbarControls.swift": {"BiliApplication"},
+    # 动态工具栏的「全部／视频」分段控件按 BiliModels 的列表种类（`DynamicFeedFilter`）选择。
+    "BiliKitMac/App/DynamicToolbarControls.swift": {"BiliModels"},
     # 观看进度连接、播放器宿主与网格、侧栏共用同一份通知观察集合（NativeVideoNotificationObservers）；
     # 图片管线在 NativeVideoImageLoadingPorts 实现卡片取图 port（NativeVideoImageLoading）；侧栏账号头像
     # （AccountAvatarImage）的 SwiftUI 淡入与评论图片预览共用 NativeImageFadeTransition；同一文件还实现弹幕关联视频

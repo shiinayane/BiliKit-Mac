@@ -12,11 +12,14 @@ import SwiftUI
 /// 读屏按下都不回调 `onSelect`；键盘方向键仍可把选择停在上面。`cardMenu` 是来源按卡片给出的菜单
 /// （`NativeVideoCardMenu`），右键与读屏操作共用。`bottomInset` 是末行下方为悬浮控件（收藏夹的页码条）额外留出的
 /// 高度，布局与内容高度共用这个值。排法取 `Kind.layoutStyle`：多列网格的列数、卡片尺寸与间距取它的
-/// `CardGridGeometry`，测高单列的行高取 `Kind.measuredHeight(of:width:)`。
+/// `CardGridGeometry`，测高单列的行高取 `Kind.measuredHeight(of:width:context:)`。`context` 是卡片种类的窗口依赖
+/// （见 `NativeGridCardItem`），没有依赖的种类用不带它的构造。
 package struct NativeGridView<Kind: NativeGridCardKind>: NSViewRepresentable {
     package typealias Presentation = Kind.Item.Presentation
+    package typealias CardContext = Kind.Item.Context
 
     let items: [Presentation]
+    let context: CardContext
     @Binding var scrollOffsetY: CGFloat
     let accessibilityLabel: String
     let tailState: NativeVideoGridTailState
@@ -29,6 +32,7 @@ package struct NativeGridView<Kind: NativeGridCardKind>: NSViewRepresentable {
 
     package init(
         items: [Presentation],
+        context: CardContext,
         accessibilityLabel: String,
         tailState: NativeVideoGridTailState,
         bottomInset: CGFloat = 0,
@@ -39,6 +43,7 @@ package struct NativeGridView<Kind: NativeGridCardKind>: NSViewRepresentable {
         cardMenu: @escaping (Presentation) -> NativeVideoCardMenu?
     ) {
         self.items = items
+        self.context = context
         _scrollOffsetY = host.scrollOffsetY
         self.accessibilityLabel = accessibilityLabel
         self.tailState = tailState
@@ -83,6 +88,8 @@ package struct NativeGridView<Kind: NativeGridCardKind>: NSViewRepresentable {
         var images: NativeVideoGridHeldImages
         var dataSource: NSCollectionViewDiffableDataSource<Int, String>?
         var contents: NativeCardContents<Presentation>
+        /// 调用方最新的卡片 context；每次 `update` 换上，配置卡片与测高都读它。
+        var context: CardContext
         var accessibilityLabel: String
         var tailState: NativeVideoGridTailState
         /// 末行下方额外留出的高度，section provider 读它；变化时手动失效布局并重排 document。
@@ -139,6 +146,7 @@ package struct NativeGridView<Kind: NativeGridCardKind>: NSViewRepresentable {
 
         init(
             items: [Presentation],
+            context: CardContext,
             initialScrollOffsetY: CGFloat,
             accessibilityLabel: String,
             tailState: NativeVideoGridTailState,
@@ -152,6 +160,7 @@ package struct NativeGridView<Kind: NativeGridCardKind>: NSViewRepresentable {
             actions: NativeGridActions<Presentation>
         ) {
             contents = NativeCardContents(items)
+            self.context = context
             self.accessibilityLabel = accessibilityLabel
             self.tailState = tailState
             self.bottomInset = bottomInset
@@ -203,6 +212,34 @@ package struct NativeGridView<Kind: NativeGridCardKind>: NSViewRepresentable {
             guard let item = item as? Kind.Item else { return }
             collectionView.cardDidEndDisplaying(item, hover: hover)
         }
+    }
+}
+
+extension NativeGridView where Kind.Item.Context == Void {
+    /// 没有窗口依赖的卡片种类（视频卡片、人物卡片）的构造。
+    package init(
+        items: [Presentation],
+        accessibilityLabel: String,
+        tailState: NativeVideoGridTailState,
+        bottomInset: CGFloat = 0,
+        decorations: NativeVideoGridDecorations = .none,
+        host: NativeVideoGridHostContext,
+        onNearEnd: @escaping () -> Void,
+        onSelect: @escaping (String) -> Void,
+        cardMenu: @escaping (Presentation) -> NativeVideoCardMenu?
+    ) {
+        self.init(
+            items: items,
+            context: (),
+            accessibilityLabel: accessibilityLabel,
+            tailState: tailState,
+            bottomInset: bottomInset,
+            decorations: decorations,
+            host: host,
+            onNearEnd: onNearEnd,
+            onSelect: onSelect,
+            cardMenu: cardMenu
+        )
     }
 }
 

@@ -24,8 +24,23 @@ package enum NativePlaybackSidebarTextLayout {
         _ attributedText: NSAttributedString,
         width: CGFloat
     ) -> CGFloat {
-        measurer.height(attributedText, width: width)
+        measurer.measure(attributedText, width: width, maximumLines: nil).height
     }
+
+    /// 富文本在 `width` 下至多 `maximumLines` 行（nil 为不限）的高度与是否被截断。
+    ///
+    /// 限行时最后一行尾部截断（`truncatingLineBreakMode`），与 `NativePlaybackCommentTextView` 设了行数上限时的
+    /// 文本容器同一设置。
+    package static func measure(
+        _ attributedText: NSAttributedString,
+        width: CGFloat,
+        maximumLines: Int?
+    ) -> NativePlaybackCommentTextMeasurement {
+        measurer.measure(attributedText, width: width, maximumLines: maximumLines)
+    }
+
+    /// 限行的文本容器在最后一行的截断方式；测量与文本视图共用。
+    static let truncatingLineBreakMode = NSLineBreakMode.byTruncatingTail
 
     static func singleLineWidth(_ text: String, font: NSFont) -> CGFloat {
         ceil((text as NSString).size(withAttributes: [.font: font]).width)
@@ -83,19 +98,38 @@ private final class NativePlaybackSidebarTextMeasurer {
         return ceil(manager.usedRect(for: container).height)
     }
 
-    func height(
+    /// 截断判断：排进容器的字形没有覆盖全部字形（后面的行被丢掉），或最后一行自己被尾部截断。
+    func measure(
         _ attributedText: NSAttributedString,
-        width: CGFloat
-    ) -> CGFloat {
-        guard attributedText.length > 0 else { return 0 }
+        width: CGFloat,
+        maximumLines: Int?
+    ) -> NativePlaybackCommentTextMeasurement {
+        guard attributedText.length > 0 else {
+            return NativePlaybackCommentTextMeasurement(height: 0, isTruncated: false)
+        }
         container.containerSize = NSSize(
             width: max(1, width),
             height: .greatestFiniteMagnitude
         )
-        container.maximumNumberOfLines = 0
-        container.lineBreakMode = .byCharWrapping
+        container.maximumNumberOfLines = maximumLines ?? 0
+        container.lineBreakMode =
+            maximumLines == nil
+            ? .byCharWrapping : NativePlaybackSidebarTextLayout.truncatingLineBreakMode
         storage.setAttributedString(attributedText)
         manager.ensureLayout(for: container)
-        return ceil(manager.usedRect(for: container).height)
+        let height = ceil(manager.usedRect(for: container).height)
+        guard maximumLines != nil else {
+            return NativePlaybackCommentTextMeasurement(height: height, isTruncated: false)
+        }
+        let laidOut = manager.glyphRange(for: container)
+        let lastLineTruncation =
+            laidOut.length > 0
+            ? manager.truncatedGlyphRange(inLineFragmentForGlyphAt: NSMaxRange(laidOut) - 1)
+            : NSRange(location: NSNotFound, length: 0)
+        return NativePlaybackCommentTextMeasurement(
+            height: height,
+            isTruncated: NSMaxRange(laidOut) < manager.numberOfGlyphs
+                || lastLineTruncation.location != NSNotFound
+        )
     }
 }

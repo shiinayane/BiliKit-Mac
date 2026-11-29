@@ -39,7 +39,7 @@ package final class NativePersonCollectionItem: NativeInteractiveCardItem, Nativ
     private var activation: ((String) -> Void)?
     private var hoverChanged: ((NativePersonCollectionItem, Bool) -> Void)?
 
-    override var interactiveCard: NativeInteractiveCardView { card }
+    package override var interactiveCard: NativeInteractiveCardView { card }
 
     package var representedCardID: String? { currentPresentation?.id }
 
@@ -51,6 +51,7 @@ package final class NativePersonCollectionItem: NativeInteractiveCardItem, Nativ
     /// 内容相同时只补发缺失的头像；换人或换头像地址时先取消旧请求、清掉旧图再配置。
     package func configure(
         presentation: NativePersonCardPresentation,
+        context: Void = (),
         imagePipeline: any NativeVideoImageLoading,
         hoverChanged: @escaping (NativePersonCollectionItem, Bool) -> Void,
         activation: @escaping (String) -> Void

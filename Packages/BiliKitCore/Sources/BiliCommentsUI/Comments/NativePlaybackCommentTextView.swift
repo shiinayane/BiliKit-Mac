@@ -6,9 +6,24 @@ import BiliModels
 ///
 /// 拥有表情与链接图标的加载 Task 与它的代次 `renderGeneration`：每次设置内容或释放时递增并取消在途加载；加载结果
 /// 只在代次与渲染作用域都仍相同时写回附件。有附件加载失败时重新渲染（失败的改回原文）并通知行高变化。
+///
+/// 动态卡片（BiliLibraryFeature）也用它显示正文：`maximumLines` 限制行数（测量经渲染器的 `measurement`，同一行数上限），
+/// `hitsOnlyLinks` 让链接以外的点按落到下面的卡片上（点卡片正文打开动态，不选择文字）。
 @MainActor
-final class NativePlaybackCommentTextView: NSTextView, NSTextViewDelegate {
-    var onOpenLink: ((CommentLinkTarget) -> Void)?
+package final class NativePlaybackCommentTextView: NSTextView, NSTextViewDelegate {
+    package var onOpenLink: ((CommentLinkTarget) -> Void)?
+    /// 至多显示的行数，最后一行尾部截断；nil 为不限（评论）。
+    package var maximumLines: Int? {
+        didSet {
+            guard maximumLines != oldValue, let textContainer else { return }
+            textContainer.maximumNumberOfLines = maximumLines ?? 0
+            textContainer.lineBreakMode =
+                maximumLines == nil
+                ? .byWordWrapping : NativePlaybackSidebarTextLayout.truncatingLineBreakMode
+        }
+    }
+    /// 为 true 时只有链接（含链接前的图标）接收鼠标，其余位置的点按交给下面的视图；评论正文为 false，可以选择文字。
+    package var hitsOnlyLinks = false
     private var content: CommentContent?
     private var renderer: NativePlaybackCommentTextRenderer?
     private var scope: NativePlaybackCommentTextScope?
@@ -17,7 +32,7 @@ final class NativePlaybackCommentTextView: NSTextView, NSTextViewDelegate {
     private var renderTask: Task<Void, Never>?
     private var linkTargets: [CommentLinkTarget] = []
 
-    init() {
+    package init() {
         let storage = NSTextStorage()
         let manager = NSLayoutManager()
         let container = NSTextContainer(size: .zero)
@@ -40,9 +55,9 @@ final class NativePlaybackCommentTextView: NSTextView, NSTextViewDelegate {
     }
 
     @available(*, unavailable)
-    required init?(coder: NSCoder) { nil }
+    package required init?(coder: NSCoder) { nil }
 
-    override func layout() {
+    package override func layout() {
         textContainer?.containerSize = NSSize(
             width: max(1, bounds.width),
             height: .greatestFiniteMagnitude
@@ -50,7 +65,63 @@ final class NativePlaybackCommentTextView: NSTextView, NSTextViewDelegate {
         super.layout()
     }
 
-    func setContent(
+    package override func hitTest(_ point: NSPoint) -> NSView? {
+        guard let hit = super.hitTest(point) else { return nil }
+        guard hitsOnlyLinks else { return hit }
+        return hasLink(atSuperviewPoint: point) ? hit : nil
+    }
+
+    /// 只接收链接的点按时，指针也只在链接上变成手形：可选择的文本视图默认给整块加 I 形光标，而这里点正文是打开卡片、
+    /// 不是选择文字。
+    package override func resetCursorRects() {
+        guard hitsOnlyLinks else { return super.resetCursorRects() }
+        guard let layoutManager, let textContainer, let textStorage else { return }
+        let origin = textContainerOrigin
+        textStorage.enumerateAttribute(
+            .link,
+            in: NSRange(location: 0, length: textStorage.length)
+        ) { value, range, _ in
+            guard value != nil else { return }
+            let glyphs = layoutManager.glyphRange(
+                forCharacterRange: range,
+                actualCharacterRange: nil
+            )
+            layoutManager.enumerateEnclosingRects(
+                forGlyphRange: glyphs,
+                withinSelectedGlyphRange: NSRange(location: NSNotFound, length: 0),
+                in: textContainer
+            ) { rect, _ in
+                self.addCursorRect(rect.offsetBy(dx: origin.x, dy: origin.y), cursor: .pointingHand)
+            }
+        }
+    }
+
+    /// `point` 在父视图坐标里；落在某个字形的排版框内且那个字符带链接时为 true。
+    private func hasLink(atSuperviewPoint point: NSPoint) -> Bool {
+        guard let layoutManager, let textContainer, let textStorage, textStorage.length > 0
+        else { return false }
+        let local = convert(point, from: superview)
+        let location = NSPoint(
+            x: local.x - textContainerOrigin.x,
+            y: local.y - textContainerOrigin.y
+        )
+        var fraction: CGFloat = 0
+        let glyph = layoutManager.glyphIndex(
+            for: location,
+            in: textContainer,
+            fractionOfDistanceThroughGlyph: &fraction
+        )
+        let glyphRect = layoutManager.boundingRect(
+            forGlyphRange: NSRange(location: glyph, length: 1),
+            in: textContainer
+        )
+        guard glyphRect.contains(location) else { return false }
+        let character = layoutManager.characterIndexForGlyph(at: glyph)
+        guard character < textStorage.length else { return false }
+        return textStorage.attribute(.link, at: character, effectiveRange: nil) != nil
+    }
+
+    package func setContent(
         _ content: CommentContent,
         renderer: NativePlaybackCommentTextRenderer,
         scope: NativePlaybackCommentTextScope,
@@ -76,6 +147,7 @@ final class NativePlaybackCommentTextView: NSTextView, NSTextViewDelegate {
             textLength: rendered.attributedString.length
         )
         setAccessibilityLabel(rendered.accessibilityText)
+        if hitsOnlyLinks { window?.invalidateCursorRects(for: self) }
         scheduleLoads(rendered)
     }
 
@@ -145,7 +217,7 @@ final class NativePlaybackCommentTextView: NSTextView, NSTextViewDelegate {
         }
     }
 
-    func releaseTextStorage() {
+    package func releaseTextStorage() {
         renderGeneration &+= 1
         renderTask?.cancel()
         renderTask = nil
@@ -157,12 +229,12 @@ final class NativePlaybackCommentTextView: NSTextView, NSTextViewDelegate {
         textStorage?.setAttributedString(NSAttributedString(string: ""))
     }
 
-    func reset() {
+    package func reset() {
         onOpenLink = nil
         releaseTextStorage()
     }
 
-    func textView(
+    package func textView(
         _ textView: NSTextView,
         clickedOnLink link: Any,
         at charIndex: Int
@@ -175,7 +247,7 @@ final class NativePlaybackCommentTextView: NSTextView, NSTextViewDelegate {
     }
 
     /// 链接前的图标是图片附件，点它时系统走附件点击而不是链接点击；读出同一个链接值，与点标题走同一条路径。
-    func textView(
+    package func textView(
         _ textView: NSTextView,
         clickedOn cell: any NSTextAttachmentCellProtocol,
         in cellFrame: NSRect,

@@ -9,8 +9,11 @@ import BiliUI
 /// 内容与排版、读屏标签与帮助由子类负责；子类在 `resetContent` 里清掉自己的内容，在 `accessibilityStateParts` 里给出
 /// 读屏值里“已选择”之前的状态。不可激活的卡片（`isActivatable` 为 false）不画悬停与按下，读屏按下不激活；
 /// 键盘选中框照常显示，焦点可以停在上面。
+///
+/// `open` 只为让 Feature 里的卡片（动态卡片）也能继承这一份交互状态：跨模块继承只能用 `open`，子类可覆盖的只有
+/// `accessibilityStateParts` 与 `resetContent`。
 @MainActor
-class NativeInteractiveCardView: NSView {
+open class NativeInteractiveCardView: NSView {
     /// 读屏自定义操作与「显示菜单」的转发对象，即拥有这张卡片的集合项（见 `NativeVideoCardMenu.swift`）。
     weak var menuHost: (any NativeVideoMenuTargetItem)?
     private var activation: (() -> Void)?
@@ -24,9 +27,9 @@ class NativeInteractiveCardView: NSView {
     private var isContextMenuTarget = false
     private(set) var isActivatable = true
 
-    override var isFlipped: Bool { true }
+    open override var isFlipped: Bool { true }
 
-    override init(frame: NSRect) {
+    public override init(frame: NSRect) {
         super.init(frame: frame)
         wantsLayer = true
         layer?.cornerRadius = NativeInteractiveSurface.cornerRadius
@@ -34,18 +37,18 @@ class NativeInteractiveCardView: NSView {
         setAccessibilityRole(.button)
     }
 
-    required init?(coder: NSCoder) {
+    public required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
     }
 
     /// 读屏值里排在“已选择”之前的状态（人物卡片的互关与特别关注）；视频卡片没有。
-    var accessibilityStateParts: [String] { [] }
+    open var accessibilityStateParts: [String] { [] }
 
     /// 子类在 `reset` 里清掉自己的内容；此时交互状态已经回到初始值，外观与读屏值随后一并刷新。
-    func resetContent() {}
+    open func resetContent() {}
 
     /// 子类每次配置时调用：换上这次的激活与悬停回调。
-    func configureInteraction(
+    package func configureInteraction(
         hoverDidChange: @escaping (Bool) -> Void,
         activation: @escaping () -> Void
     ) {
@@ -91,7 +94,7 @@ class NativeInteractiveCardView: NSView {
     }
 
     /// 复用与拆除时调用：清空回调与状态，悬停着的卡片先报告离开，集合项的悬停仲裁不会留着一张已复用的卡片。
-    func reset() {
+    package func reset() {
         layer?.removeAllAnimations()
         let wasHovered = isHovered
         activation = nil
@@ -114,13 +117,13 @@ class NativeInteractiveCardView: NSView {
         needsLayout = true
     }
 
-    override func viewDidChangeEffectiveAppearance() {
+    open override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
         // 悬停与键盘选中的描边、底色是按外观解析后写进 layer 的，换主题时要重新解析。
         updateInteractionAppearance(animated: false)
     }
 
-    override func updateTrackingAreas() {
+    open override func updateTrackingAreas() {
         super.updateTrackingAreas()
         if let trackingArea { removeTrackingArea(trackingArea) }
         // tracking area 按整块 bounds 发事件，不管卡片有没有被别的视图盖住；进入与移动时都按点击判定
@@ -134,36 +137,36 @@ class NativeInteractiveCardView: NSView {
         trackingArea = updated
     }
 
-    override func mouseEntered(with event: NSEvent) { updateHover(for: event) }
-    override func mouseMoved(with event: NSEvent) { updateHover(for: event) }
-    override func mouseExited(with event: NSEvent) { setHovered(false) }
+    open override func mouseEntered(with event: NSEvent) { updateHover(for: event) }
+    open override func mouseMoved(with event: NSEvent) { updateHover(for: event) }
+    open override func mouseExited(with event: NSEvent) { setHovered(false) }
 
     private func updateHover(for event: NSEvent) {
         setHovered(isHitByPointer(atWindowPoint: event.locationInWindow))
     }
 
-    override func accessibilityPerformPress() -> Bool {
+    open override func accessibilityPerformPress() -> Bool {
         guard isActivatable, let activation else { return false }
         activation()
         return true
     }
 
-    override func accessibilityCustomActions() -> [NSAccessibilityCustomAction]? {
+    open override func accessibilityCustomActions() -> [NSAccessibilityCustomAction]? {
         menuHost?.accessibilityCardActions
     }
 
     /// 不可用卡片仍有可执行的菜单项时（稍后再看里失效视频的「从稍后再看移除」）保持读屏可用，否则读屏可能不列出操作、
     /// 也不提供「显示菜单」；按下仍由 `accessibilityPerformPress` 拒绝，不会激活。
-    override func isAccessibilityEnabled() -> Bool {
+    open override func isAccessibilityEnabled() -> Bool {
         isActivatable || accessibilityCustomActions() != nil
     }
 
-    override func accessibilityPerformShowMenu() -> Bool {
+    open override func accessibilityPerformShowMenu() -> Bool {
         menuHost?.presentCardMenu() ?? false
     }
 
     /// 子类的状态段（`accessibilityStateParts`）变化后调用。
-    func updateAccessibilityValue() {
+    package func updateAccessibilityValue() {
         setAccessibilityValue(
             VideoCardAccessibilityText.value(
                 states: accessibilityStateParts,
@@ -192,23 +195,23 @@ class NativeInteractiveCardView: NSView {
 /// 网格卡片的集合项基类：把集合视图的选中、按下高亮与悬停、焦点、菜单目标转给卡片视图，唯一一份。
 ///
 /// 只转发，不拥有状态；卡片视图由子类持有并经 `interactiveCard` 给出，`loadView` 把它装成自己的视图并登记为
-/// 读屏菜单的转发对象。
+/// 读屏菜单的转发对象。`open` 的理由同 `NativeInteractiveCardView`。
 @MainActor
-package class NativeInteractiveCardItem: NativeLayoutSizedCollectionItem {
+open class NativeInteractiveCardItem: NativeLayoutSizedCollectionItem {
     /// 子类持有的卡片视图；子类必须覆盖。
-    var interactiveCard: NativeInteractiveCardView {
+    open var interactiveCard: NativeInteractiveCardView {
         preconditionFailure("NativeInteractiveCardItem 的子类必须给出卡片视图")
     }
 
-    package override var isSelected: Bool {
+    open override var isSelected: Bool {
         didSet { interactiveCard.setSelected(isSelected) }
     }
 
-    package override var highlightState: NSCollectionViewItem.HighlightState {
+    open override var highlightState: NSCollectionViewItem.HighlightState {
         didSet { interactiveCard.setPressed(highlightState == .forSelection) }
     }
 
-    package override func loadView() {
+    open override func loadView() {
         view = interactiveCard
         interactiveCard.menuHost = self as? any NativeVideoMenuTargetItem
     }

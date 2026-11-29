@@ -8,7 +8,7 @@ import Foundation
 /// 写回，身份已变或已取消时丢弃。`cancel()` 取消在途 Task，把加载中与失败退回空闲，卡片再次显示时重试，已显示的图
 /// 留着；`clear()` 连同已显示的图一起忘掉。集合项释放时随之释放，`deinit` 兜底取消 Task。
 @MainActor
-final class NativeCardImageSlot {
+package final class NativeCardImageSlot {
     private enum Phase {
         case idle
         case loading
@@ -21,7 +21,7 @@ final class NativeCardImageSlot {
     private var phase = Phase.idle
     private var task: Task<Void, Never>?
 
-    init(kind: NativeVideoCardImageKind) {
+    package init(kind: NativeVideoCardImageKind) {
         self.kind = kind
     }
 
@@ -30,13 +30,13 @@ final class NativeCardImageSlot {
     }
 
     /// 此刻显示着的图及其地址。
-    var displayedImage: (url: URL, image: CGImage)? {
+    package var displayedImage: (url: URL, image: CGImage)? {
         guard case .loaded(let url, let image) = phase else { return nil }
         return (url, image)
     }
 
     /// `url` 非 nil 且空闲时取图，图经 `show` 交给卡片（第二个参数是否淡入）；`currentIdentity` 读集合项此刻的复用身份。
-    func requestIfIdle(
+    package func requestIfIdle(
         _ url: URL?,
         identity: NativeVideoReuseIdentity,
         currentIdentity: @escaping @MainActor () -> NativeVideoReuseIdentity?,
@@ -71,7 +71,7 @@ final class NativeCardImageSlot {
         }
     }
 
-    func cancel() {
+    package func cancel() {
         task?.cancel()
         task = nil
         switch phase {
@@ -81,7 +81,7 @@ final class NativeCardImageSlot {
     }
 
     /// 只在 `cancel()` 之后调用：忘掉已显示的图，下次 `requestIfIdle` 重新取。
-    func clear() {
+    package func clear() {
         phase = .idle
     }
 }

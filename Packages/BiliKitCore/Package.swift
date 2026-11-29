@@ -71,7 +71,9 @@ let package = Package(
         ),
         .target(
             name: "BiliLibraryFeature",
-            dependencies: ["BiliApplication", "BiliModels", "BiliUI", "BiliVideoCollectionUI"],
+            dependencies: [
+                "BiliApplication", "BiliCommentsUI", "BiliModels", "BiliUI", "BiliVideoCollectionUI"
+            ],
             resources: [.process("Resources")]
         ),
         .target(
@@ -159,7 +161,13 @@ let package = Package(
         ),
         .testTarget(
             name: "BiliLibraryFeatureTests",
-            dependencies: ["BiliApplication", "BiliLibraryFeature", "BiliModels"]
+            dependencies: [
+                "BiliApplication",
+                "BiliCommentsUI",
+                "BiliLibraryFeature",
+                "BiliModels",
+                "BiliVideoCollectionUI"
+            ]
         ),
         .testTarget(
             name: "BiliVideoDetailFeatureTests",

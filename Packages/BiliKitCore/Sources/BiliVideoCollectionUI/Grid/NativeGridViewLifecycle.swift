@@ -13,6 +13,7 @@ extension NativeGridView {
     private func makeFreshCoordinator() -> Coordinator {
         Coordinator(
             items: items,
+            context: context,
             initialScrollOffsetY: scrollOffsetY,
             accessibilityLabel: accessibilityLabel,
             tailState: tailState,
@@ -36,6 +37,7 @@ extension NativeGridView {
     package func updateNSView(_ view: NSScrollView, context: Context) {
         context.coordinator.update(
             items: items,
+            context: self.context,
             accessibilityLabel: accessibilityLabel,
             tailState: tailState,
             bottomInset: bottomInset,

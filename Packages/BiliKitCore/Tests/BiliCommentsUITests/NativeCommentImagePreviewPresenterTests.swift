@@ -5,9 +5,9 @@ import UniformTypeIdentifiers
 
 @testable import BiliCommentsUI
 
-/// 评论图片预览面板的打开与关闭：面板是格子所在窗口的子窗口并铺满它，同时最多一个；换到别的视频、退出播放与
-/// 关窗时关闭且不动焦点，用户关闭（⌘W、Esc）时把焦点交还格子；面板尺寸只跟随父窗口，内容（缩小图占位、
-/// 远大于父窗口的原图、动图）再大也不推动面板。
+/// 评论图片预览面板的打开与关闭：面板是格子所在窗口的子窗口并铺满它，同时最多一个；窗口换到别的页面（别的视频、
+/// 退出播放、动态页上开始播放或离开动态页）与关窗时关闭且不动焦点，用户关闭（⌘W、Esc）时把焦点交还格子；面板尺寸只
+/// 跟随父窗口，内容（缩小图占位、远大于父窗口的原图、动图）再大也不推动面板。
 ///
 /// 不断言 key window：它取决于窗口服务器与 App 是否处于前台。只驱动布局与绘制，不进事件循环。
 @MainActor
@@ -50,14 +50,34 @@ struct NativeCommentImagePreviewPresenterTests {
     @Test
     func changingOrLeavingPlaybackClosesWithoutMovingFocus() throws {
         presenter.present(try request(bvid: "BV1"))
-        presenter.playbackDidChange(to: "BV1")
+        presenter.ownerDidChange(to: .video(bvid: "BV1"))
         #expect(previewPanels.count == 1)
 
-        presenter.playbackDidChange(to: "BV2")
+        presenter.ownerDidChange(to: .video(bvid: "BV2"))
         #expect(previewPanels.isEmpty)
 
         presenter.present(try request(bvid: "BV2"))
-        presenter.playbackDidChange(to: nil)
+        presenter.ownerDidChange(to: nil)
+        #expect(previewPanels.isEmpty)
+
+        presenter.present(try request(bvid: "BV2"))
+        presenter.ownerDidChange(to: .dynamicFeed)
+        #expect(previewPanels.isEmpty)
+        #expect(focus.restoreCount == 0)
+    }
+
+    /// 动态页打开的预览只在窗口仍显示动态页时留着：开始播放或离开动态页都关闭。
+    @Test
+    func dynamicFeedPreviewClosesWhenTheWindowLeavesTheFeed() throws {
+        presenter.present(try request(owner: .dynamicFeed))
+        presenter.ownerDidChange(to: .dynamicFeed)
+        #expect(previewPanels.count == 1)
+
+        presenter.ownerDidChange(to: .video(bvid: "BV1"))
+        #expect(previewPanels.isEmpty)
+
+        presenter.present(try request(owner: .dynamicFeed))
+        presenter.ownerDidChange(to: nil)
         #expect(previewPanels.isEmpty)
         #expect(focus.restoreCount == 0)
     }
@@ -130,11 +150,19 @@ struct NativeCommentImagePreviewPresenterTests {
         in window: NSWindow? = nil,
         count: Int = 1
     ) throws -> NativeCommentImagePreviewRequest {
+        try request(owner: .video(bvid: bvid), in: window, count: count)
+    }
+
+    private func request(
+        owner: NativeCommentImagePreviewOwner,
+        in window: NSWindow? = nil,
+        count: Int = 1
+    ) throws -> NativeCommentImagePreviewRequest {
         let parent = window ?? parent
         let focus = focus
         return try #require(
             NativeCommentImagePreviewRequest(
-                bvid: bvid,
+                owner: owner,
                 gallery: NativePlaybackCommentPictureGallery(
                     references: (0..<count).map { _ in fixtureAssetReference() },
                     selectedIndex: 0,

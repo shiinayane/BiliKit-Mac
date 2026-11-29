@@ -2,13 +2,46 @@ import AppKit
 import BiliApplication
 import BiliModels
 
-/// 一次正文渲染的作用域：评论对象、根评论与这条评论呈现的 revision。
+/// 一次正文渲染的作用域：正文属于谁（一串评论，或一条动态）与这份内容的 revision。
 ///
-/// 附件加载失败按作用域记录，内容一变即是新作用域。
+/// 附件加载失败按作用域记录，内容一变即是新作用域。评论按评论对象与根评论区分；动态卡片（BiliLibraryFeature）按动态
+/// ID 与它是否是被转发的原动态区分，与评论共用同一个渲染器的失败记录与高度缓存，作用域不会相撞。
 package struct NativePlaybackCommentTextScope: Hashable {
-    let subject: CommentSubjectIdentity
-    let rootID: CommentID
+    private enum Owner: Hashable {
+        case comments(subject: CommentSubjectIdentity, rootID: CommentID)
+        case dynamic(id: String, isForwardedOriginal: Bool)
+    }
+
+    private let owner: Owner
     let revision: Int
+
+    init(subject: CommentSubjectIdentity, rootID: CommentID, revision: Int) {
+        owner = .comments(subject: subject, rootID: rootID)
+        self.revision = revision
+    }
+
+    /// 一条动态的正文（`isForwardedOriginal` 为 true 时是它转发的原动态的正文）；`dynamicID` 是动态的 `id_str`。
+    package static func dynamic(
+        id dynamicID: String,
+        isForwardedOriginal: Bool,
+        revision: Int
+    ) -> Self {
+        Self(
+            owner: .dynamic(id: dynamicID, isForwardedOriginal: isForwardedOriginal),
+            revision: revision
+        )
+    }
+
+    private init(owner: Owner, revision: Int) {
+        self.owner = owner
+        self.revision = revision
+    }
+}
+
+/// 一段正文在某个宽度与行数上限下的排版结果：高度，以及是否因行数上限被截断。
+package struct NativePlaybackCommentTextMeasurement: Equatable {
+    package let height: CGFloat
+    package let isTruncated: Bool
 }
 
 /// 评论正文的渲染器：把文字、接口链接、识别出的链接、时间戳与表情排成富文本，测量与显示共用同一结果。
@@ -63,15 +96,19 @@ package final class NativePlaybackCommentTextRenderer {
     /// 正文高度缓存的键。
     ///
     /// 宽度按原值比较：测量与布局给同一条评论的宽度来自同一套几何计算，相等即可命中；
-    /// 不按宽度桶取整，避免把相差不到半点、换行却不同的宽度当成一样。
+    /// 不按宽度桶取整，避免把相差不到半点、换行却不同的宽度当成一样。评论不限行数（`maximumLines` 为 nil），
+    /// 动态卡片的正文按 ID 区分作用域、不带评论 ID。
     private struct BodyHeightKey: Hashable {
         let scope: NativePlaybackCommentTextScope
-        let commentID: CommentID
+        let commentID: CommentID?
         let width: CGFloat
+        let maximumLines: Int?
         let failureRevision: Int
     }
 
-    private let bodyHeights = CostBoundedLRUCache<BodyHeightKey, CGFloat>(
+    private let bodyHeights = CostBoundedLRUCache<
+        BodyHeightKey, NativePlaybackCommentTextMeasurement
+    >(
         limits: .commentBodyHeights
     )
     /// 失败记录的版本：`markUnavailable` 记下新失败、`retainFailureScopes` 丢掉失败记录与 `removeAllFailures`
@@ -225,19 +262,57 @@ package final class NativePlaybackCommentTextRenderer {
         width: CGFloat,
         scope: NativePlaybackCommentTextScope
     ) -> CGFloat {
+        measurement(
+            content,
+            commentID: commentID,
+            width: width,
+            maximumLines: nil,
+            scope: scope
+        ).height
+    }
+
+    /// 正文在 `width` 下、至多 `maximumLines` 行（nil 为不限）的高度与是否被截断，缓存规则同 `height`。
+    ///
+    /// 动态卡片（BiliLibraryFeature）的测高与卡片排版都经这里；显示时文本视图按同一行数上限截断
+    /// （`NativePlaybackCommentTextView.maximumLines`），排版与这里用同一套 TextKit 设置
+    /// （`NativePlaybackSidebarTextLayout.measure`）。
+    package func measurement(
+        _ content: CommentContent,
+        width: CGFloat,
+        maximumLines: Int?,
+        scope: NativePlaybackCommentTextScope
+    ) -> NativePlaybackCommentTextMeasurement {
+        measurement(
+            content,
+            commentID: nil,
+            width: width,
+            maximumLines: maximumLines,
+            scope: scope
+        )
+    }
+
+    private func measurement(
+        _ content: CommentContent,
+        commentID: CommentID?,
+        width: CGFloat,
+        maximumLines: Int?,
+        scope: NativePlaybackCommentTextScope
+    ) -> NativePlaybackCommentTextMeasurement {
         let key = BodyHeightKey(
             scope: scope,
             commentID: commentID,
             width: width,
+            maximumLines: maximumLines,
             failureRevision: failureRevision
         )
-        if let height = bodyHeights.value(for: key) { return height }
-        let height = NativePlaybackSidebarTextLayout.height(
+        if let measurement = bodyHeights.value(for: key) { return measurement }
+        let measurement = NativePlaybackSidebarTextLayout.measure(
             render(content, scope: scope).attributedString,
-            width: width
+            width: width,
+            maximumLines: maximumLines
         )
-        bodyHeights.insert(height, for: key)
-        return height
+        bodyHeights.insert(measurement, for: key)
+        return measurement
     }
 
     private func trimUnavailableAssetsIfNeeded() {
@@ -458,10 +533,10 @@ package final class NativePlaybackCommentTextRenderer {
 }
 
 extension CostBoundedLRUCacheLimits {
-    /// 评论正文高度缓存：每项成本记 1，总上限即条目上限 4096（作用域 × 评论 × 宽度）。
+    /// 评论与动态正文高度缓存：每项成本记 1，总上限即条目上限 4096（作用域 × 评论 × 宽度 × 行数上限）。
     ///
-    /// 拖动改宽度时每个宽度、每条可见评论（含楼中楼回复）各占一项，最久未用的先淘汰；调小则同一宽度下的几轮布局
-    /// 更可能重新排版，调大只多占少量内存（每项一个 key 与一个 CGFloat）。
+    /// 拖动改宽度时每个宽度、每条可见评论（含楼中楼回复）或动态正文各占一项，最久未用的先淘汰；调小则同一宽度下的
+    /// 几轮布局更可能重新排版，调大只多占少量内存（每项一个 key 与一个排版结果）。
     static let commentBodyHeights = CostBoundedLRUCacheLimits(
         maximumItemCost: 1,
         maximumTotalCost: 4_096

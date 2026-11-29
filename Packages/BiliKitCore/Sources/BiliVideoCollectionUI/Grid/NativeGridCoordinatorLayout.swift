@@ -33,8 +33,8 @@ extension NativeGridView.Coordinator {
             layout.bottomClearance = bottomInset
             layout.topInset = decorationHost.topInset
             layout.heightProvider = { [weak self] entry, width in
-                guard let presentation = self?.contents[entry.itemID] else { return 1 }
-                return Kind.measuredHeight(of: presentation, width: width)
+                guard let self, let presentation = self.contents[entry.itemID] else { return 1 }
+                return Kind.measuredHeight(of: presentation, width: width, context: self.context)
             }
             return layout
         }

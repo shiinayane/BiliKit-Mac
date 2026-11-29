@@ -1,0 +1,54 @@
+import BiliCommentsUI
+import BiliModels
+import BiliUI
+import BiliVideoCollectionUI
+import SwiftUI
+
+/// 「全部」列表的卡片网格：每条动态一张卡片，点卡片（含回车、读屏按下、「全文」与评论数）在浏览器中打开这条动态，右键菜单
+/// 是「拷贝链接」「在浏览器中打开」。
+///
+/// 动态的网页地址只由 `DynamicID.webPageURL` 按校验过的 ID 在本地拼出，打开只经系统 `OpenURLAction`（见 SECURITY-MODEL §4）；
+/// 动态详情页上线后点卡片改为进入详情。卡片展示值按位置缓存（`NativeGridCardCache`），加载更多时只生成新追加的卡片。
+struct DynamicCardGrid: View {
+    @Environment(\.locale) private var locale
+    @Environment(\.openURL) private var openURL
+    let items: [DynamicItem]
+    let tailState: NativeVideoGridTailState
+    let accessibilityLabel: String
+    let gridHost: NativeVideoGridHostContext
+    let rendering: DynamicCardRendering
+    let actions: DynamicCardActions
+    let onNearEnd: () -> Void
+    @State private var cards = NativeGridCardCache<DynamicItem, DynamicCardPresentation>()
+
+    var body: some View {
+        NativeGridView<DynamicCardKind>(
+            items: cards.cards(for: items) { DynamicCardPresentation(item: $0, locale: locale) },
+            context: DynamicCardContext(rendering: rendering, actions: actions),
+            accessibilityLabel: accessibilityLabel,
+            tailState: tailState,
+            host: gridHost,
+            onNearEnd: onNearEnd,
+            onSelect: open,
+            cardMenu: menu
+        )
+    }
+
+    private func open(_ cardID: String) {
+        guard let url = DynamicID(rawValue: cardID)?.webPageURL else { return }
+        openURL(url)
+    }
+
+    private func menu(_ card: DynamicCardPresentation) -> NativeVideoCardMenu? {
+        guard let url = card.dynamicID.webPageURL else { return nil }
+        return NativeVideoCardMenu(
+            sections: [
+                NativeVideoCardMenu.Item.webLinks(
+                    isActivatable: card.isActivatable,
+                    webPageURL: url,
+                    openURL: openURL
+                )
+            ]
+        )
+    }
+}

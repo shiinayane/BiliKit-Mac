@@ -92,9 +92,14 @@ package struct NativeVideoCardPresentation: NativeGridCardPresentation {
 }
 
 /// 复用卡片的身份：卡片 ID 加卡片自己的配置代次，异步取图回来时据此判断卡片是否已改配。
-struct NativeVideoReuseIdentity: Equatable {
-    let itemID: String
-    let generation: UInt64
+package struct NativeVideoReuseIdentity: Equatable {
+    package let itemID: String
+    package let generation: UInt64
+
+    package init(itemID: String, generation: UInt64) {
+        self.itemID = itemID
+        self.generation = generation
+    }
 }
 
 /// 取图结果能否写回卡片：未取消，且卡片当前身份与发起时相同；否则丢弃结果。

@@ -7,28 +7,29 @@ import AppKit
 /// 不留空隙，看到的却只有图标与文字。与系统按钮一致：悬停不变色、不换手形指针，只在按住时加深；做过的表态用强调色；
 /// 开着全键盘控制时能用 Tab 聚焦（画系统焦点环）并用空格或回车按下，读屏可直接按下。播放时空格与回车先被播放器快捷键
 /// 拿走（侧栏里的系统按钮也一样，见 `PlayerKeyboardShortcutController.focusedResponderOwnsKeys`），这时只能用读屏或鼠标按。
-/// 用 AppKit 的理由同评论行，见 ARCHITECTURE「原生 AppKit 集合视图」。
+/// 用 AppKit 的理由同评论行，见 ARCHITECTURE「原生 AppKit 集合视图」。动态卡片（BiliLibraryFeature）的底栏三项也用它，
+/// 观感与评论一致。
 @MainActor
-final class NativePlaybackCommentFooterAction: NSView {
-    nonisolated override var isFlipped: Bool { true }
+package final class NativePlaybackCommentFooterAction: NSView {
+    package nonisolated override var isFlipped: Bool { true }
 
     /// 图标与文字之间的间距：赞的图标与数字读起来是一个整体。
     static let iconTitleSpacing: CGFloat = 3
 
-    var onPress: (() -> Void)?
+    package var onPress: (() -> Void)?
     /// 内容左右各向外延伸的点击区宽度；由评论行按操作间距的一半给出。
-    var hitPadding: CGFloat = 0 {
+    package var hitPadding: CGFloat = 0 {
         didSet { needsLayout = true }
     }
-    var isEnabled = true {
+    package var isEnabled = true {
         didSet { updateColors() }
     }
     /// 做过的表态（已赞、已踩）：强调色。
-    var isActive = false {
+    package var isActive = false {
         didSet { updateColors() }
     }
     /// 平时的颜色；「查看对话」是链接式的操作，用强调色。
-    var restingColor: NSColor = .secondaryLabelColor {
+    package var restingColor: NSColor = .secondaryLabelColor {
         didSet { updateColors() }
     }
 
@@ -46,7 +47,7 @@ final class NativePlaybackCommentFooterAction: NSView {
         didSet { if isPressed != oldValue { updateColors() } }
     }
 
-    init(font: NSFont) {
+    package init(font: NSFont) {
         self.font = font
         super.init(frame: .zero)
         imageView.symbolConfiguration = NSImage.SymbolConfiguration(
@@ -66,12 +67,12 @@ final class NativePlaybackCommentFooterAction: NSView {
     }
 
     @available(*, unavailable)
-    required init?(coder: NSCoder) { nil }
+    package required init?(coder: NSCoder) { nil }
 
     /// 设定图标（SF Symbol 名，nil 为没有）与文字（空串为没有）。
     ///
     /// 与上次相同的部分不重设：复用的评论行每次配置都会给同样的图标与文字，重设图片会让图片视图重新计算对齐与约束。
-    func configure(symbolName: String?, title: String) {
+    package func configure(symbolName: String?, title: String) {
         if symbolName != self.symbolName {
             self.symbolName = symbolName
             imageView.image = symbolName.flatMap {
@@ -90,14 +91,14 @@ final class NativePlaybackCommentFooterAction: NSView {
     }
 
     /// 看得见的内容宽度：图标、间距与文字，不含点击区的外延。
-    var contentWidth: CGFloat {
+    package var contentWidth: CGFloat {
         let imageWidth = imageView.isHidden ? 0 : ceil(imageSize.width)
         let titleWidth = titleLabel.isHidden ? 0 : ceil(titleSize.width)
         let spacing = imageWidth > 0 && titleWidth > 0 ? Self.iconTitleSpacing : 0
         return imageWidth + spacing + titleWidth
     }
 
-    override func layout() {
+    package override func layout() {
         super.layout()
         var x = hitPadding
         if !imageView.isHidden {
@@ -122,16 +123,18 @@ final class NativePlaybackCommentFooterAction: NSView {
     }
 
     /// 与系统按钮一样，只在全键盘控制开着时接受焦点：否则鼠标点按会把焦点从评论输入框抢走。
-    override var acceptsFirstResponder: Bool { isEnabled && NSApp.isFullKeyboardAccessEnabled }
-    override var canBecomeKeyView: Bool { acceptsFirstResponder }
+    package override var acceptsFirstResponder: Bool {
+        isEnabled && NSApp.isFullKeyboardAccessEnabled
+    }
+    package override var canBecomeKeyView: Bool { acceptsFirstResponder }
 
-    override var focusRingMaskBounds: NSRect { contentRect }
+    package override var focusRingMaskBounds: NSRect { contentRect }
 
-    override func drawFocusRingMask() {
+    package override func drawFocusRingMask() {
         NSBezierPath(roundedRect: contentRect, xRadius: 4, yRadius: 4).fill()
     }
 
-    override func keyDown(with event: NSEvent) {
+    package override func keyDown(with event: NSEvent) {
         guard isEnabled,
             event.charactersIgnoringModifiers == " " || event.specialKey == .carriageReturn
                 || event.specialKey == .enter
@@ -150,18 +153,18 @@ final class NativePlaybackCommentFooterAction: NSView {
         .insetBy(dx: -2, dy: 1)
     }
 
-    override func mouseDown(with event: NSEvent) {
+    package override func mouseDown(with event: NSEvent) {
         // 自己处理按下，免得事件落到下面的集合视图开始选择；动作在松开时、指针仍在点击区内才执行，与系统按钮一致。
         guard isEnabled else { return }
         isPressed = true
     }
 
-    override func mouseDragged(with event: NSEvent) {
+    package override func mouseDragged(with event: NSEvent) {
         guard isEnabled else { return }
         isPressed = bounds.contains(convert(event.locationInWindow, from: nil))
     }
 
-    override func mouseUp(with event: NSEvent) {
+    package override func mouseUp(with event: NSEvent) {
         let shouldPress = isPressed
         isPressed = false
         guard isEnabled, shouldPress,
@@ -170,13 +173,13 @@ final class NativePlaybackCommentFooterAction: NSView {
         onPress?()
     }
 
-    override func accessibilityPerformPress() -> Bool {
+    package override func accessibilityPerformPress() -> Bool {
         guard isEnabled else { return false }
         onPress?()
         return true
     }
 
-    override func isAccessibilityEnabled() -> Bool { isEnabled }
+    package override func isAccessibilityEnabled() -> Bool { isEnabled }
 
     private func updateColors() {
         let color: NSColor =

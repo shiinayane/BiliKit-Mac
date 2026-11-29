@@ -35,6 +35,8 @@ final class WindowComposition {
     let onlineViewerModel: VideoOnlineViewerModel
     let authenticationModel: AuthenticationViewModel
     let dynamicModel: DynamicFeedViewModel
+    /// 动态的列表种类与「全部」卡片的渲染资源；关窗与账户变化时由动态来源的描述清空。
+    let dynamicSession: DynamicFeedSession
     let watchLaterModel: WatchLaterViewModel
     /// 稍后再看的排序、筛选与关键词；关窗与账户变化时由稍后再看来源的描述恢复默认。
     let watchLaterSession: WatchLaterSession
@@ -350,9 +352,17 @@ final class WindowComposition {
             recordHistory: process.searchHistory.record
         )
         self.searchSession = searchSession
+        let dynamicSession = DynamicFeedSession(
+            model: dynamicModel,
+            cardRendering: DynamicCardRendering(
+                imagePipeline: imagePipelineOwner.pipeline,
+                resolveURL: adapters.commentAssetURLResolver
+            )
+        )
+        self.dynamicSession = dynamicSession
         let sources = AppSources(
             browseModel: browseModel,
-            dynamicModel: dynamicModel,
+            dynamicSession: dynamicSession,
             watchLaterModel: watchLaterModel,
             watchLaterSession: watchLaterSession,
             historyModel: historyModel,

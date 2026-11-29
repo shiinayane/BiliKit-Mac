@@ -41,7 +41,7 @@ struct AppRootView: View {
             danmakuComposer: window.danmakuComposer,
             commentWrite: window.commentWrite,
             authenticationModel: authenticationModel,
-            dynamicModel: window.dynamicModel,
+            dynamicSession: window.dynamicSession,
             watchLaterModel: window.watchLaterModel,
             watchLaterSession: window.watchLaterSession,
             historyModel: historyModel,

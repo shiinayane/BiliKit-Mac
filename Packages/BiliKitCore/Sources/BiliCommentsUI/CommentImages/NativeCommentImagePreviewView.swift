@@ -4,21 +4,32 @@ import BiliUI
 import BiliVideoCollectionUI
 import SwiftUI
 
+/// 一次评论图片预览属于哪一页：窗口显示的页面不再是它时，预览由 App 关闭（`NativeCommentImagePreviewPresenter.ownerDidChange`）。
+public enum NativeCommentImagePreviewOwner: Hashable, Sendable {
+    /// 播放页侧栏的评论：属于正在播放的这个视频。
+    case video(bvid: String)
+    /// 「动态」来源根页的动态卡片。
+    case dynamicFeed
+}
+
 /// App 壳打开一次评论图片预览的请求，交给 `NativeCommentImagePreviewPresenter`：面板挂在被点开的格子所在的
-/// 窗口上，播放的视频不再是 `bvid` 时关闭；用户关闭后把焦点交还格子（`restoreFocus`）。
+/// 窗口上，窗口显示的页面不再是 `owner` 时关闭；用户关闭后把焦点交还格子（`restoreFocus`）。
 @MainActor
 public struct NativeCommentImagePreviewRequest: Identifiable {
     public let id = UUID()
-    public let bvid: String
+    public let owner: NativeCommentImagePreviewOwner
     let references: [CommentAssetReference]
     let selectedIndex: Int
     let sourceWindow: () -> NSWindow?
     let restoreFocus: () -> Void
 
-    /// 侧栏点开的一组评论图片属于 `bvid`；没有图片时为 nil，App 不打开预览。
-    public init?(bvid: String, gallery: NativePlaybackCommentPictureGallery) {
+    /// 点开的一组图片属于 `owner`；没有图片时为 nil，App 不打开预览。
+    public init?(
+        owner: NativeCommentImagePreviewOwner,
+        gallery: NativePlaybackCommentPictureGallery
+    ) {
         guard !gallery.references.isEmpty else { return nil }
-        self.bvid = bvid
+        self.owner = owner
         references = gallery.references
         selectedIndex = gallery.selectedIndex
         sourceWindow = gallery.sourceWindow

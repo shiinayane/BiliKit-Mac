@@ -136,7 +136,7 @@ struct NativePlaybackCommentPictureLayout: Equatable {
     }
 }
 
-/// 用户点开评论图片时交给 App 的一组图片：App 壳只用它构造 `NativeCommentImagePreviewRequest`，不读取字段。
+/// 用户点开评论（或动态卡片）图片时交给 App 的一组图片：App 壳只用它构造 `NativeCommentImagePreviewRequest`，不读取字段。
 @MainActor
 public struct NativePlaybackCommentPictureGallery {
     let references: [CommentAssetReference]
@@ -144,6 +144,20 @@ public struct NativePlaybackCommentPictureGallery {
     /// 被点开的格子此刻所在的窗口，预览面板挂在它上面；格子已离开窗口时为 nil。
     let sourceWindow: () -> NSWindow?
     let restoreFocus: () -> Void
+
+    /// `selectedIndex` 是 `references` 里被点开的那张；`restoreFocus` 在用户关闭预览后调用，调用方只在格子仍显示同一张图时
+    /// 交还焦点。
+    package init(
+        references: [CommentAssetReference],
+        selectedIndex: Int,
+        sourceWindow: @escaping () -> NSWindow?,
+        restoreFocus: @escaping () -> Void
+    ) {
+        self.references = references
+        self.selectedIndex = selectedIndex
+        self.sourceWindow = sourceWindow
+        self.restoreFocus = restoreFocus
+    }
 }
 
 /// 评论里的图片区：最多 9 个可点的格子，点开时把这条评论里有图片引用的格子交给 `onOpen`（App 打开预览），关闭预览后焦点只在格子仍显示同一张图时交还。

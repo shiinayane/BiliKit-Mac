@@ -8,13 +8,13 @@ extension LibraryVideoListModel where Item == DynamicItem, Cursor == DynamicFeed
     /// 按 offset 翻页、按动态 ID 去重，无进展页交给用户显式继续。
     ///
     /// 一页的条目全被 adapter 丢掉（折叠或解码失败）时仍有下一页游标：保留它、显示显式继续，不静默停在这里；到底判断在
-    /// `DynamicFeedUseCase`。列表种类是第一页游标的一部分：第一页固定是「视频」列表（`firstPageCursor`），下一页沿用本页
-    /// 的种类。接口不给总数，所以不传每页条数。游标缺失按无效请求失败。
+    /// `DynamicFeedUseCase`。列表种类是第一页游标的一部分：第一页起初是「全部」列表，`DynamicFeedSession` 构造时接管第一页
+    /// 游标的求值（按工具栏选中的种类），下一页沿用本页的种类。接口不给总数，所以不传每页条数。游标缺失按无效请求失败。
     public convenience init(useCase: DynamicFeedUseCase) {
         self.init(
             stallPolicy: .requireManualContinue,
             pageSize: nil,
-            firstPageCursor: { DynamicFeedCursor(filter: .video) },
+            firstPageCursor: { DynamicFeedCursor(filter: .all) },
             bvid: \.id.rawValue,
             load: { cursor in
                 guard let cursor else { throw ContentApplicationError.invalidRequest }

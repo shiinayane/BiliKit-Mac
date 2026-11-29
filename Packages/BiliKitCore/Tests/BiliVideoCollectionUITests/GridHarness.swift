@@ -33,6 +33,7 @@ final class CardGridHarness<Kind: NativeGridCardKind> {
     private let onSelect: (String) -> Void
     private let cardMenu: (Presentation) -> NativeVideoCardMenu?
     private let decorations: NativeVideoGridDecorations
+    private let context: Kind.Item.Context
     let coordinator: NativeGridView<Kind>.Coordinator
     let window: NSWindow
     private let scrollView: NSScrollView
@@ -42,6 +43,7 @@ final class CardGridHarness<Kind: NativeGridCardKind> {
     init(
         cards: [Presentation]? = nil,
         makeCard: @escaping (String) -> Presentation,
+        context: Kind.Item.Context,
         width: CGFloat = 800,
         scrollerStyle: NSScroller.Style,
         onSelect: @escaping (String) -> Void = { _ in },
@@ -50,6 +52,7 @@ final class CardGridHarness<Kind: NativeGridCardKind> {
     ) async throws {
         let cards = cards ?? (0..<300).map { makeCard("\($0)") }
         self.cards = cards
+        self.context = context
         self.makeCard = makeCard
         self.onSelect = onSelect
         self.cardMenu = cardMenu
@@ -63,6 +66,7 @@ final class CardGridHarness<Kind: NativeGridCardKind> {
         window.toolbar = NSToolbar(identifier: "GridHarness")
         let coordinator = NativeGridView<Kind>.Coordinator(
             items: cards,
+            context: context,
             initialScrollOffsetY: 0,
             accessibilityLabel: "网格",
             tailState: Self.tailState(tailIdentity),
@@ -166,6 +170,7 @@ final class CardGridHarness<Kind: NativeGridCardKind> {
         tailIdentity += 1
         coordinator.update(
             items: cards,
+            context: context,
             accessibilityLabel: "网格",
             tailState: Self.tailState(tailIdentity),
             bottomInset: 0,
@@ -321,6 +326,7 @@ extension CardGridHarness where Kind == NativeVideoCardKind {
         try await self.init(
             cards: cards ?? Self.presentations(for: (0..<300).map { "BV\($0)" }),
             makeCard: Self.presentation(id:),
+            context: (),
             width: width,
             scrollerStyle: scrollerStyle,
             onSelect: onSelect,

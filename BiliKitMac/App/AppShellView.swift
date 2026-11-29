@@ -27,7 +27,7 @@ struct AppShellView: View {
     let danmakuComposer: DanmakuComposerModel
     let commentWrite: PlaybackCommentWriteModel
     let authenticationModel: AuthenticationViewModel
-    let dynamicModel: DynamicFeedViewModel
+    let dynamicSession: DynamicFeedSession
     let watchLaterModel: WatchLaterViewModel
     let watchLaterSession: WatchLaterSession
     let historyModel: WatchHistoryViewModel
@@ -43,7 +43,7 @@ struct AppShellView: View {
     let commentAssetURLResolver: CommentAssetURLResolver
     let commentLinkRouter: CommentLinkRouter
     let commentShortLinks: CommentShortLinkResolution
-    /// 窗口的评论图片预览面板；换视频与退出播放时关闭，关窗时由窗口组装关闭。
+    /// 窗口的评论图片预览面板；窗口换页（换视频、退出播放、离开动态页）时关闭，关窗时由窗口组装关闭。
     let commentImagePreview: NativeCommentImagePreviewPresenter
     let seekPlayback: @MainActor (_ bvid: String, _ seconds: Int) -> Void
     let imagePipeline: NativeVideoImagePipeline
@@ -185,6 +185,8 @@ struct AppShellView: View {
             // 账户变化会替换每个来源的内容（Browse 丢弃全部工作集，动态、稍后再看、观看历史、关注与收藏夹随账户重载），所有网格都
             // 回到顶部；留住的网格还持有旧账户的卡片，一并丢弃。
             gridRetainer.discardAll()
+            // 动态页上打开的预览显示的是上一账户的图片；换号时窗口停在同一页，页面没变，预览不会因换页而关闭。
+            commentImagePreview.ownerDidChange(to: nil)
             for tab in AppTab.allCases {
                 scrollToTop(tab)
             }
@@ -200,12 +202,20 @@ struct AppShellView: View {
             searchPageGridScroll = SourceGridScrollState()
             if entryID == nil { gridRetainer.discard(key: Self.searchPageGridRetentionKey) }
         }
-        .onChange(of: navigationCoordinator.currentPlaybackBVID) {
-            previousBVID,
-            currentBVID in
-            guard previousBVID != currentBVID else { return }
-            commentImagePreview.playbackDidChange(to: currentBVID)
+        .onChange(of: commentImagePreviewOwner) { previousOwner, owner in
+            guard previousOwner != owner else { return }
+            commentImagePreview.ownerDidChange(to: owner)
         }
+    }
+
+    /// 窗口此刻显示的页面能挂哪一种评论图片预览：播放页是正在播放的视频，动态来源的根页是动态卡片，其余页面没有。
+    private var commentImagePreviewOwner: NativeCommentImagePreviewOwner? {
+        if let bvid = navigationCoordinator.currentPlaybackBVID {
+            return .video(bvid: bvid)
+        }
+        guard navigationCoordinator.selectedTab == .dynamic, navigationCoordinator.history.isEmpty
+        else { return nil }
+        return .dynamicFeed
     }
 
     /// 卡片菜单的账户写入口：门槛在菜单构造时求值，动作转给窗口的写入协调者。
@@ -384,10 +394,19 @@ struct AppShellView: View {
             retention: NativeVideoGridRetention(
                 retainer: gridRetainer,
                 key: tab,
-                // 收藏夹按夹重建内容视图（换夹等同换来源），新夹不沿用旧夹的网格。
-                contentIdentity: tab == .favorites ? favoriteFolders.selectedFolderID : nil
+                contentIdentity: gridContentIdentity(tab)
             )
         )
+    }
+
+    /// 来源网格在保活里的内容身份：收藏夹按夹重建内容视图（换夹等同换来源），新夹不沿用旧夹的网格；动态的「全部」与
+    /// 「视频」是两种卡片的网格，换种类时整块重建、从空列表重新加载，不沿用另一种的网格与位置。
+    private func gridContentIdentity(_ tab: AppTab) -> AnyHashable? {
+        switch tab {
+        case .favorites: favoriteFolders.selectedFolderID
+        case .dynamic: dynamicSession.filter
+        case .home, .search, .popular, .watchLater, .history, .follows: nil
+        }
     }
 
     /// 回顶只发 reset 请求：已挂载的网格立即滚到 0 并把位置同步回 offset binding，
@@ -492,7 +511,20 @@ struct AppShellView: View {
         _ gallery: NativePlaybackCommentPictureGallery
     ) {
         guard let bvid = navigationCoordinator.currentPlaybackBVID,
-            let request = NativeCommentImagePreviewRequest(bvid: bvid, gallery: gallery)
+            let request = NativeCommentImagePreviewRequest(
+                owner: .video(bvid: bvid),
+                gallery: gallery
+            )
+        else { return }
+        commentImagePreview.present(request)
+    }
+
+    /// 动态卡片点开的图片：只在窗口仍显示动态页时打开，离开动态页由 `commentImagePreviewOwner` 的变化关闭。
+    private func openDynamicPictures(
+        _ gallery: NativePlaybackCommentPictureGallery
+    ) {
+        guard commentImagePreviewOwner == .dynamicFeed,
+            let request = NativeCommentImagePreviewRequest(owner: .dynamicFeed, gallery: gallery)
         else { return }
         commentImagePreview.present(request)
     }
@@ -529,10 +561,13 @@ struct AppShellView: View {
         case .dynamic:
             DynamicTabRoot(
                 title: sources[.dynamic].title,
-                model: dynamicModel,
+                session: dynamicSession,
                 accountState: authenticationModel.accountPresentationState,
                 gridHost: gridHost(.dynamic),
-                onSelect: navigationCoordinator.openPlayback,
+                onSelectVideo: navigationCoordinator.openPlayback,
+                onOpenSpace: { navigationCoordinator.openUploaderSpacePage(owner: $0) },
+                onOpenLink: { commentLinkOpener.open(commentLinkRouter($0)) },
+                onOpenPictures: openDynamicPictures,
                 onPresentAuthentication: {
                     isAuthenticationPresented = true
                 }

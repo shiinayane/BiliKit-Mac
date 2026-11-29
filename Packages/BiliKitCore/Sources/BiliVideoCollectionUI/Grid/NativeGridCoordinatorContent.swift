@@ -4,6 +4,7 @@ import AppKit
 extension NativeGridView.Coordinator {
     func update(
         items: [Presentation],
+        context: Kind.Item.Context,
         accessibilityLabel: String,
         tailState: NativeVideoGridTailState,
         bottomInset: CGFloat,
@@ -15,6 +16,7 @@ extension NativeGridView.Coordinator {
         actions: NativeGridActions<Presentation>
     ) {
         guard !isReset else { return }
+        self.context = context
         self.onScroll = onScroll
         self.onAcknowledgeScrollReset = onAcknowledgeScrollReset
         self.actions = actions
@@ -141,6 +143,7 @@ extension NativeGridView.Coordinator {
     ) {
         item.configure(
             presentation: presentation,
+            context: context,
             imagePipeline: images,
             hoverChanged: { [weak self] item, isHovered in
                 self?.item(item, didChangeHover: isHovered)

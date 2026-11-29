@@ -121,7 +121,7 @@ struct AppSources {
 
     init(
         browseModel: BrowseViewModel,
-        dynamicModel: DynamicFeedViewModel,
+        dynamicSession: DynamicFeedSession,
         watchLaterModel: WatchLaterViewModel,
         watchLaterSession: WatchLaterSession,
         historyModel: WatchHistoryViewModel,
@@ -137,6 +137,7 @@ struct AppSources {
             browseModel.synchronizeAuthenticationSession(generation: $0.generation)
         }
         resetBrowseWorksets = { browseModel.reset() }
+        let dynamicModel = dynamicSession.model
         let descriptors = AppTab.allCases.map { tab in
             switch tab {
             case .search:
@@ -198,14 +199,15 @@ struct AppSources {
                     requiresAccount: true,
                     refreshGeneration: { dynamicModel.successfulReloadGeneration },
                     deactivate: dynamicModel.deactivateRoute,
+                    // 账户变化与 reset 经会话：先丢掉「全部」卡片里上一账户的渲染缓存，再交给列表。
                     synchronizeAccountSession: {
-                        dynamicModel.synchronizeAuthenticationSession(
+                        dynamicSession.synchronizeAuthenticationSession(
                             scope: $0.scope,
                             isCurrentRoute: $0.isCurrentRoute
                         )
                     },
                     revalidationParticipant: dynamicModel,
-                    reset: dynamicModel.reset
+                    reset: dynamicSession.reset
                 )
             case .watchLater:
                 AppSourceDescriptor(

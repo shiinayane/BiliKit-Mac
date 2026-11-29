@@ -7,9 +7,10 @@ import Foundation
 ///
 /// 列表格子按最大显示尺寸乘 `BiliImageThumbnail.displayPixelScale` 请求缩小图，头像按 `BiliAvatarImageSize`
 /// （与图片管线的头像解码上限同源）请求；预览与表情请求原图；封面与大头像不经评论资源解析，没有框。
-/// 图床把图片按比例缩进框内、不放大，所以一个框覆盖所有格子尺寸。
-enum NativePlaybackCommentAssetSizing {
-    static func pixelBox(for purpose: VideoDetailImagePurpose) -> CommentAssetPixelBox? {
+/// 图床把图片按比例缩进框内、不放大，所以一个框覆盖所有格子尺寸。动态卡片（BiliLibraryFeature）的作者头像取这里的
+/// 头像框；动态的图片格子按格子尺寸另算框（见 `DynamicPictureGeometry`）。
+package enum NativePlaybackCommentAssetSizing {
+    package static func pixelBox(for purpose: VideoDetailImagePurpose) -> CommentAssetPixelBox? {
         switch purpose {
         case .commentPicture:
             let scale = BiliImageThumbnail.displayPixelScale

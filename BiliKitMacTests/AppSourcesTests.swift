@@ -339,7 +339,13 @@ struct AppSourcesTests {
     ) -> AppSources {
         AppSources(
             browseModel: browseModel,
-            dynamicModel: dynamicModel,
+            dynamicSession: DynamicFeedSession(
+                model: dynamicModel,
+                cardRendering: DynamicCardRendering(
+                    imagePipeline: EmptyVideoDetailImageLoader(),
+                    resolveURL: { _, _ in nil }
+                )
+            ),
             watchLaterModel: watchLaterModel,
             watchLaterSession: watchLaterSession ?? WatchLaterSession(model: watchLaterModel),
             historyModel: historyModel,

@@ -210,6 +210,7 @@ struct NativeMeasuredColumnGridTests {
                     subtitle: nil
                 )
             },
+            context: (),
             width: width,
             scrollerStyle: scrollerStyle,
             decorations: decorations
@@ -248,7 +249,8 @@ struct NativeMeasuredColumnGridTests {
             let frame = try Self.frame(of: grid.ids[indexPath.item], in: grid)
             let expected = MeasuredTestKind.measuredHeight(
                 of: grid.cards[indexPath.item],
-                width: frame.width
+                width: frame.width,
+                context: ()
             )
             #expect(
                 frame.height == ceil(expected),
@@ -267,7 +269,8 @@ private enum MeasuredTestKind: NativeGridCardKind {
 
     static func measuredHeight(
         of presentation: NativePersonCardPresentation,
-        width: CGFloat
+        width: CGFloat,
+        context: Void
     ) -> CGFloat {
         let characters = (Int(presentation.id) ?? 0) % 7 * 60 + 20
         let charactersPerLine = max(1, Int(width / 14))

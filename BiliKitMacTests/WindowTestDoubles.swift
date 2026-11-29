@@ -1,6 +1,7 @@
 import AppKit
 import BiliApplication
 import BiliAuthFeature
+import BiliCommentsUI
 import BiliModels
 import BiliVideoDetailFeature
 import CoreGraphics
@@ -206,6 +207,16 @@ final class WatchProgressConnectionProbe {
 /// 二维码 port 的唯一测试替身：不生成图像。
 struct EmptyQRCodeProvider: AuthenticationQRCodeProviding {
     func makeQRCodeImage(scale: Int) async throws -> CGImage? { nil }
+}
+
+/// 评论与动态卡片取图 port 的唯一测试替身：不命中缓存、加载都返回 nil。
+struct EmptyVideoDetailImageLoader: VideoDetailImageLoading {
+    func cachedImage(for url: URL, purpose: VideoDetailImagePurpose) -> CGImage? { nil }
+    func cachedAnimation(for url: URL, purpose: VideoDetailImagePurpose) -> NativeAnimatedImage? {
+        nil
+    }
+    func image(for url: URL, purpose: VideoDetailImagePurpose) async -> VideoDetailImage? { nil }
+    func originalData(for url: URL, purpose: VideoDetailImagePurpose) async -> Data? { nil }
 }
 
 /// 热搜 port 的唯一测试替身：恒为空。

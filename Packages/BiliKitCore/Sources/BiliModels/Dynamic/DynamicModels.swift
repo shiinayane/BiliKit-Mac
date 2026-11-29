@@ -12,6 +12,12 @@ public struct DynamicID: Sendable, Hashable {
         self.rawValue = rawValue
     }
 
+    /// 动态的网页地址 `https://t.bilibili.com/<id>`：在本地只用校验过的十进制数字拼出，主机固定，不取接口给的跳转地址；
+    /// 卡片的「在浏览器中打开」「拷贝链接」与动态详情页上线前的点卡片都经这里（见 SECURITY-MODEL §4）。
+    public var webPageURL: URL? {
+        URL(string: "https://t.bilibili.com/" + rawValue)
+    }
+
     /// 动态 ID 与分页游标共用的形状判定：1–20 位 ASCII 数字、不全是 0。
     ///
     /// 20 位是 `UInt64` 的十进制位数；现有 ID 是 19 位。

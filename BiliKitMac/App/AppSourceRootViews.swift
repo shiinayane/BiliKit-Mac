@@ -282,24 +282,34 @@ private enum LibraryToolbarText {
     }
 }
 
-/// 动态来源的 App 接线：登录门槛、刷新、加载语义与原生网格在 Library 的 `DynamicFeedView`，这里只转交账户呈现状态、
-/// 窗口级网格依赖、标题与打开登录页的动作。
+/// 动态来源的 App 接线：登录门槛、刷新、加载语义与两种网格在 Library 的 `DynamicFeedView`，列表种类在 Library 的
+/// `DynamicFeedSession`。
+///
+/// 这里转交账户呈现状态、窗口级网格依赖、标题、打开登录页的动作与卡片里可点内容的去向（播放、空间、评论链接路由、评论图片
+/// 预览），并构造「全部／视频」分段控件（`DynamicToolbarControls`，与刷新同一 primaryAction 组、排在刷新之前，只在已登录时出现）。
 struct DynamicTabRoot: View {
     let title: LocalizedStringResource
-    let model: DynamicFeedViewModel
+    let session: DynamicFeedSession
     let accountState: AccountPresentationState
     let gridHost: NativeVideoGridHostContext
-    /// 卡片的 BVID；动态的视频不给分 P 的 CID。
-    let onSelect: (String) -> Void
+    /// 视频的 BVID；动态的视频不给分 P 的 CID。
+    let onSelectVideo: (String) -> Void
+    let onOpenSpace: DynamicFeedView.OpenSpace
+    let onOpenLink: DynamicFeedView.OpenLink
+    let onOpenPictures: DynamicFeedView.OpenPictures
     let onPresentAuthentication: () -> Void
 
     var body: some View {
         DynamicFeedView(
-            model: model,
+            session: session,
             accountState: accountState,
             gridHost: gridHost,
-            onSelect: onSelect,
-            onPresentAuthentication: onPresentAuthentication
+            onSelectVideo: onSelectVideo,
+            onOpenSpace: onOpenSpace,
+            onOpenLink: onOpenLink,
+            onOpenPictures: onOpenPictures,
+            onPresentAuthentication: onPresentAuthentication,
+            toolbarControls: AnyView(DynamicToolbarControls(session: session))
         )
         .navigationTitle(Text(title))
     }
