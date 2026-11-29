@@ -8,7 +8,8 @@ import Testing
 
 /// 固定动态流读取的契约：列表与新动态数都是不签 WBI 的账户读取、本地无凭据时不发请求；还有更多却没给游标时整页
 /// 失败；折叠项与映射不出的条目不展示但计入原始条数；主体按 major 类型分派、认不出的给浏览器卡片；转发只嵌一层、原动态
-/// 失效时带说明、可用时带自己的评论区；富文本按节点映射为评论正文（显示文字取 `text`，表情、@、视频与外链按评论的同一分类）。
+/// 失效时带说明、可用时带自己的评论区；只有普通作者有 MID，大会员状态取作者的 `vip.status`；富文本按节点映射为评论
+/// 正文（显示文字取 `text`，表情、@、视频与外链按评论的同一分类）。
 struct BiliAPIClientDynamicTests {
     @Test(arguments: [(DynamicFeedFilter.all, "all"), (.video, "video")])
     func feedPageIsUnsignedAccountReadWithTypeAndOffset(
@@ -213,14 +214,17 @@ struct BiliAPIClientDynamicTests {
     }
 
     @Test
-    func onlyNormalAuthorsHaveAMemberIDAndStatsMapCounts() async throws {
+    func onlyNormalAuthorsHaveAMemberIDVIPStatusAndStatsMapCounts() async throws {
         let items = try await Self.items([
             Self.item(id: "1", authorType: "AUTHOR_TYPE_PGC", major: Self.opus(pictures: 0)),
-            Self.item(id: "2", major: Self.opus(pictures: 0))
+            Self.item(id: "2", authorVIPStatus: 1, major: Self.opus(pictures: 0))
         ])
 
         #expect(items[0].content.author.memberID == nil)
         #expect(items[1].content.author.memberID == 42)
+        // 动态作者的大会员字段叫 `status`（评论与名片叫 `vipStatus`），1 才是有效的大会员。
+        #expect(!items[0].content.author.isVIP)
+        #expect(items[1].content.author.isVIP)
         #expect(items[1].content.author.publishedAt == Date(timeIntervalSince1970: 1_700_000_000))
         #expect(
             items[1].stats
@@ -308,6 +312,7 @@ struct BiliAPIClientDynamicTests {
         visible: Bool = true,
         basic: String? = nil,
         authorType: String = "AUTHOR_TYPE_NORMAL",
+        authorVIPStatus: Int = 0,
         description: String = "null",
         major: String = "null",
         original: String? = nil
@@ -317,7 +322,8 @@ struct BiliAPIClientDynamicTests {
         return #"""
             {"id_str":"\#(id)","type":"\#(type)","visible":\#(visible),"basic":\#(basic),"modules":{
              "module_author":{"mid":42,"name":"作者","face":"https://i0.hdslb.com/bfs/face/a.jpg",
-              "pub_action":"","pub_ts":1700000000,"type":"\#(authorType)"},
+              "pub_action":"","pub_ts":1700000000,"type":"\#(authorType)",
+              "vip":{"status":\#(authorVIPStatus),"type":2,"nickname_color":"#FB7299"}},
              "module_dynamic":{"desc":\#(description),"major":\#(major),"additional":null},
              "module_stat":{"forward":{"count":1},"comment":{"count":2},"like":{"count":3,"status":true}}}\#(original)}
             """#

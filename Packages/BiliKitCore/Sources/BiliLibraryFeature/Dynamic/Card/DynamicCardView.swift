@@ -72,6 +72,7 @@ final class DynamicCardView: NativeInteractiveCardView {
         }
         avatarButton.onPress = openAuthorSpace
         nameButton.configure(symbolName: nil, title: author.name)
+        nameButton.restingColor = NativeMemberNameColor.color(isVIP: author.isVIP)
         // 剧集、合集更新的作者没有空间：名字与点卡片一样打开动态。
         nameButton.onPress = openAuthorSpace ?? activation
         nameButton.setAccessibilityLabel(

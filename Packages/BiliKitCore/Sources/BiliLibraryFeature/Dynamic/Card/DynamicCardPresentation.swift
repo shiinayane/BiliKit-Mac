@@ -23,6 +23,8 @@ struct DynamicCardPresentation: NativeGridCardPresentation {
 struct DynamicCardAuthor: Equatable, Sendable {
     let memberID: Int64?
     let name: String
+    /// 名字按大会员配色（`NativeMemberNameColor`）。
+    let isVIP: Bool
     let avatar: CommentAssetReference?
     let subtitle: String
 }
@@ -111,6 +113,7 @@ extension DynamicCardPresentation {
         self.author = DynamicCardAuthor(
             memberID: author.memberID,
             name: author.name,
+            isVIP: author.isVIP,
             avatar: author.avatar,
             subtitle: [published, author.action].compactMap(\.self).joined(separator: " · ")
         )

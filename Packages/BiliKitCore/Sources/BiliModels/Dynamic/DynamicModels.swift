@@ -56,19 +56,23 @@ public struct DynamicAuthor: Sendable, Equatable {
     /// 接口给的动作文字（「投稿了视频」「投稿了文章」），原样显示；没有时为 nil。
     public let action: String?
     public let publishedAt: Date?
+    /// 有效的大会员：名字按大会员配色，与评论作者相同。
+    public let isVIP: Bool
 
     public init(
         memberID: Int64?,
         name: String,
         avatar: CommentAssetReference? = nil,
         action: String? = nil,
-        publishedAt: Date? = nil
+        publishedAt: Date? = nil,
+        isVIP: Bool = false
     ) {
         self.memberID = memberID
         self.name = name
         self.avatar = avatar
         self.action = action
         self.publishedAt = publishedAt
+        self.isVIP = isVIP
     }
 }
 

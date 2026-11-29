@@ -224,6 +224,7 @@ struct DynamicAuthorPayload: Decodable, Sendable {
     let action: String?
     let publishedTimestamp: Int64?
     let type: String?
+    let vip: MemberVIPPayload?
 
     private enum CodingKeys: String, CodingKey {
         case mid
@@ -232,6 +233,7 @@ struct DynamicAuthorPayload: Decodable, Sendable {
         case action = "pub_action"
         case publishedTimestamp = "pub_ts"
         case type
+        case vip
     }
 
     init(from decoder: any Decoder) throws {
@@ -243,6 +245,7 @@ struct DynamicAuthorPayload: Decodable, Sendable {
         publishedTimestamp =
             container.decodeLossyIfPresent(FlexibleInt64.self, forKey: .publishedTimestamp)?.value
         type = container.decodeLossyIfPresent(String.self, forKey: .type)
+        vip = container.decodeLossyIfPresent(MemberVIPPayload.self, forKey: .vip)
     }
 
     func model() -> DynamicAuthor {
@@ -255,7 +258,8 @@ struct DynamicAuthorPayload: Decodable, Sendable {
             action: action?.isEmpty == false ? action : nil,
             publishedAt: publishedTimestamp.flatMap {
                 $0 > 0 ? Date(timeIntervalSince1970: TimeInterval($0)) : nil
-            }
+            },
+            isVIP: vip?.isActive == true
         )
     }
 }

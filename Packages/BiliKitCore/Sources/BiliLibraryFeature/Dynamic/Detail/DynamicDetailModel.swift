@@ -43,6 +43,11 @@ public final class DynamicDetailModel {
         item?.id.rawValue
     }
 
+    /// 显示的动态的作者是不是有效的大会员；侧栏作者行据此给名字配色。
+    public var authorIsVIP: Bool {
+        item?.content.author.isVIP ?? false
+    }
+
     /// 显示的动态的评论区；没有评论区时为 nil。
     public var commentSubject: CommentSubjectIdentity? {
         item?.commentSubject

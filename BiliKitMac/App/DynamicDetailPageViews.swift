@@ -49,6 +49,7 @@ struct DynamicDetailSidebar: View {
             ContentCommentsSidebarView(
                 contextID: .dynamic(id: itemID),
                 author: author,
+                authorIsVIP: model.authorIsVIP,
                 commentSubject: model.commentSubject,
                 commentsModel: model.comments,
                 commentAssetURLResolver: commentAssetURLResolver,
