@@ -345,7 +345,6 @@ private struct Builder {
         }
     }
 
-    /// 图片到达前的占位：与图同大的浅色圆角块，颜色随外观。
     /// 附件只占位置、不画任何东西：占位底色与图片都在阅读栏的显示层上。
     private static func transparentImage(size: CGSize) -> NSImage {
         NSImage(size: size, flipped: false) { _ in true }
