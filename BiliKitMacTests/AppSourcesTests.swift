@@ -198,6 +198,7 @@ struct AppSourcesTests {
         let dynamicModel = DynamicFeedViewModel(
             useCase: DynamicFeedUseCase(repository: DynamicFeedRepositoryStub()),
             unread: DynamicUnreadCounter(),
+            likes: DynamicLikeStore(),
             accountScope: { .unresolved }
         )
         let sources = makeSources(dynamicModel: dynamicModel)
@@ -324,6 +325,7 @@ struct AppSourcesTests {
         dynamicModel: DynamicFeedViewModel = DynamicFeedViewModel(
             useCase: DynamicFeedUseCase(repository: DynamicFeedRepositoryStub()),
             unread: DynamicUnreadCounter(),
+            likes: DynamicLikeStore(),
             accountScope: { .unresolved }
         ),
         watchLaterModel: WatchLaterViewModel = WatchLaterViewModel(

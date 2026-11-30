@@ -234,9 +234,11 @@ final class WindowComposition {
             )
         }
         let dynamicFeedUseCase = DynamicFeedUseCase(repository: adapters.dynamicFeedRepository)
+        let dynamicLikes = DynamicLikeStore()
         let dynamicModel = DynamicFeedViewModel(
             useCase: dynamicFeedUseCase,
             unread: process.dynamicUnread,
+            likes: dynamicLikes,
             accountScope: accountScope
         )
         self.dynamicModel = dynamicModel
@@ -292,7 +294,6 @@ final class WindowComposition {
             accountID: { writableAccount()?.accountID }
         )
         self.engagementModel = engagementModel
-        let dynamicLikes = DynamicLikeStore()
         let accountWriteEffectRouter = AccountWriteEffectRouter(
             watchLaterModel: watchLaterModel,
             favoriteFolderList: favoriteFolderList,

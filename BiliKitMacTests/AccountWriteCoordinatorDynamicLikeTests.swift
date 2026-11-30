@@ -38,8 +38,11 @@ struct AccountWriteCoordinatorDynamicLikeTests {
         #expect(window.accountWrites.setDynamicLiked(true, target: target))
         await waitForObservedState { window.accountWrites.inFlight.isEmpty }
         #expect(window.accountWrites.reportSequence == sequence)
-        #expect(likes.isLiked(item))
-        #expect(other.dynamicSession.likes.isLiked(item))
+        #expect(likes.displayed(item).stats.viewerLiked)
+        #expect(other.dynamicSession.likes.displayed(item).stats.viewerLiked)
+        // 本窗口的改动也经效果落定：之后读回的列表（在别处取消过）按读到的状态显示。
+        likes.adopt([item], readSince: likes.beginServerRead())
+        #expect(likes.displayed(item) == item)
         #expect(await writes.calls == ["like dynamic 7 7", "like dynamic 7 7"])
     }
 }

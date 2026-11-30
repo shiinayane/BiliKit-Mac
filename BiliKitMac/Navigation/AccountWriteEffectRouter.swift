@@ -140,9 +140,8 @@ final class AccountWriteEffectRouter {
         case .followGroupsChanged(let uploader, let before, let after):
             applyRelation(from: .following(before), to: .following(after), mid: uploader.mid)
         case .dynamicLikeChanged(let target, let isLiked):
-            if !appliedLocally {
-                dynamicLikes.confirm(isLiked, for: target.id)
-            }
+            // 本窗口也确认：乐观改动由此落定，之后的列表读回才能让位给服务端的状态（见 `DynamicLikeStore.adopt`）。
+            dynamicLikes.confirm(isLiked, for: target.id)
             // 实测给视频动态点赞就是给这个视频点赞：本窗口的播放页也重读（重读而不直接改，播放页的互动状态只认读到的值）。
             if let bvid = target.videoBVID {
                 engagementModel.markNeedsReload(bvid: bvid)

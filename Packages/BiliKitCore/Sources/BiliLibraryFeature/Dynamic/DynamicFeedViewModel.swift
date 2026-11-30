@@ -12,10 +12,12 @@ extension LibraryVideoListModel where Item == DynamicItem, Cursor == DynamicFeed
     /// 游标的求值（按工具栏选中的种类），下一页沿用本页的种类。接口不给总数，所以不传每页条数。游标缺失按无效请求失败。
     ///
     /// 第一页读成功时告诉进程级的新动态数（`unread`）：服务端读列表即清零，侧栏角标随之清零；`accountScope` 是窗口此刻的
-    /// 账户范围，读的是别的账户时不清零当前账户的数。
+    /// 账户范围，读的是别的账户时不清零当前账户的数。每一页读回后交给窗口的点赞状态（`likes.adopt`），读取开始前已落定的
+    /// 本地改动让位给读到的赞。
     public convenience init(
         useCase: DynamicFeedUseCase,
         unread: DynamicUnreadCounter,
+        likes: DynamicLikeStore,
         accountScope: @escaping @MainActor () -> AccountSessionScope
     ) {
         self.init(
@@ -28,8 +30,10 @@ extension LibraryVideoListModel where Item == DynamicItem, Cursor == DynamicFeed
                 let feedRead =
                     cursor.offset == nil
                     ? unread.beginFeedRead(cursor.filter, scope: accountScope()) : nil
+                let likesRead = likes.beginServerRead()
                 let page = try await useCase.page(cursor)
                 if let feedRead { unread.finishFeedRead(feedRead) }
+                likes.adopt(page.items, readSince: likesRead)
                 return (page, nil)
             }
         )

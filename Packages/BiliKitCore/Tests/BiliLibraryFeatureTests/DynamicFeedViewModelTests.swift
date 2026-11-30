@@ -34,6 +34,7 @@ struct DynamicFeedViewModelTests {
         let model = DynamicFeedViewModel(
             useCase: DynamicFeedUseCase(repository: repository),
             unread: DynamicUnreadCounter(),
+            likes: DynamicLikeStore(),
             accountScope: { .unresolved }
         )
 
@@ -75,6 +76,7 @@ struct DynamicFeedViewModelTests {
         let model = DynamicFeedViewModel(
             useCase: DynamicFeedUseCase(repository: repository),
             unread: DynamicUnreadCounter(),
+            likes: DynamicLikeStore(),
             accountScope: { .unresolved }
         )
 
@@ -104,15 +106,17 @@ struct DynamicFeedViewModelTests {
             ],
             suspendedCalls: [1]
         )
+        let likes = DynamicLikeStore()
         let model = DynamicFeedViewModel(
             useCase: DynamicFeedUseCase(repository: repository),
             unread: DynamicUnreadCounter(),
+            likes: likes,
             accountScope: { .unresolved }
         )
         let session = DynamicFeedSession(
             model: model,
             cardRendering: makeDynamicCardRendering(),
-            likes: DynamicLikeStore()
+            likes: likes
         )
 
         model.loadIfNeeded()
