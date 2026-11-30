@@ -9,7 +9,8 @@ import Testing
 /// 固定专栏阅读栏的契约。
 ///
 /// 打开专栏按动态 ID 读一次正文；换成另一篇后前一篇迟到的结果不显示，同一篇重开不重读，关闭后回到空闲。排出的整篇里，
-/// 每段的链接都指向自己那一段的目标（拼接时序号顺延），作者的样式落在对应文字上，图片按序号打开、不超过栏宽。
+/// 每段的链接都指向自己那一段的目标（拼接时序号顺延），作者的样式落在对应文字上，图片按序号打开、不超过栏宽，极端的
+/// 像素尺寸也排出有限的大小。
 @Suite
 @MainActor
 struct DynamicArticleTests {
@@ -43,6 +44,20 @@ struct DynamicArticleTests {
 
         model.close()
         #expect(model.article == .idle)
+    }
+
+    /// 接口给的像素尺寸不可信：极窄或极长的比例也排出至少 1 点宽、高宽比有上限的图，换算请求像素时不溢出。
+    @Test(arguments: [(1, Int.max), (2, Int.max), (Int.max, 1), (1, 1)])
+    func extremePictureSizesStayDrawable(pixelWidth: Int, pixelHeight: Int) {
+        let size = DynamicArticleGeometry.pictureSize(
+            pixelWidth: pixelWidth,
+            pixelHeight: pixelHeight,
+            column: 608
+        )
+
+        #expect(size.width >= 1 && size.width <= 608)
+        #expect(size.height >= 1)
+        #expect(size.height <= size.width * DynamicArticleGeometry.maximumPictureAspectRatio)
     }
 
     @Test

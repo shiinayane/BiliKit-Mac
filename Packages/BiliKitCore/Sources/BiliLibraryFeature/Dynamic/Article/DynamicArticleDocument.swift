@@ -207,7 +207,7 @@ private struct Builder {
 
     private mutating func appendListItem(_ item: DynamicArticleListItem, ordered: Bool, index: Int)
     {
-        let indent = CGFloat(item.level - 1) * G.indentStep
+        let indent = CGFloat(min(item.level, G.maximumListLevel) - 1) * G.indentStep
         let style = NSMutableParagraphStyle()
         style.setParagraphStyle(paragraphStyle(spacing: bodySize * 0.35))
         style.firstLineHeadIndent = indent

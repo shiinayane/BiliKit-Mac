@@ -33,15 +33,23 @@ public enum DynamicArticleGeometry {
     /// 代码相对正文的字号比例。
     static let codeFontScale: CGFloat = 0.85
 
+    /// 图片高宽比的上限。
+    ///
+    /// 像素尺寸来自接口、不可信，极端的比例会排出几百万点高的附件，换算请求像素时还会溢出。真实专栏里的长图远低于它；
+    /// 超过时按这个比例占位，图片铺满后裁掉上下。
+    static let maximumPictureAspectRatio: CGFloat = 20
+    /// 列表最深缩进几级：层级来自接口，再深一行就挤得没有字。
+    static let maximumListLevel = 4
+
     /// 图片显示宽度：按像素宽的一半（2 倍屏上与原图等大），不超过栏宽；不放大小图。
+    ///
+    /// 宽高至少 1 点，高宽比不超过 `maximumPictureAspectRatio`。
     static func pictureSize(pixelWidth: Int?, pixelHeight: Int?, column: CGFloat) -> CGSize {
         guard let pixelWidth, let pixelHeight, pixelWidth > 0, pixelHeight > 0 else {
             return CGSize(width: column, height: floor(column * 9 / 16))
         }
-        let width = min(CGFloat(pixelWidth) / 2, column)
-        return CGSize(
-            width: floor(width),
-            height: floor(width * CGFloat(pixelHeight) / CGFloat(pixelWidth))
-        )
+        let width = max(1, floor(min(CGFloat(pixelWidth) / 2, column)))
+        let ratio = min(CGFloat(pixelHeight) / CGFloat(pixelWidth), maximumPictureAspectRatio)
+        return CGSize(width: width, height: max(1, floor(width * ratio)))
     }
 }
