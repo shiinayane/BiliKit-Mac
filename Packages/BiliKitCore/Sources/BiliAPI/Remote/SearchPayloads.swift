@@ -63,13 +63,9 @@ struct SearchVideoPayload: Decodable, Sendable {
         case videoReview = "video_review"
     }
 
-    /// `BV` 开头、总长 ≤ 24 的 ASCII 字母数字；不合规的结果在映射前丢弃，不算整页错误。
+    /// BVID 形状合规（`BVID.isValid`）；不合规的结果在映射前丢弃，不算整页错误。
     var hasUsableBVID: Bool {
-        bvid.hasPrefix("BV")
-            && bvid.count <= 24
-            && bvid.dropFirst(2).allSatisfy {
-                $0.isASCII && ($0.isLetter || $0.isNumber)
-            }
+        BVID.isValid(bvid)
     }
 
     func model() throws -> SearchVideo {

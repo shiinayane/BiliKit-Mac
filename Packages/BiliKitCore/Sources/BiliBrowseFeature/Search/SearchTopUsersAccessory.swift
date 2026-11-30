@@ -6,18 +6,27 @@ import SwiftUI
 /// 综合第一页置顶的用户：视频网格顶部附加视图里每人一块带边框的区域，上面一行是这个人（点开压一层空间页），下面是接口随带的
 /// 几个投稿（点开播放）。
 ///
-/// 投稿按下面视频网格的列数排（`CardGridGeometry.video`），接口给的不够时右边留空，不另外请求。区域高度随宽度变：网格顶部
-/// 附加视图的高度要预先给出，所以排法与高度都由 `SearchTopUsersLayout` 按同一宽度算出，`body` 只照它排。宽度取搜索结果区的
-/// SwiftUI 宽度，系统设置为始终显示滚动条时比集合视图宽一条滚动条，列数在临界宽度附近可能与网格差一列，区域内部仍一致。
+/// 投稿按下面视频网格的列数排（`CardGridGeometry.video`），接口给的不够时右边留空，不另外请求。区域高度随宽度变，排法与
+/// 高度都由 `SearchTopUsersLayout` 算。网格顶部附加视图的高度要预先给出，调用方只拿得到搜索结果区的 SwiftUI 宽度，经典
+/// 滚动条时它比集合视图（附加视图宿主的宽度）宽一条滚动条；所以 `height` 按外宽预留，`body` 按宿主实际给的宽度排：
+/// 宽度越小卡片越矮，内容不会高过预留、也不会宽过宿主，最多下面多出几点空白。
 struct SearchTopUsersAccessory: View {
     @Environment(\.locale) private var locale
     let users: [SearchUser]
-    let layout: SearchTopUsersLayout
+    /// 按外宽预留的高度（`SearchTopUsersLayout.height`）。
+    let height: CGFloat
     let imageLoader: any NativeVideoImageLoading
     let onOpenUser: (VideoOwner) -> Void
     let onSelectVideo: (String) -> Void
 
     var body: some View {
+        GeometryReader { proxy in
+            blocks(layout: SearchTopUsersLayout(width: proxy.size.width, users: users))
+        }
+        .frame(height: height)
+    }
+
+    private func blocks(layout: SearchTopUsersLayout) -> some View {
         VStack(alignment: .leading, spacing: SearchTopUsersLayout.blockSpacing) {
             ForEach(users) { user in
                 VStack(alignment: .leading, spacing: SearchTopUsersLayout.sectionSpacing) {
@@ -49,7 +58,7 @@ struct SearchTopUsersAccessory: View {
         }
         .padding(.horizontal, CardGridGeometry.video.contentPadding)
         .padding(.top, SearchTopUsersLayout.topPadding)
-        .frame(height: layout.height, alignment: .top)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
     private func userRow(_ user: SearchUser) -> some View {
@@ -125,10 +134,13 @@ private struct SearchTopUserVideo: View {
                         Text(duration)
                             .font(.caption.monospacedDigit())
                             .foregroundStyle(.white)
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 2)
-                            .background(.black.opacity(0.55), in: Capsule())
-                            .padding(6)
+                            .padding(.horizontal, SearchTopUsersLayout.durationHorizontalPadding)
+                            .padding(.vertical, SearchTopUsersLayout.durationVerticalPadding)
+                            .background(
+                                .black.opacity(SearchTopUsersLayout.durationBackgroundOpacity),
+                                in: Capsule()
+                            )
+                            .padding(SearchTopUsersLayout.durationInset)
                     }
                 }
                 Text(video.title)
@@ -175,6 +187,12 @@ struct SearchTopUsersLayout: Equatable {
     /// 两行 `.callout` 的高度；标题按两行留位，一行时下面空着，投稿之间的播放数对齐。
     static let titleHeight: CGFloat = 38
     static let metaHeight: CGFloat = 16
+    static let durationHorizontalPadding: CGFloat = 5
+    static let durationVerticalPadding: CGFloat = 2
+    /// 封面上时长底的不透明度：浅色封面上也读得清白字，又不整块盖住封面。
+    static let durationBackgroundOpacity: Double = 0.55
+    /// 时长胶囊离封面右下角的距离。
+    static let durationInset: CGFloat = 6
 
     /// 投稿的列数，与视频网格相同。
     let columns: Int

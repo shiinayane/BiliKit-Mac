@@ -217,7 +217,7 @@ extension VideoSearchView {
                 content: AnyView(
                     SearchTopUsersAccessory(
                         users: users,
-                        layout: layout,
+                        height: layout.height,
                         imageLoader: imageLoader,
                         onOpenUser: onOpenUser,
                         onSelectVideo: onSelect

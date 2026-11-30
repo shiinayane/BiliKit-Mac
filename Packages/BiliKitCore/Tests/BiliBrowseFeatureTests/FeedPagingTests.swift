@@ -310,4 +310,38 @@ struct FeedPagingTests {
         #expect(topUsers == [user])
         #expect(model.pagination(for: request).loadMoreError == .invalidResponse)
     }
+
+    /// 综合第一页只有置顶用户、接口报告 0 页时照常显示这个人：置顶用户不计入页数，不按“页数与条目不符”拒收。
+    @Test
+    @MainActor
+    func allSearchFirstPageWithOnlyTopUsersIsShown() async {
+        let user = SearchUser(
+            owner: VideoOwner(id: 7, name: "只有用户"),
+            signature: "",
+            fanCount: 1,
+            videoCount: 0,
+            officialDescription: nil,
+            recentVideos: []
+        )
+        let repository = FeedRepositoryStub(search: { request, _ in
+            SearchResultPage(
+                results: .videos([], topUsers: [user]),
+                pageNumber: request.page,
+                pageSize: SearchCriteria.pageSize,
+                totalResults: 0,
+                totalPages: 0
+            )
+        })
+        let model = BrowseViewModel(useCase: FeedUseCase(repository: repository))
+
+        model.activateSearch(.all(query: "只有用户"))
+        await model.waitForCurrentTask()
+
+        guard case .loaded(.search(_, .videos(let list, let topUsers))) = model.state else {
+            Issue.record("只有置顶用户的第一页应照常加载")
+            return
+        }
+        #expect(list.items.isEmpty)
+        #expect(topUsers == [user])
+    }
 }

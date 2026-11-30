@@ -107,6 +107,9 @@ struct VideoSearchSessionTests {
         var recorded: [String] = []
         let session = makeSession { recorded.append($0) }
         session.search(keyword: "猫")
+        session.selectCategory(.video)
+        session.filterSelection.order = .mostPlayed
+        session.selectOrder(.mostPlayed)
 
         session.selectCategory(.article)
         session.selectArticleOrder(.newest)
@@ -117,7 +120,9 @@ struct VideoSearchSessionTests {
         #expect(session.submittedCriteria == .user(query: "猫", order: .mostFans))
 
         session.selectCategory(.video)
-        #expect(session.submittedCriteria == .video(VideoSearchCriteria(query: "猫")))
+        #expect(
+            session.submittedCriteria == .video(VideoSearchCriteria(query: "猫", order: .mostPlayed))
+        )
 
         session.selectCategory(.article)
         #expect(session.submittedCriteria == .article(query: "猫", order: .newest))
@@ -129,6 +134,7 @@ struct VideoSearchSessionTests {
     func restoringASnapshotKeepsTheCategoryAndOrders() {
         let source = makeSession()
         source.search(keyword: "猫")
+        source.selectArticleOrder(.mostRead)
         source.selectCategory(.user)
         source.selectUserOrder(.highestLevel)
         var recorded: [String] = []
@@ -137,6 +143,7 @@ struct VideoSearchSessionTests {
         restored.restore(source.snapshot)
 
         #expect(restored.category == .user)
+        #expect(restored.articleOrder == .mostRead)
         #expect(restored.userOrder == .highestLevel)
         #expect(restored.submittedCriteria == .user(query: "猫", order: .highestLevel))
         #expect(recorded.isEmpty)

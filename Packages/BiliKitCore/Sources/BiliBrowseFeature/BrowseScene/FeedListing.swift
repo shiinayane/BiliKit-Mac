@@ -186,7 +186,7 @@ extension FeedRequest {
     /// 响应属于这次请求；首次加载与加载更多共用。
     ///
     /// 推荐批次、热门页码与页大小、搜索关键词与页码都与请求一致，且搜索页码不超过总页数（第一页另要求结果数
-    /// 非负，并允许“0 页且没有条目”的空结果）。请求的正是已加载页给出的下一页这一衔接由 `PagedVideoList.apply` 校验。
+    /// 非负，并允许“0 页且没有分页条目”的结果：综合的置顶用户不计入页数，只有置顶用户的第一页照常显示）。请求的正是已加载页给出的下一页这一衔接由 `PagedVideoList.apply` 校验。
     fileprivate func accepts(_ content: FeedContent) -> Bool {
         switch (self, content) {
         case (.recommendation(let requestedContinuation), .recommendation(let page)):
@@ -199,7 +199,7 @@ extension FeedRequest {
                 && page.pageSize == SearchCriteria.pageSize
                 && (request.page > 1 || page.totalResults >= 0)
                 && (page.totalPages >= page.pageNumber
-                    || (request.page == 1 && page.totalPages == 0 && page.results.isEmpty))
+                    || (request.page == 1 && page.totalPages == 0 && !page.results.hasPagedItems))
         default:
             false
         }
@@ -223,5 +223,16 @@ extension PopularPage {
             items: videos,
             nextCursor: hasMore ? .popular(page: pageNumber + 1, pageSize: pageSize) : nil
         )
+    }
+}
+
+extension SearchResultPage.Results {
+    /// 有计入页数的条目（视频、专栏或用户）；综合的置顶用户不算。
+    fileprivate var hasPagedItems: Bool {
+        switch self {
+        case .videos(let videos, _): !videos.isEmpty
+        case .articles(let articles): !articles.isEmpty
+        case .users(let users): !users.isEmpty
+        }
     }
 }

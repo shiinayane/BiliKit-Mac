@@ -2,7 +2,7 @@ import Foundation
 
 /// 专栏搜索（`search/type` 的 `article`）里的一篇，由 BiliAPI 的 `SearchArticlePayload` 映射产生。
 ///
-/// 接口只给作者名与 MID、不给头像；标题去掉高亮标签并解码 HTML 实体。`id` 是 `cv` 加 cv 号，在一份列表里唯一。
+/// 只带作者名（接口不给头像）；标题去掉高亮标签并解码 HTML 实体。`id` 是 `cv` 加 cv 号，在一份列表里唯一。
 public struct SearchArticle: Identifiable, Sendable, Equatable {
     public var id: String { "cv\(cv)" }
 

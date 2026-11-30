@@ -40,7 +40,7 @@ public enum SearchCriteria: Sendable, Hashable {
     case article(query: String, order: ArticleSearchOrder)
     case user(query: String, order: UserSearchOrder)
 
-    /// 搜索每页条数，四个分类相同；`SearchRequest` 与响应校验都用它。
+    /// 搜索每页条数，四个分类相同；API 客户端按它请求，Browse 按它校验响应。
     public static var pageSize: Int { VideoSearchCriteria.pageSize }
 
     public var query: String {
