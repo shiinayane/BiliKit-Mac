@@ -1,15 +1,18 @@
 import AppKit
 import BiliCommentsUI
 import BiliModels
+import BiliVideoCollectionUI
 
 /// 专栏阅读栏的 AppKit 部分：一个只读、可选择的 `NSTextView` 整篇显示 `DynamicArticleDocument`，栏宽限在阅读宽度、在视口里居中。
 ///
 /// 用 AppKit 而不用 SwiftUI `Text`：长文要跨段选择、复制，图片与表情是附件，链接要走评论的链接路由（理由同
 /// ARCHITECTURE「原生 AppKit 集合视图」里评论正文的 `NSTextView`）。
 ///
-/// 拥有滚动视图、文本视图、盖在图片附件上的显示层（`pictureViews`）与附件的加载 Task（`loads`）。每次重排（换文章、改字号、
-/// 栏宽变化）先取消在途加载、撤下旧显示层，再按新文档建显示层并重新发起；显示层的位置在文本排版完成时（布局管理器的
-/// delegate 回调，含拖动改窗口大小时的重新折行）按附件所在的字形摆放。`tearDown` 由 SwiftUI 包装在拆除时调用一次，取消
+/// 拥有滚动视图、文本视图、盖在图片附件上的显示层（`pictureViews`）、表情的加载 Task（`loads`）、图片的加载 Task
+/// （`pictureLoads`，按图片序号）与滚动观察。每次重排（换文章、改字号、栏宽变化）先取消在途加载、撤下旧显示层，再按新
+/// 文档建显示层；显示层的位置在文本排版完成时（布局管理器的 delegate 回调，含拖动改窗口大小时的重新折行）按附件所在的
+/// 字形摆放。图片按视野取（`updatePictureLoads`，摆放后与滚动时）：长文一打开就把全部图片一起下载会互相抢带宽，首屏的
+/// 图反而晚到，专栏里的动图一张就有一两 MiB；离开视野很远的图撤下以释放解码后的图，回来时重新取（缓存命中当帧上图）。`tearDown` 由 SwiftUI 包装在拆除时调用一次，取消
 /// 加载、清掉回调与 delegate，之后的 `update` 直接返回。只在主线程使用。改字号或栏宽时按视野顶端的那个字恢复位置：同一篇的
 /// 文字不变，只是排版变了。
 @MainActor
@@ -31,6 +34,10 @@ final class DynamicArticleReaderController: NSObject, NSTextViewDelegate, NSLayo
     /// 与 `document.pictures` 一一对应。
     private var pictureViews: [DynamicArticlePictureView] = []
     private var loads: [Task<Void, Never>] = []
+    private var pictureLoads: [Int: Task<Void, Never>] = [:]
+    /// 这一次排版里没取到的图（序号）：滚动时不反复重试，重排（改字号、栏宽、换文章）时清空。
+    private var failedPictures: Set<Int> = []
+    private var scrollObservers = NativeVideoNotificationObservers()
     private var onOpenLink: ((CommentLinkTarget) -> Void)?
     private var onOpenPictures: ((NativePlaybackCommentPictureGallery) -> Void)?
     private var isTornDown = false
@@ -41,6 +48,10 @@ final class DynamicArticleReaderController: NSObject, NSTextViewDelegate, NSLayo
         rootView.textView.delegate = self
         rootView.textView.layoutManager?.delegate = self
         rootView.viewportDidChange = { [weak self] in self?.viewportDidChange() }
+        rootView.scrollView.contentView.postsBoundsChangedNotifications = true
+        scrollObservers.observeScrolling(of: rootView.scrollView) { [weak self] in
+            self?.updatePictureLoads()
+        }
     }
 
     func update(
@@ -60,6 +71,7 @@ final class DynamicArticleReaderController: NSObject, NSTextViewDelegate, NSLayo
 
     func tearDown() {
         isTornDown = true
+        scrollObservers.removeAll()
         cancelLoads()
         onOpenLink = nil
         onOpenPictures = nil
@@ -74,6 +86,8 @@ final class DynamicArticleReaderController: NSObject, NSTextViewDelegate, NSLayo
     private func viewportDidChange() {
         guard !isTornDown, inputs != nil, let column else { return }
         rootView.applyInsets(column: column)
+        // 只变高（放大窗口、全屏）时不重排，新露出的图在这里开始加载。
+        updatePictureLoads()
         guard laidOutColumn != column, document == nil || !rootView.inLiveResize else { return }
         layOut(keepingPosition: document != nil)
     }
@@ -129,29 +143,57 @@ final class DynamicArticleReaderController: NSObject, NSTextViewDelegate, NSLayo
                 )
             }
         }
+    }
+
+    /// 按视野取图：视野上下各 `pictureLoadMargin` 屏以内、已经摆好的图开始加载；离开 `pictureReleaseMargin` 屏以外的
+    /// 取消在途加载并撤图。
+    private func updatePictureLoads() {
+        guard !isTornDown, let document else { return }
+        let visible = rootView.textView.visibleRect
+        guard !visible.isEmpty else { return }
+        let loadRect = visible.insetBy(dx: 0, dy: -visible.height * G.pictureLoadMargin)
+        let keepRect = visible.insetBy(dx: 0, dy: -visible.height * G.pictureReleaseMargin)
         let scale = rootView.window?.backingScaleFactor ?? 2
-        let pipeline = rendering.imagePipeline
-        for (picture, view) in zip(document.pictures, pictureViews) {
-            guard
-                let url = rendering.articlePictureURL(
-                    for: picture.image,
-                    size: picture.size,
-                    scale: scale
-                )
-            else { continue }
-            // 缓存命中（改字号、栏宽后重排）当帧上图、不淡入，与卡片的图片格子一致。
-            if let cached = pipeline.cachedImage(for: url, purpose: .commentPicture) {
-                view.show(cached, fadesIn: false)
-                continue
+        for (index, (picture, view)) in zip(document.pictures, pictureViews).enumerated()
+        where !view.isHidden {
+            if view.frame.intersects(loadRect) {
+                guard !view.hasImage, pictureLoads[index] == nil, !failedPictures.contains(index),
+                    let url = rendering.articlePictureURL(
+                        for: picture.image,
+                        size: picture.size,
+                        scale: scale
+                    )
+                else { continue }
+                loadPicture(at: index, url: url, into: view)
+            } else if !view.frame.intersects(keepRect) {
+                pictureLoads.removeValue(forKey: index)?.cancel()
+                if view.hasImage { view.clear() }
             }
-            loads.append(
-                Task { [weak view] in
-                    guard let result = await pipeline.image(for: url, purpose: .commentPicture),
-                        !Task.isCancelled, let view
-                    else { return }
-                    view.show(result.image, fadesIn: result.fadesIn)
-                }
+        }
+    }
+
+    private func loadPicture(at index: Int, url: URL, into view: DynamicArticlePictureView) {
+        let pipeline = rendering.imagePipeline
+        // 缓存命中（改字号、栏宽后重排，或回到视野附近）当帧上图、不淡入，与卡片的图片格子一致。
+        if let cached = pipeline.cachedImage(for: url, purpose: .articlePicture) {
+            view.show(
+                cached,
+                animation: pipeline.cachedAnimation(for: url, purpose: .articlePicture),
+                fadesIn: false
             )
+            return
+        }
+        pictureLoads[index] = Task { [weak self, weak view] in
+            let result = await pipeline.image(for: url, purpose: .articlePicture)
+            // 被取消的是重排或撤图：这一格已经交给新的加载或不再需要，不动登记。
+            guard !Task.isCancelled, let self else { return }
+            self.pictureLoads[index] = nil
+            guard let result else {
+                self.failedPictures.insert(index)
+                return
+            }
+            guard let view else { return }
+            view.show(result.image, animation: result.animation, fadesIn: result.fadesIn)
         }
     }
 
@@ -164,6 +206,8 @@ final class DynamicArticleReaderController: NSObject, NSTextViewDelegate, NSLayo
     }
 
     /// 把每张图的显示层摆到它的附件上；附件还没排到（长文按需排版）时先藏起来，排到后的回调再摆。
+    ///
+    /// 摆好后按视野取图。
     ///
     /// 附件的底边落在行的基线上（附件 `bounds.origin` 为零），所以顶边是基线减去图高。
     private func positionPictures() {
@@ -186,11 +230,15 @@ final class DynamicArticleReaderController: NSObject, NSTextViewDelegate, NSLayo
             )
             view.isHidden = false
         }
+        updatePictureLoads()
     }
 
     private func cancelLoads() {
         for load in loads { load.cancel() }
         loads.removeAll()
+        for load in pictureLoads.values { load.cancel() }
+        pictureLoads.removeAll()
+        failedPictures.removeAll()
     }
 
     func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {

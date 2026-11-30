@@ -1,5 +1,6 @@
 import BiliAPI
 import BiliApplication
+import BiliModels
 import BiliNetworking
 import Foundation
 import Testing
@@ -43,6 +44,7 @@ struct BiliWatchHistoryRepositoryTests {
 
         await #expect(throws: testCase.expected) {
             try await repository.watchHistory(
+                WatchHistoryQuery(),
                 after: nil,
                 pageSize: testCase.scenario.pageSize
             )
@@ -54,7 +56,7 @@ struct BiliWatchHistoryRepositoryTests {
         let repository = HistoryScenario.unknownTransportFailure.repository()
 
         await #expect(throws: ContentApplicationError.transportFailure) {
-            try await repository.watchHistory(after: nil, pageSize: 20)
+            try await repository.watchHistory(WatchHistoryQuery(), after: nil, pageSize: 20)
         }
     }
 }

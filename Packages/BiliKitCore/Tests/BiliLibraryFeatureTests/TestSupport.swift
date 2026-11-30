@@ -76,15 +76,19 @@ func emptyPagesEnding(
     }
 }
 
+/// 列表模型的游标：默认条件（「全部」、不搜索）下的这一页位置。
+func historyRequest(_ continuation: WatchHistoryContinuation) -> WatchHistoryRequest {
+    WatchHistoryRequest(continuation: continuation)
+}
+
 func item(_ bvid: String) -> WatchHistoryItem {
     WatchHistoryItem(
-        bvid: bvid,
+        id: bvid,
         title: "手写历史条目",
         coverURL: nil,
         owner: VideoOwner(id: 1, name: "测试作者"),
-        progressSeconds: 10,
-        durationSeconds: 100,
-        viewedAt: Date(timeIntervalSince1970: 1_700_000_000)
+        viewedAt: Date(timeIntervalSince1970: 1_700_000_000),
+        content: .video(bvid: bvid, progressSeconds: 10, durationSeconds: 100, firstPageCID: nil)
     )
 }
 
@@ -94,6 +98,8 @@ actor HistoryRepositoryStub: WatchHistoryRepository {
     private let suspendedCalls: Set<Int>
     private var callCount = 0
     private var continuations: [WatchHistoryContinuation?] = []
+    /// 每次读取的条件，按调用顺序。
+    private(set) var queries: [WatchHistoryQuery] = []
     private let callEvents = TestEventCounter()
     private let cancellationEvents = TestEventCounter()
     private var releaseWaiters: [Int: [CheckedContinuation<Void, Never>]] = [:]
@@ -108,12 +114,14 @@ actor HistoryRepositoryStub: WatchHistoryRepository {
     }
 
     func watchHistory(
+        _ query: WatchHistoryQuery,
         after continuation: WatchHistoryContinuation?,
         pageSize: Int
     ) async throws -> WatchHistoryPage {
         callCount += 1
         let currentCall = callCount
         continuations.append(continuation)
+        queries.append(query)
         await callEvents.signal()
         guard !results.isEmpty else { throw ContentApplicationError.invalidResponse }
         let result = results.removeFirst()

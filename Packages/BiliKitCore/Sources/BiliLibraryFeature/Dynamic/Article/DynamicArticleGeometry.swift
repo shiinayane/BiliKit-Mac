@@ -38,6 +38,14 @@ public enum DynamicArticleGeometry {
     /// 像素尺寸来自接口、不可信，极端的比例会排出几百万点高的附件，换算请求像素时还会溢出。真实专栏里的长图远低于它；
     /// 超过时按这个比例占位，图片铺满后裁掉上下。
     static let maximumPictureAspectRatio: CGFloat = 20
+    /// 图片开始加载的范围：视野上下各这么多屏。
+    ///
+    /// 一屏的余量让正常滚动时图在进入视野前就到了；调大会在打开长文时同时下载更多图，与首屏的图抢带宽。
+    static let pictureLoadMargin: CGFloat = 1
+    /// 图片保留的范围：视野上下各这么多屏，之外的撤下以释放解码后的图。
+    ///
+    /// 比加载范围宽，来回小幅滚动时不反复撤下重取；调小省内存，调大回滚时少等。
+    static let pictureReleaseMargin: CGFloat = 3
     /// 列表最深缩进几级：层级来自接口，再深一行就挤得没有字。
     static let maximumListLevel = 4
 

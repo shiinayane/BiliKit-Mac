@@ -18,7 +18,7 @@ struct WatchHistoryUseCaseTests {
 
         let page = try await WatchHistoryUseCase(repository: repository).load()
 
-        #expect(page.items.map(\.bvid) == ["BV1HistoryA1"])
+        #expect(page.items.map(\.id) == ["BV1HistoryA1"])
         #expect(await repository.continuations == [nil, token(1), token(2)])
     }
 
@@ -43,7 +43,9 @@ struct WatchHistoryUseCaseTests {
         )
 
         await #expect(throws: ContentApplicationError.invalidResponse) {
-            try await WatchHistoryUseCase(repository: repository).load(after: repeatedToken)
+            try await WatchHistoryUseCase(repository: repository).load(
+                WatchHistoryRequest(continuation: repeatedToken)
+            )
         }
     }
 }
@@ -54,13 +56,12 @@ private func token(_ value: Int) -> WatchHistoryContinuation {
 
 private func item(_ bvid: String) -> WatchHistoryItem {
     WatchHistoryItem(
-        bvid: bvid,
+        id: bvid,
         title: "手写历史条目",
         coverURL: nil,
         owner: VideoOwner(id: 1, name: "测试作者"),
-        progressSeconds: 10,
-        durationSeconds: 100,
-        viewedAt: Date(timeIntervalSince1970: 1_700_000_000)
+        viewedAt: Date(timeIntervalSince1970: 1_700_000_000),
+        content: .video(bvid: bvid, progressSeconds: 10, durationSeconds: 100, firstPageCID: nil)
     )
 }
 
@@ -73,6 +74,7 @@ private actor WatchHistoryRepositoryStub: WatchHistoryRepository {
     }
 
     func watchHistory(
+        _ query: WatchHistoryQuery,
         after continuation: WatchHistoryContinuation?,
         pageSize: Int
     ) throws -> WatchHistoryPage {

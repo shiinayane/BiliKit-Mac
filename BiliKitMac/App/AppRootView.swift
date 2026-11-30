@@ -44,7 +44,7 @@ struct AppRootView: View {
             dynamicSession: window.dynamicSession,
             watchLaterModel: window.watchLaterModel,
             watchLaterSession: window.watchLaterSession,
-            historyModel: historyModel,
+            historySession: window.historySession,
             favoriteFolderList: window.favoriteFolderList,
             favoriteFolders: window.favoriteFolders,
             followGroupList: window.followGroupList,
@@ -175,10 +175,6 @@ struct AppRootView: View {
 
     private var authenticationModel: AuthenticationViewModel {
         window.authenticationModel
-    }
-
-    private var historyModel: WatchHistoryViewModel {
-        window.historyModel
     }
 
     private var isAccountSignedOutConfirmed: Bool {

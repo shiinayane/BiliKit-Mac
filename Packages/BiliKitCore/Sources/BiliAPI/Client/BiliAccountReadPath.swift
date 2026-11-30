@@ -27,6 +27,8 @@ public enum BiliAccountReadPath {
     public static let uploaderCard = "/x/web-interface/card"
     /// 观看历史（只按账户读取）。
     public static let watchHistory = "/x/web-interface/history/cursor"
+    /// 在观看历史里按标题搜索（`pn`、`keyword`、`business`，不签 WBI）；`business` 必须带，实测不带时 -400。
+    public static let watchHistorySearch = "/x/web-interface/history/search"
     /// 稍后再看（只按账户读取）。
     public static let watchLater = "/x/v2/history/toview/web"
     /// 自己创建的收藏夹列表（只按账户读取）。

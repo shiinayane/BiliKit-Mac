@@ -41,6 +41,8 @@ public enum VideoDetailImagePurpose: Hashable, Sendable {
     case commentPicture
     /// 评论图片预览的原图（保留动图）。
     case commentPicturePreview
+    /// 专栏阅读栏里的图片（图床按显示尺寸缩小的图，保留动图）；解码上限比评论图片格子大，长图不发虚。
+    case articlePicture
 }
 
 /// 一次取图的结果：解码后的图、可播放的动图数据，以及它是否刚从网络到达、需要淡入。

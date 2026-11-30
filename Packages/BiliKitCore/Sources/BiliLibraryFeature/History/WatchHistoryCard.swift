@@ -3,62 +3,84 @@ import BiliUI
 import BiliVideoCollectionUI
 import Foundation
 
-/// 观看历史卡片的已格式化文字、缩略图地址与读屏标签，由列表网格映射为原生卡片（`nativeCard`）。
+/// 观看历史卡片的已格式化文字、缩略图地址、可用性与读屏标签，由列表网格映射为原生卡片（`nativeCard`）。
 ///
-/// 进度、观看时间与设备文案在这里格式化，渲染侧只消费这些文字；作者没有头像地址时不显示头像位。
+/// 进度、观看时间与设备文案在这里格式化，渲染侧只消费这些文字。封面右下角：视频是进度，专栏是「专栏」。番剧、课程、直播
+/// 等应用里打不开的条目是不可用卡片，角标与读屏标签写出原因（与稍后再看、收藏夹同一套原因文字）。作者缺失或没有头像地址时
+/// 不显示对应的位置。卡片 ID 是条目的 `id`：只有视频是合法 BV 号，卡片菜单的视频写操作与链接因此只出现在视频卡片上。
 public struct WatchHistoryCardPresentation: Sendable, Equatable {
-    public let bvid: String
+    public let id: String
     public let title: String
     public let coverURL: URL?
     public let avatarURL: URL?
     public let showsAvatar: Bool
-    public let progressText: String
+    public let coverTrailingText: String?
     public let footerLeadingText: String
     public let footerTrailingText: String
     /// 日期前的观看设备图标（SF Symbol 名）；设备未知时为 nil。
     public let footerTrailingSymbolName: String?
+    /// 不可用的原因（角标文字）；视频与专栏为 nil。
+    public let unavailableReason: String?
     public let accessibilityLabel: String
 
     public init(item: WatchHistoryItem, locale: Locale = InterfaceLocale.current) {
-        let progress = LibraryCardFormatting.progress(
-            progressSeconds: item.progressSeconds,
-            durationSeconds: item.durationSeconds,
-            locale: locale
-        )
         let viewedAt = LibraryCardFormatting.timestamp(item.viewedAt, locale: locale)
-        bvid = item.bvid
+        let coverText: String?
+        let spokenKind: String?
+        let reason: String?
+        switch item.content {
+        case .video(_, let progressSeconds, let durationSeconds, _):
+            let progress = LibraryCardFormatting.progress(
+                progressSeconds: progressSeconds,
+                durationSeconds: durationSeconds,
+                locale: locale
+            )
+            coverText = progress
+            spokenKind = LibraryFeatureStrings.localized("观看进度 \(progress)", locale: locale)
+            reason = nil
+        case .article:
+            coverText = LibraryFeatureStrings.localized("专栏", locale: locale)
+            spokenKind = coverText
+            reason = nil
+        case .unavailable(let unavailability):
+            coverText = nil
+            reason = LibraryUnavailabilityFormatting.reason(unavailability, locale: locale)
+            spokenKind = reason
+        }
+        id = item.id
         title = item.title
         coverURL = BiliImageThumbnail.url(item.coverURL, size: .videoCover)
-        avatarURL = BiliImageThumbnail.url(item.owner.avatarURL, size: .avatar)
-        showsAvatar = item.owner.avatarURL != nil
-        progressText = progress
-        footerLeadingText = item.owner.name
+        avatarURL = BiliImageThumbnail.url(item.owner?.avatarURL, size: .avatar)
+        showsAvatar = item.owner?.avatarURL != nil
+        coverTrailingText = coverText
+        footerLeadingText = item.owner?.name ?? ""
         footerTrailingText = viewedAt
         footerTrailingSymbolName = item.device.map(WatchHistoryCardFormatting.symbolName)
+        unavailableReason = reason
         accessibilityLabel = ListFormatter.localizedString(
             byJoining: [
                 item.title,
-                item.owner.name,
-                LibraryFeatureStrings.localized("观看进度 \(progress)", locale: locale),
-                viewedAt
-            ]
-                + [item.device.map { WatchHistoryCardFormatting.deviceLabel($0, locale: locale) }]
-                .compactMap(\.self)
+                spokenKind,
+                item.owner?.name,
+                viewedAt,
+                item.device.map { WatchHistoryCardFormatting.deviceLabel($0, locale: locale) }
+            ].compactMap(\.self)
         )
     }
 
     var nativeCard: NativeVideoCardPresentation {
         NativeVideoCardPresentation(
-            id: bvid,
+            id: id,
             title: title,
             coverURL: coverURL,
             avatarURL: avatarURL,
             showsAvatar: showsAvatar,
-            coverTrailingText: progressText,
+            coverTrailingText: coverTrailingText,
             footerLeadingText: footerLeadingText,
             footerTrailingText: footerTrailingText,
             footerTrailingSymbolName: footerTrailingSymbolName,
-            accessibilityLabel: accessibilityLabel
+            accessibilityLabel: accessibilityLabel,
+            availability: unavailableReason.map { .unavailable(badge: $0) } ?? .available
         )
     }
 }

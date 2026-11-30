@@ -198,6 +198,7 @@ struct WatchHistoryRepositoryStub: WatchHistoryRepository {
     var error: ContentApplicationError?
 
     func watchHistory(
+        _ query: WatchHistoryQuery,
         after continuation: WatchHistoryContinuation?,
         pageSize: Int
     ) async throws -> WatchHistoryPage {
@@ -232,11 +233,11 @@ struct WatchLaterRepositoryStub: WatchLaterRepository {
     }
 }
 
-/// 稍后再看、收藏、互动、首页推荐反馈、弹幕、评论、关注关系与动态点赞八个写入 port 的唯一测试替身：记录每次写入，按顺序取 `outcomes`（用完后
+/// 稍后再看、收藏、互动、首页推荐反馈、弹幕、评论、关注关系、动态点赞与专栏阅读记录九个写入 port 的唯一测试替身：记录每次写入，按顺序取 `outcomes`（用完后
 /// 一律成功）；`holdsWrites` 时每次写入挂起到 `releaseWrites()` 或任务取消。互动读取返回 `engagement`，不计入写入。
 actor AccountWriteRepositoryStub: WatchLaterWriteRepository, FavoritesWriteRepository,
     VideoEngagementRepository, RecommendationFeedbackRepository, DanmakuPostRepository,
-    CommentWriteRepository, DynamicLikeRepository
+    CommentWriteRepository, DynamicLikeRepository, ArticleReadHistoryRepository
 {
     private var outcomes: [AccountWriteError?]
     private let holdsWrites: Bool
@@ -278,6 +279,10 @@ actor AccountWriteRepositoryStub: WatchLaterWriteRepository, FavoritesWriteRepos
 
     func setLiked(_ isLiked: Bool, id: DynamicID, accountID: Int64) async throws {
         try await record("\(isLiked ? "like" : "unlike") dynamic \(id.rawValue) \(accountID)")
+    }
+
+    func reportArticleRead(cv: Int64, accountID: Int64) async throws {
+        try await record("read article \(cv) \(accountID)")
     }
 
     func addCoins(

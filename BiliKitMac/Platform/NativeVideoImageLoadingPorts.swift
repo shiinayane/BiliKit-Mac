@@ -80,6 +80,7 @@ extension NativeVideoImageVariant {
         case .commentEmote: self = .commentEmote
         case .commentPicture: self = .commentPicture
         case .commentPicturePreview: self = .commentPicturePreview
+        case .articlePicture: self = .articlePicture
         }
     }
 

@@ -54,4 +54,9 @@ public enum BiliAccountWritePath {
     /// 网页新版动态页用的就是它（Origin 与 Referer 是 `t.bilibili.com`），实测对真实账号可用；重复点赞或取消也返回成功、
     /// 不重复计数，所以按界面显示的状态决定发 1 还是 2。旧版 `api.vc.bilibili.com` 的接口主机超出写凭据主机，不用。
     public static let dynamicLike = "/x/dynamic/feed/dyn/thumb"
+    /// 把读过的一篇专栏记入观看历史（`aid` 是专栏的 cv 号、`type=5`、`csrf`，urlencoded，不签 WBI）。
+    ///
+    /// 接口文档只写了视频的字段；`type=5` 取自 PiliPlus，实测发出后专栏历史立即出现这一篇，只读正文不留历史。同一接口的
+    /// 其他 `type`（视频与进度）不发，schema 也不收。
+    public static let articleReadHistory = "/x/v2/history/report"
 }

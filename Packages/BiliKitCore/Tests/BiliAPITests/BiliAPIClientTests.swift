@@ -382,6 +382,11 @@ struct AccountReadCase: Sendable, CustomTestStringConvertible {
             call: { _ = try await $0.watchHistory(pageSize: 20) }
         ),
         AccountReadCase(
+            path: "/x/web-interface/history/search",
+            responses: { [jsonResponse(#"{"code":0,"data":{"has_more":false,"list":null}}"#)] },
+            call: { _ = try await $0.watchHistory(WatchHistoryQuery(keyword: "猫"), pageSize: 20) }
+        ),
+        AccountReadCase(
             path: "/x/v2/history/toview/web",
             responses: { [try fixtureResponse("nav"), try fixtureResponse("watchlater")] },
             call: { _ = try await $0.watchLater(request: WatchLaterRequest()) }

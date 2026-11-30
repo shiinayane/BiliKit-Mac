@@ -17,15 +17,19 @@ public struct WatchHistoryUseCase: Sendable {
         self.repository = repository
     }
 
+    /// 读取 `request` 这一页；映射后为空的页有界跳过，返回的 continuation 属于同一条件。
     public func load(
-        after continuation: WatchHistoryContinuation? = nil
-    ) async throws -> WatchHistoryPage {
-        var requestContinuation = continuation
+        _ request: WatchHistoryRequest = WatchHistoryRequest()
+    ) async throws
+        -> WatchHistoryPage
+    {
+        var requestContinuation = request.continuation
         var skippedEmptyPages = 0
 
         while true {
             try Task.checkCancellation()
             let page = try await repository.watchHistory(
+                request.query,
                 after: requestContinuation,
                 pageSize: Self.pageSize
             )

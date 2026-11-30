@@ -18,6 +18,11 @@ public struct CommentSubjectIdentity: Sendable, Equatable, Hashable {
         Self(type: 1, oid: aid)
     }
 
+    /// 专栏的 cv 号：专栏一类评论区（type 12）的 oid 就是它；其他类型为 nil。
+    public var articleCV: Int64? {
+        type == 12 && oid > 0 ? oid : nil
+    }
+
     public init(type: Int, oid: Int64) {
         self.type = type
         self.oid = oid

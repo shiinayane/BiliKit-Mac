@@ -5,7 +5,8 @@ import Testing
 @testable import BiliAuth
 
 /// 账户写入授权器只放行 schema 表里精确形状的 POST，绑定预期账户，只注入 `SESSDATA` 与表单 csrf；收藏移除一次只收
-/// 一个视频条目；关注只收单个 UP 主的关注与取消，特别关注与设置分组只收单个人与完整的分组集合；弹幕只收普通池的单行视频弹幕。
+/// 一个视频条目；关注只收单个 UP 主的关注与取消，特别关注与设置分组只收单个人与完整的分组集合；弹幕只收普通池的单行视频弹幕；
+/// 专栏阅读记录只收单篇专栏。
 @Suite(.timeLimit(.minutes(1)))
 struct BiliAccountWriteRequestAuthorizerTests {
     private static let addPath = "/x/v2/history/toview/add"
@@ -159,6 +160,33 @@ struct BiliAccountWriteRequestAuthorizerTests {
     ) async throws {
         let authorizer = try makeAuthorizer()
         let request = try writeRequest(path: path, body: body)
+
+        if isAllowed {
+            let authorized = try await authorizer.authorize(request, boundTo: Self.accountID)
+            #expect(authorized.headers["Cookie"] == "SESSDATA=FIXTURE_SESSDATA_VALUE")
+            let sent = try #require(authorized.body.flatMap { String(data: $0, encoding: .utf8) })
+            #expect(sent == "\(body)&csrf=FIXTURE_bili_jct_VALUE")
+        } else {
+            await #expect(throws: BiliRequestAuthorizationError.requestNotAllowed) {
+                try await authorizer.authorize(request, boundTo: Self.accountID)
+            }
+        }
+    }
+
+    /// 专栏阅读记录只收单个 cv 号与专栏一类（`type=5`）；同一接口的视频上报（其他 `type`、`cid`、进度）一律拒绝。
+    @Test(arguments: [
+        ("aid=54156682&type=5", true),
+        ("aid=54156682&type=3", false),
+        ("aid=54156682&type=4", false),
+        ("aid=54156682", false),
+        ("aid=0&type=5", false),
+        ("aid=1,2&type=5", false),
+        ("aid=54156682&type=5&cid=1", false),
+        ("aid=54156682&type=5&progress=10", false)
+    ])
+    func articleReadHistoryAcceptsOnlyOneArticle(body: String, isAllowed: Bool) async throws {
+        let authorizer = try makeAuthorizer()
+        let request = try writeRequest(path: "/x/v2/history/report", body: body)
 
         if isAllowed {
             let authorized = try await authorizer.authorize(request, boundTo: Self.accountID)

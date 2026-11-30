@@ -355,7 +355,7 @@ struct AppSourcesTests {
             ),
             watchLaterModel: watchLaterModel,
             watchLaterSession: watchLaterSession ?? WatchLaterSession(model: watchLaterModel),
-            historyModel: historyModel,
+            historySession: WatchHistorySession(model: historyModel),
             favoriteFolderList: favorites.list,
             favoriteFolders: favorites.folders,
             followGroupList: follows.groupList,

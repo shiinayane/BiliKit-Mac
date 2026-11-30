@@ -1,5 +1,6 @@
 import BiliApplication
 import BiliModels
+import BiliVideoCollectionUI
 import Foundation
 import Testing
 
@@ -30,27 +31,10 @@ struct WatchHistoryCardFormattingTests {
         symbolName: String?
     ) {
         let locale = Locale(identifier: "zh-Hans")
-        let item = WatchHistoryItem(
-            bvid: "BV1HistoryDevice",
-            title: "历史卡片",
-            coverURL: nil,
-            owner: VideoOwner(id: 7, name: "历史作者"),
-            progressSeconds: 65,
-            durationSeconds: 600,
-            viewedAt: Self.fixedViewedAt,
-            device: device
-        )
+        let item = Self.video("BV1HistoryDevice", viewedAt: Self.fixedViewedAt, device: device)
         let presentation = WatchHistoryCardPresentation(item: item, locale: locale)
         let withoutDevice = WatchHistoryCardPresentation(
-            item: WatchHistoryItem(
-                bvid: item.bvid,
-                title: item.title,
-                coverURL: nil,
-                owner: item.owner,
-                progressSeconds: item.progressSeconds,
-                durationSeconds: item.durationSeconds,
-                viewedAt: item.viewedAt
-            ),
+            item: Self.video("BV1HistoryDevice", viewedAt: Self.fixedViewedAt, device: nil),
             locale: locale
         )
 
@@ -63,19 +47,37 @@ struct WatchHistoryCardFormattingTests {
         }
     }
 
+    /// 专栏卡片封面角标是「专栏」、可以点开；番剧等是不可用卡片，角标写出原因；读屏都读出类别。
+    @Test
+    func articlesAndUnavailableEntriesShowTheirKind() {
+        let locale = Locale(identifier: "zh-Hans")
+        let article = WatchHistoryCardPresentation(
+            item: Self.entry(id: "cv54000001", content: .article(cv: 54_000_001)),
+            locale: locale
+        )
+        let bangumi = WatchHistoryCardPresentation(
+            item: Self.entry(id: "pgc:1", content: .unavailable(.pgc(label: "番剧"))),
+            locale: locale
+        )
+
+        let articleBadge = localized("专栏", locale: locale)
+        #expect(article.coverTrailingText == articleBadge)
+        #expect(article.unavailableReason == nil)
+        #expect(article.nativeCard.isActivatable)
+        #expect(article.accessibilityLabel.contains(articleBadge))
+        // 番剧的角标用接口给的分类原文。
+        #expect(bangumi.unavailableReason == "番剧")
+        #expect(!bangumi.nativeCard.isActivatable)
+        #expect(bangumi.accessibilityLabel.contains("番剧"))
+    }
+
     @Test
     func loadedAndLoadingMoreProjectToTheSameStableSurface() {
-        let item = WatchHistoryItem(
-            bvid: "BV1HistorySurface",
-            title: "历史卡片",
-            coverURL: nil,
-            owner: VideoOwner(id: 7, name: "历史作者"),
-            progressSeconds: 65,
-            durationSeconds: 600,
-            viewedAt: .now
+        let item = Self.video("BV1HistorySurface", viewedAt: .now, device: nil)
+        let continuation = WatchHistoryRequest(
+            continuation: WatchHistoryContinuation(rawValue: "opaque")
         )
-        let continuation = WatchHistoryContinuation(rawValue: "opaque")
-        let loaded = LibraryVideoListLoadedSurface<WatchHistoryItem, WatchHistoryContinuation>(
+        let loaded = LibraryVideoListLoadedSurface<WatchHistoryItem, WatchHistoryRequest>(
             state: .loaded(
                 items: [item],
                 continuation: continuation,
@@ -83,11 +85,11 @@ struct WatchHistoryCardFormattingTests {
             ),
             requiresManualLoadMore: false
         )
-        let loadingMore = LibraryVideoListLoadedSurface<WatchHistoryItem, WatchHistoryContinuation>(
+        let loadingMore = LibraryVideoListLoadedSurface<WatchHistoryItem, WatchHistoryRequest>(
             state: .loadingMore(items: [item], continuation: continuation),
             requiresManualLoadMore: false
         )
-        let retry = LibraryVideoListLoadedSurface<WatchHistoryItem, WatchHistoryContinuation>(
+        let retry = LibraryVideoListLoadedSurface<WatchHistoryItem, WatchHistoryRequest>(
             state: .loaded(
                 items: [item],
                 continuation: continuation,
@@ -178,6 +180,38 @@ struct WatchHistoryCardFormattingTests {
         )
 
         #expect(timestamp(viewedAt, now: now) == expected)
+    }
+
+    private static func video(
+        _ bvid: String,
+        viewedAt: Date,
+        device: WatchHistoryDevice?
+    ) -> WatchHistoryItem {
+        WatchHistoryItem(
+            id: bvid,
+            title: "历史卡片",
+            coverURL: nil,
+            owner: VideoOwner(id: 7, name: "历史作者"),
+            viewedAt: viewedAt,
+            device: device,
+            content: .video(
+                bvid: bvid,
+                progressSeconds: 65,
+                durationSeconds: 600,
+                firstPageCID: nil
+            )
+        )
+    }
+
+    private static func entry(id: String, content: WatchHistoryContent) -> WatchHistoryItem {
+        WatchHistoryItem(
+            id: id,
+            title: "历史条目",
+            coverURL: nil,
+            owner: VideoOwner(id: 7, name: "作者"),
+            viewedAt: fixedViewedAt,
+            content: content
+        )
     }
 
     private func timestamp(_ date: Date, now: Date) -> String {
