@@ -58,6 +58,7 @@ struct AppRootView: View {
             commentAssetURLResolver: window.commentAssetURLResolver,
             commentLinkRouter: window.commentLinkRouter,
             commentLinkResolution: window.commentLinkResolution,
+            dynamicUnread: window.dynamicUnread,
             commentImagePreview: window.commentImagePreview,
             seekPlayback: window.seekPlayback,
             imagePipeline: window.imagePipeline,

@@ -99,15 +99,16 @@ BiliNetworking 不依赖任何 Bili 模块
 ### 组装分层
 
 - 进程级 `ProcessComposition`（`BiliKitMacApp` 持有唯一一份，随进程存活、不关闭）：账户会话协调器、进程
-  唯一的观看进度 writer、窗口间的账户写入效果集线器 `AccountWriteEffectHub`、设置与线路测速、系统 Now Playing、
-  本机搜索历史与更新器。生产 `BiliAPIClient` 只由 `LiveAPIClients` 构造，各授权器的 allowlist 也只在那里声明。
+  唯一的观看进度 writer、窗口间的账户写入效果集线器 `AccountWriteEffectHub`、各窗口共用的新动态数
+  `DynamicUnreadCounter`（读取由各窗口的 `DynamicUnreadPolling` 用本窗口的 API 发出，计数器按时刻与在途标记合并成一份）、
+  设置与线路测速、系统 Now Playing、本机搜索历史与更新器。生产 `BiliAPIClient` 只由 `LiveAPIClients` 构造，各授权器的 allowlist 也只在那里声明。
 - 窗口级 `WindowComposition`（每个窗口一份，由 `AppRootView` 在视图身份首次出现时构造一次）：全部模型、
   账户写入的协调者与效果路由、导航协调、来源描述与复核参与者、播放器视图、窗口图片管线、来源网格的保活。它只引用进程级对象，不替它们创建或关闭。
   具体实现只经 `WindowAdapters` 进入，生产由 `WindowAdapters.live(process:)` 一处构造，测试换成替身后走同一条
   组装路径。
 - 窗口出现时先把当前账户范围同步为观看进度的上报权限，再 `open()`（同时把本窗口的写入效果路由登记进集线器）。窗口消失时 `close()`（不可逆）按序：
-  从进程级测速注销本窗口 → 关闭播放并恢复新窗口的来源 → 拆除常驻的播放器宿主 → 各来源丢弃内容 → 取消认证临时任务与评论 → 取消在途账户写入并从集线器注销 → 取消短链
-  解析 → 关闭评论图片预览（挂在上面的保存面板按取消结束）→ 取消图片保存 → 停止观看进度与 Now Playing → 丢弃保活的网格 → 关闭图片管线 → adapter 取消内存压力监听、停止偏好持久化、
+  从进程级测速注销本窗口 → 关闭播放并恢复新窗口的来源 → 拆除常驻的播放器宿主 → 各来源丢弃内容 → 取消认证临时任务与评论 → 取消在途账户写入并从集线器注销 → 取消短链与动态链接的
+  解析、停止新动态数轮询 → 关闭评论图片预览（挂在上面的保存面板按取消结束）→ 取消图片保存 → 停止观看进度与 Now Playing → 丢弃保活的网格 → 关闭图片管线 → adapter 取消内存压力监听、停止偏好持久化、
   注销会话并失效短链 session。adapter 这一步只在窗口打开过之后执行。
 
 ### 播放：DASH→HLS loopback bridge

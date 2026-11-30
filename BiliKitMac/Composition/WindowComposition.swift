@@ -71,8 +71,10 @@ final class WindowComposition {
     let commentLinkRouter: CommentLinkRouter
     /// 在当前视频的播放器里跳到某秒并播放；播放器 item 不属于该视频时不动作。
     let seekPlayback: @MainActor (_ bvid: String, _ seconds: Int) -> Void
-    /// 评论短链的在途解析；换视频与关窗时取消。
+    /// 评论短链与动态链接的在途解析；换视频与关窗时取消。
     let commentLinkResolution = CommentLinkResolution()
+    /// 本窗口的新动态数轮询，数值在进程级的计数器里；窗口打开时开始、关窗时停止。
+    let dynamicUnread: DynamicUnreadPolling
     /// 评论图片的保存；预览关闭后已确认的保存照常完成，关窗时取消。
     private let commentImageSaver = NativeCommentImageSaver()
     /// 评论图片预览面板；换视频与退出播放时由 `AppShellView` 关闭，关窗时在取消图片保存之前关闭。
@@ -202,9 +204,6 @@ final class WindowComposition {
         let commentsModel = PlaybackCommentsViewModel(
             useCase: CommentUseCase(repository: adapters.commentRepository)
         )
-        let dynamicModel = DynamicFeedViewModel(
-            useCase: DynamicFeedUseCase(repository: adapters.dynamicFeedRepository)
-        )
         let watchLaterModel = WatchLaterViewModel(
             useCase: WatchLaterUseCase(repository: adapters.watchLaterRepository)
         )
@@ -222,7 +221,6 @@ final class WindowComposition {
         self.danmakuModel = danmakuModel
         self.chapterModel = chapterModel
         self.onlineViewerModel = onlineViewerModel
-        self.dynamicModel = dynamicModel
         self.watchLaterModel = watchLaterModel
         let watchLaterSession = WatchLaterSession(model: watchLaterModel)
         self.watchLaterSession = watchLaterSession
@@ -235,6 +233,18 @@ final class WindowComposition {
                 accountSession: accountSession
             )
         }
+        let dynamicFeedUseCase = DynamicFeedUseCase(repository: adapters.dynamicFeedRepository)
+        let dynamicModel = DynamicFeedViewModel(
+            useCase: dynamicFeedUseCase,
+            unread: process.dynamicUnread,
+            accountScope: accountScope
+        )
+        self.dynamicModel = dynamicModel
+        dynamicUnread = DynamicUnreadPolling(
+            counter: process.dynamicUnread,
+            accountScope: accountScope,
+            read: { try await dynamicFeedUseCase.unreadCount() }
+        )
         let favoritesUseCase = FavoritesUseCase(repository: adapters.favoritesRepository)
         let favoriteFolderList = FavoriteFolderListModel(
             useCase: favoritesUseCase,
@@ -450,13 +460,14 @@ final class WindowComposition {
         )
         watchProgressConnection.start()
         systemNowPlayingCoordinator.start()
+        dynamicUnread.start()
     }
 
     /// 关窗；不可逆，重复调用不再动作。
     ///
     /// 按顺序：先从进程级测速注销本窗口；再关闭播放（停止播放器、字幕与弹幕）并恢复新窗口的来源；拆除常驻的播放器
     /// 宿主（断开 player、释放弹幕 surface），放在关闭播放之后，停止播放换掉 item 时宿主仍在观察，弹幕按换 item 的同一
-    /// 路径清屏，拆除只剩解绑与断开；各来源丢弃内容；取消认证临时任务与评论；取消在途账户写入（含弹幕）、取消关注关系的读取与补读、清空弹幕输入胶囊并从写入效果集线器注销；取消短链解析；关闭评论图片预览（挂在它上面
+    /// 路径清屏，拆除只剩解绑与断开；各来源丢弃内容；取消认证临时任务与评论；取消在途账户写入（含弹幕）、取消关注关系的读取与补读、清空弹幕输入胶囊并从写入效果集线器注销；取消短链与动态链接的解析、停止新动态数轮询；关闭评论图片预览（挂在它上面
     /// 的保存面板按取消结束）再取消图片保存；停止观看进度与 Now Playing；丢弃保活的网格；关闭图片管线；最后
     /// 由 adapter 取消弹幕的内存压力监听、停止播放偏好的持久化、注销窗口 API 的会话并失效短链 session（只在打开过
     /// 之后）。模型与连接先停下自己的任务，再拆掉它们依赖的 adapter。
@@ -478,6 +489,7 @@ final class WindowComposition {
             process.accountWriteEffects.unregister(accountWriteEffectRegistration)
         }
         commentLinkResolution.cancel()
+        dynamicUnread.stop()
         commentImagePreview.close()
         commentImageSaver.cancel()
         watchProgressConnection.stop()

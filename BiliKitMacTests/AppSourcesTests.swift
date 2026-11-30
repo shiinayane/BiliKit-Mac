@@ -196,7 +196,9 @@ struct AppSourcesTests {
     @Test
     func dynamicDescriptorFollowsItsModel() async {
         let dynamicModel = DynamicFeedViewModel(
-            useCase: DynamicFeedUseCase(repository: DynamicFeedRepositoryStub())
+            useCase: DynamicFeedUseCase(repository: DynamicFeedRepositoryStub()),
+            unread: DynamicUnreadCounter(),
+            accountScope: { .unresolved }
         )
         let sources = makeSources(dynamicModel: dynamicModel)
 
@@ -320,7 +322,9 @@ struct AppSourcesTests {
 
     private func makeSources(
         dynamicModel: DynamicFeedViewModel = DynamicFeedViewModel(
-            useCase: DynamicFeedUseCase(repository: DynamicFeedRepositoryStub())
+            useCase: DynamicFeedUseCase(repository: DynamicFeedRepositoryStub()),
+            unread: DynamicUnreadCounter(),
+            accountScope: { .unresolved }
         ),
         watchLaterModel: WatchLaterViewModel = WatchLaterViewModel(
             useCase: WatchLaterUseCase(repository: WatchLaterRepositoryStub())

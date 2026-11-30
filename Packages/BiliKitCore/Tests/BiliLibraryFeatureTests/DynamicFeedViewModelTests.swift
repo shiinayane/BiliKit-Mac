@@ -31,7 +31,11 @@ struct DynamicFeedViewModelTests {
                 )
             ]
         )
-        let model = DynamicFeedViewModel(useCase: DynamicFeedUseCase(repository: repository))
+        let model = DynamicFeedViewModel(
+            useCase: DynamicFeedUseCase(repository: repository),
+            unread: DynamicUnreadCounter(),
+            accountScope: { .unresolved }
+        )
 
         model.loadIfNeeded()
         await model.waitForCurrentTask()
@@ -68,7 +72,11 @@ struct DynamicFeedViewModelTests {
                 )
             ]
         )
-        let model = DynamicFeedViewModel(useCase: DynamicFeedUseCase(repository: repository))
+        let model = DynamicFeedViewModel(
+            useCase: DynamicFeedUseCase(repository: repository),
+            unread: DynamicUnreadCounter(),
+            accountScope: { .unresolved }
+        )
 
         model.loadIfNeeded()
         await model.waitForCurrentTask()
@@ -96,7 +104,11 @@ struct DynamicFeedViewModelTests {
             ],
             suspendedCalls: [1]
         )
-        let model = DynamicFeedViewModel(useCase: DynamicFeedUseCase(repository: repository))
+        let model = DynamicFeedViewModel(
+            useCase: DynamicFeedUseCase(repository: repository),
+            unread: DynamicUnreadCounter(),
+            accountScope: { .unresolved }
+        )
         let session = DynamicFeedSession(model: model, cardRendering: makeDynamicCardRendering())
 
         model.loadIfNeeded()
