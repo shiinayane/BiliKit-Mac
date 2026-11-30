@@ -486,6 +486,7 @@ final class AppNavigationCoordinator {
             } else {
                 popPage(change)
             }
+            closeUnusedPages()
             if pageSlotNeedsShowing(newTop) {
                 showPage(destination, entryID: newTop.id)
             }

@@ -284,7 +284,8 @@ struct AppNavigationHistoryTests {
         #expect(recorded.keywords.isEmpty)
     }
 
-    /// 栈顶已是动态详情时点开另一条：原地换成那一条、不再压一层，同一条不动作；离开历史后详情模型关闭，评论也一起丢掉。
+    /// 栈顶已是动态详情时点开另一条：原地换成那一条、不再压一层，同一条不动作；从详情上压的搜索页返回时搜索模型关闭；
+    /// 离开历史后详情模型关闭，评论也一起丢掉。
     @Test
     func openingAnotherDynamicFromTheDetailReplacesItAndLeavingClosesIt() {
         let page = makeDynamicDetailPage()
@@ -298,6 +299,11 @@ struct AppNavigationHistoryTests {
         #expect(coordinator.history.map(\.id) == [entryID].compactMap(\.self))
         #expect(coordinator.currentDynamicDetailID == "2")
         #expect(page.comments.subject == CommentSubjectIdentity(type: 17, oid: 2))
+
+        coordinator.openSearchPage(keyword: "关键词")
+        coordinator.goBack()
+        #expect(coordinator.liveSearchEntryID == nil)
+        #expect(coordinator.currentDynamicDetailID == "2")
 
         coordinator.goBack()
 
