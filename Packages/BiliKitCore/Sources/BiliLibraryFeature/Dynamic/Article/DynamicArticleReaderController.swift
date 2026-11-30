@@ -7,11 +7,13 @@ import BiliModels
 /// 用 AppKit 而不用 SwiftUI `Text`：长文要跨段选择、复制，图片与表情是附件，链接要走评论的链接路由（理由同
 /// ARCHITECTURE「原生 AppKit 集合视图」里评论正文的 `NSTextView`）。
 ///
-/// 拥有滚动视图、文本视图与附件的加载 Task（`loads`）。每次重排（换文章、改字号、栏宽变化）先取消在途加载再重新发起；
-/// `tearDown` 由 SwiftUI 包装在拆除时调用一次，取消加载、清掉回调，之后的 `update` 直接返回。只在主线程使用。改字号或栏宽
-/// 时按视野顶端的那个字恢复位置：同一篇的文字不变，只是排版变了。
+/// 拥有滚动视图、文本视图、盖在图片附件上的显示层（`pictureViews`）与附件的加载 Task（`loads`）。每次重排（换文章、改字号、
+/// 栏宽变化）先取消在途加载、撤下旧显示层，再按新文档建显示层并重新发起；显示层的位置在文本排版完成时（布局管理器的
+/// delegate 回调，含拖动改窗口大小时的重新折行）按附件所在的字形摆放。`tearDown` 由 SwiftUI 包装在拆除时调用一次，取消
+/// 加载、清掉回调与 delegate，之后的 `update` 直接返回。只在主线程使用。改字号或栏宽时按视野顶端的那个字恢复位置：同一篇的
+/// 文字不变，只是排版变了。
 @MainActor
-final class DynamicArticleReaderController: NSObject, NSTextViewDelegate {
+final class DynamicArticleReaderController: NSObject, NSTextViewDelegate, NSLayoutManagerDelegate {
     /// 一次排版的输入；相同时 `update` 不重排。
     struct Inputs: Equatable {
         let article: DynamicArticle
@@ -26,6 +28,8 @@ final class DynamicArticleReaderController: NSObject, NSTextViewDelegate {
     /// 排版时用的栏宽；视口变宽变窄跨过它时重排（图片按栏宽定尺寸）。
     private var laidOutColumn: CGFloat?
     private var document: DynamicArticleDocument?
+    /// 与 `document.pictures` 一一对应。
+    private var pictureViews: [DynamicArticlePictureView] = []
     private var loads: [Task<Void, Never>] = []
     private var onOpenLink: ((CommentLinkTarget) -> Void)?
     private var onOpenPictures: ((NativePlaybackCommentPictureGallery) -> Void)?
@@ -35,6 +39,7 @@ final class DynamicArticleReaderController: NSObject, NSTextViewDelegate {
         self.rendering = rendering
         super.init()
         rootView.textView.delegate = self
+        rootView.textView.layoutManager?.delegate = self
         rootView.viewportDidChange = { [weak self] in self?.viewportDidChange() }
     }
 
@@ -60,6 +65,7 @@ final class DynamicArticleReaderController: NSObject, NSTextViewDelegate {
         onOpenPictures = nil
         rootView.viewportDidChange = nil
         rootView.textView.delegate = nil
+        rootView.textView.layoutManager?.delegate = nil
     }
 
     /// 视口尺寸变了：边距随时更新；栏宽变了且不在拖动改大小时重排。
@@ -84,6 +90,7 @@ final class DynamicArticleReaderController: NSObject, NSTextViewDelegate {
         guard let inputs, let column else { return }
         let anchor = keepingPosition ? rootView.captureAnchor() : nil
         cancelLoads()
+        for view in pictureViews { view.removeFromSuperview() }
         let document = DynamicArticleDocument(
             article: inputs.article,
             title: inputs.title,
@@ -95,8 +102,15 @@ final class DynamicArticleReaderController: NSObject, NSTextViewDelegate {
         self.document = document
         laidOutColumn = column
         rootView.applyInsets(column: column)
+        pictureViews = document.pictures.map { picture in
+            let view = DynamicArticlePictureView(frame: CGRect(origin: .zero, size: picture.size))
+            view.isHidden = true
+            rootView.textView.addSubview(view)
+            return view
+        }
         rootView.textView.textStorage?.setAttributedString(document.attributedString)
         if let anchor { rootView.restore(anchor) }
+        positionPictures()
         startLoads(document)
     }
 
@@ -117,7 +131,7 @@ final class DynamicArticleReaderController: NSObject, NSTextViewDelegate {
         }
         let scale = rootView.window?.backingScaleFactor ?? 2
         let pipeline = rendering.imagePipeline
-        for picture in document.pictures {
+        for (picture, view) in zip(document.pictures, pictureViews) {
             guard
                 let url = rendering.articlePictureURL(
                     for: picture.image,
@@ -125,15 +139,52 @@ final class DynamicArticleReaderController: NSObject, NSTextViewDelegate {
                     scale: scale
                 )
             else { continue }
+            // 缓存命中（改字号、栏宽后重排）当帧上图、不淡入，与卡片的图片格子一致。
+            if let cached = pipeline.cachedImage(for: url, purpose: .commentPicture) {
+                view.show(cached, fadesIn: false)
+                continue
+            }
             loads.append(
-                Task { [weak self] in
-                    guard let image = await pipeline.image(for: url, purpose: .commentPicture),
-                        !Task.isCancelled, let self
+                Task { [weak view] in
+                    guard let result = await pipeline.image(for: url, purpose: .commentPicture),
+                        !Task.isCancelled, let view
                     else { return }
-                    picture.attachment.image = NSImage(cgImage: image.image, size: picture.size)
-                    self.rootView.redrawText()
+                    view.show(result.image, fadesIn: result.fadesIn)
                 }
             )
+        }
+    }
+
+    nonisolated func layoutManager(
+        _ layoutManager: NSLayoutManager,
+        didCompleteLayoutFor textContainer: NSTextContainer?,
+        atEnd layoutFinishedFlag: Bool
+    ) {
+        MainActor.assumeIsolated { positionPictures() }
+    }
+
+    /// 把每张图的显示层摆到它的附件上；附件还没排到（长文按需排版）时先藏起来，排到后的回调再摆。
+    ///
+    /// 附件的底边落在行的基线上（附件 `bounds.origin` 为零），所以顶边是基线减去图高。
+    private func positionPictures() {
+        guard let document, let layoutManager = rootView.textView.layoutManager else { return }
+        let laidOut = layoutManager.firstUnlaidCharacterIndex()
+        let origin = rootView.textView.textContainerOrigin
+        for (picture, view) in zip(document.pictures, pictureViews) {
+            guard picture.characterIndex < laidOut else {
+                view.isHidden = true
+                continue
+            }
+            let glyph = layoutManager.glyphIndexForCharacter(at: picture.characterIndex)
+            let line = layoutManager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
+            let baseline = layoutManager.location(forGlyphAt: glyph)
+            view.frame = CGRect(
+                x: origin.x + line.minX + baseline.x,
+                y: origin.y + line.minY + baseline.y - picture.size.height,
+                width: picture.size.width,
+                height: picture.size.height
+            )
+            view.isHidden = false
         }
     }
 

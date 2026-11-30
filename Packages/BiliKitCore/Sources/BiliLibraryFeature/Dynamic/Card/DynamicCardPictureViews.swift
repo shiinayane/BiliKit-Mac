@@ -163,7 +163,7 @@ final class DynamicPictureTileView: DynamicCardPressableView {
     override func updateLayer() {
         layer?.backgroundColor =
             isShowingPlaceholder
-            ? NSColor.secondaryLabelColor.withDynamicAlpha(0.06).cgColor(for: effectiveAppearance)
+            ? DynamicCardGeometry.picturePlaceholderColor.cgColor(for: effectiveAppearance)
             : NSColor.clear.cgColor
     }
 

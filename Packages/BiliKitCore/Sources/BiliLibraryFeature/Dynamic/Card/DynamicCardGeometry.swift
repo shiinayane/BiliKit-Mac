@@ -1,4 +1,5 @@
 import AppKit
+import BiliVideoCollectionUI
 
 /// 动态卡片的唯一几何来源：卡片排版（`DynamicCardLayout`）、卡片视图与网格的列宽都只取这里的值。
 enum DynamicCardGeometry {
@@ -30,6 +31,8 @@ enum DynamicCardGeometry {
 
     static let pictureGap: CGFloat = 4
     static let pictureCornerRadius: CGFloat = 6
+    /// 图片还没到时的底色：卡片的图片格子与专栏正文的图片共用。
+    static var picturePlaceholderColor: NSColor { .secondaryLabelColor.withDynamicAlpha(0.06) }
     /// 单张图片放进的方框边长：按原比例缩进 280×280，不放大到正文宽度，与官方客户端的小图观感一致。
     static let singlePictureBox: CGFloat = 280
     /// 高宽比超过它的图算长图：按这个比例裁出顶部并标「长图」，不把整张长图排进卡片。

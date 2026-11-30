@@ -5,7 +5,7 @@ import BiliVideoCollectionUI
 import SwiftUI
 
 /// 「全部」列表的卡片网格：每条动态一张卡片，点卡片（含回车、读屏按下、「全文」与评论数）进入应用内的详情页
-/// （`DynamicItem.opensDetailPage`），其余（专栏、没有评论区的）在浏览器中打开；右键菜单是「拷贝链接」「在浏览器中打开」。
+/// （`DynamicItem.opensDetailPage`，专栏在那里显示阅读栏），没有评论区的在浏览器中打开；右键菜单是「拷贝链接」「在浏览器中打开」。
 ///
 /// 动态的网页地址只由 `DynamicID.webPageURL` 按校验过的 ID 在本地拼出，打开只经系统 `OpenURLAction`（见 SECURITY-MODEL §4）。
 /// 卡片展示值按位置缓存（`NativeGridCardCache`），加载更多时只生成新追加的卡片。

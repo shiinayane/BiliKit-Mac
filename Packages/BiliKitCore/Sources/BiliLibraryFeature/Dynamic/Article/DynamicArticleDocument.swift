@@ -6,12 +6,13 @@ import BiliModels
 ///
 /// 文字段落经评论的正文渲染器（`NativePlaybackCommentTextRenderer`）渲染，表情、@ 与链接与评论同一外观与同一条链接路由；
 /// 各段的链接序号拼接时顺延（`NativePlaybackTextLinks.shiftIndexes`），`linkTargets` 是整篇的目标。图片是固定尺寸的附件，
-/// 链接值是 `picturePrefix` 加序号，点开交给图片预览。附件的图由阅读栏加载（`emoteLoads`、`pictures`），这里只给占位。
+/// 链接值是 `picturePrefix` 加序号，点开交给图片预览。图片附件透明、只占位置，图由阅读栏盖在附件上的显示层显示
+/// （`DynamicArticlePictureView`）；表情与图片都由阅读栏加载（`emoteLoads`、`pictures`）。
 @MainActor
 struct DynamicArticleDocument {
-    /// 一张正文图片：附件、资源与显示尺寸。
+    /// 一张正文图片：附件在整篇里的字符位置、资源与显示尺寸。
     struct Picture {
-        let attachment: NSTextAttachment
+        let characterIndex: Int
         let image: CommentImage
         let size: CGSize
     }
@@ -235,7 +236,7 @@ private struct Builder {
         let attachment = NSTextAttachment()
         attachment.allowsTextAttachmentView = false
         attachment.bounds = CGRect(origin: .zero, size: size)
-        attachment.image = Self.placeholder(size: size)
+        attachment.image = Self.transparentImage(size: size)
         let style = paragraphStyle(alignment: .center, lineHeightMultiple: 1)
         let picture = NSMutableAttributedString(attachment: attachment)
         picture.addAttributes(
@@ -246,8 +247,8 @@ private struct Builder {
             range: NSRange(location: 0, length: picture.length)
         )
         picture.append(NSAttributedString(string: "\n", attributes: [.paragraphStyle: style]))
+        pictures.append(.init(characterIndex: output.length, image: image, size: size))
         output.append(picture)
-        pictures.append(.init(attachment: attachment, image: image, size: size))
     }
 
     /// 文字、引用段落的样式：作者给的对齐与缩进。
@@ -345,12 +346,9 @@ private struct Builder {
     }
 
     /// 图片到达前的占位：与图同大的浅色圆角块，颜色随外观。
-    private static func placeholder(size: CGSize) -> NSImage {
-        NSImage(size: size, flipped: false) { rect in
-            NSColor.quaternaryLabelColor.setFill()
-            NSBezierPath(roundedRect: rect, xRadius: 6, yRadius: 6).fill()
-            return true
-        }
+    /// 附件只占位置、不画任何东西：占位底色与图片都在阅读栏的显示层上。
+    private static func transparentImage(size: CGSize) -> NSImage {
+        NSImage(size: size, flipped: false) { _ in true }
     }
 }
 
