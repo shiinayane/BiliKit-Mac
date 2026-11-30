@@ -30,7 +30,8 @@ public final class DynamicUnreadCounter {
     @ObservationIgnored private var lastReadStart: ContinuousClock.Instant?
     @ObservationIgnored private let clock = ContinuousClock()
 
-    /// 读哪种列表会让服务端清零新动态数：两种都会（实测：只读「视频」第一页也从 32 清到 0）；只读计数本身不清零。
+    /// 读哪种列表会让服务端清零新动态数：「全部」与「视频」会（实测：只读「视频」第一页也从 32 清到 0）；只读计数本身
+    /// 不清零。「专栏」没测到（实测时计数本来是 0），本地不清零：服务端若也清零，下一次读取会读回 0，只是角标晚一些消失。
     static let clearingFilters: Set<DynamicFeedFilter> = [.all, .video]
 
     public init() {}

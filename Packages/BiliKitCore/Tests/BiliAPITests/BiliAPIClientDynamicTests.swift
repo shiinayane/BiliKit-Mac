@@ -11,7 +11,7 @@ import Testing
 /// 失效时带说明、可用时带自己的评论区；只有普通作者有 MID，大会员状态取作者的 `vip.status`；富文本按节点映射为评论
 /// 正文（显示文字取 `text`，表情、@、视频与外链按评论的同一分类）。
 struct BiliAPIClientDynamicTests {
-    @Test(arguments: [(DynamicFeedFilter.all, "all"), (.video, "video")])
+    @Test(arguments: [(DynamicFeedFilter.all, "all"), (.video, "video"), (.article, "article")])
     func feedPageIsUnsignedAccountReadWithTypeAndOffset(
         filter: DynamicFeedFilter,
         type: String

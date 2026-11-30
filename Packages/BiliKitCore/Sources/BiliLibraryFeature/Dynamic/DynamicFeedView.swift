@@ -78,7 +78,8 @@ public struct DynamicFeedView: View {
                 onPresentAuthentication: onPresentAuthentication,
                 toolbarControls: toolbarControls
             )
-        case .all:
+        case .all, .article:
+            // 专栏与「全部」同一种卡片列表：专栏卡片点开进详情页的阅读栏。
             allDynamics
         }
     }
@@ -136,26 +137,36 @@ public struct DynamicFeedView: View {
         LibraryFeatureStrings.localized("动态只在登录期间加载，不会保存到本机。", locale: locale)
     }
 
+    /// 「全部」与「专栏」共用卡片列表，空页与读屏说法按列表种类区分。
     private var allText: LibraryVideoListText {
-        LibraryVideoListText(
+        let isArticle = session.filter == .article
+        return LibraryVideoListText(
             signInTitle: signInTitle,
             signInDescription: signInDescription,
             loading: LibraryFeatureStrings.localized("正在加载动态", locale: locale),
-            emptyTitle: LibraryFeatureStrings.localized("还没有动态", locale: locale),
+            emptyTitle: isArticle
+                ? LibraryFeatureStrings.localized("还没有专栏", locale: locale)
+                : LibraryFeatureStrings.localized("还没有动态", locale: locale),
             emptySymbol: "dot.radiowaves.left.and.right",
-            emptyDescription: LibraryFeatureStrings.localized(
-                "你关注的人发的动态会显示在这里。",
-                locale: locale
-            ),
+            emptyDescription: isArticle
+                ? LibraryFeatureStrings.localized("你关注的人发的专栏会显示在这里。", locale: locale)
+                : LibraryFeatureStrings.localized("你关注的人发的动态会显示在这里。", locale: locale),
             failureTitle: LibraryFeatureStrings.localized("无法加载动态", locale: locale),
             refreshing: LibraryFeatureStrings.localized("正在刷新动态", locale: locale),
             loadingMore: LibraryFeatureStrings.localized("正在加载更多…", locale: locale),
-            gridAccessibilityLabel: LibraryFeatureStrings.localized("动态", locale: locale),
+            gridAccessibilityLabel: isArticle
+                ? LibraryFeatureStrings.localized("专栏动态", locale: locale)
+                : LibraryFeatureStrings.localized("动态", locale: locale),
             manualContinue: LibraryVideoListText.ManualContinue(
-                emptyDescription: LibraryFeatureStrings.localized(
-                    "当前页没有可显示的动态，可以继续查看更早的动态。",
-                    locale: locale
-                ),
+                emptyDescription: isArticle
+                    ? LibraryFeatureStrings.localized(
+                        "当前页没有可显示的专栏，可以继续查看更早的动态。",
+                        locale: locale
+                    )
+                    : LibraryFeatureStrings.localized(
+                        "当前页没有可显示的动态，可以继续查看更早的动态。",
+                        locale: locale
+                    ),
                 actionTitle: LibraryFeatureStrings.localized("加载更早的动态", locale: locale)
             )
         )

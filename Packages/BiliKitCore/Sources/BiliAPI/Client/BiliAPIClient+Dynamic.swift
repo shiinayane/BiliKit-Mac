@@ -106,6 +106,7 @@ extension BiliAPIClient {
         switch filter {
         case .all: "all"
         case .video: "video"
+        case .article: "article"
         }
     }
 }

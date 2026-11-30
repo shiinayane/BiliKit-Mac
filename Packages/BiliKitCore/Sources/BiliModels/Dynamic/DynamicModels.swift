@@ -28,10 +28,12 @@ public struct DynamicID: Sendable, Hashable {
     }
 }
 
-/// 动态流的两种列表：全部关注的动态，与只看视频投稿；BiliAPI 分别映射为接口 `type` 的 `all` 与 `video`。
+/// 动态流的三种列表：全部关注的动态、只看视频投稿与只看专栏；BiliAPI 分别映射为接口 `type` 的 `all`、`video` 与
+/// `article`。
 public enum DynamicFeedFilter: Sendable, Hashable, CaseIterable, Identifiable {
     case all
     case video
+    case article
 
     public var id: Self { self }
 }
