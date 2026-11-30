@@ -104,10 +104,10 @@ struct FeedPagingTests {
         let repository = FeedRepositoryStub(
             popular: { request, _ in fixture.popularPage(request, hasMore: true) },
             search: { request, _ in
-                SearchPage(
+                videoSearchPage(
                     videos: [fixture.searchVideo],
                     pageNumber: request.page,
-                    pageSize: request.criteria.pageSize,
+                    pageSize: SearchCriteria.pageSize,
                     totalResults: 60,
                     totalPages: 3
                 )
@@ -135,19 +135,19 @@ struct FeedPagingTests {
     @MainActor
     func emptySearchFirstPageStopsPaginationDespiteRemainingPages() async {
         let repository = FeedRepositoryStub(search: { request, _ in
-            SearchPage(
+            videoSearchPage(
                 videos: [],
                 pageNumber: request.page,
-                pageSize: request.criteria.pageSize,
+                pageSize: SearchCriteria.pageSize,
                 totalResults: 40,
                 totalPages: 2
             )
         })
         let model = BrowseViewModel(useCase: FeedUseCase(repository: repository))
         let criteria = VideoSearchCriteria(query: "空首页")
-        let request = FeedRequest.search(VideoSearchRequest(criteria: criteria, page: 1))
+        let request = FeedRequest.search(SearchRequest(criteria: .video(criteria), page: 1))
 
-        model.activateSearch(criteria)
+        model.activateSearch(.video(criteria))
         await model.waitForCurrentTask()
         model.loadMore(.search)
         await model.waitForCurrentTask()
@@ -215,7 +215,9 @@ struct FeedPagingTests {
         #expect(feed.loadedBVIDs(model) == [first.bvid, second.bvid])
         #expect(await repository.requestedPages(feed) == [1, 2, 2])
         #expect(
-            await repository.searchRequests.allSatisfy { $0.criteria == BrowseFeed.searchCriteria }
+            await repository.searchRequests.allSatisfy {
+                $0.criteria == .video(BrowseFeed.searchCriteria)
+            }
         )
     }
 
@@ -235,10 +237,10 @@ struct FeedPagingTests {
                 )
             },
             search: { request, _ in
-                SearchPage(
+                videoSearchPage(
                     videos: [(request.page == 1 ? fixture : stray).searchVideo],
                     pageNumber: request.page == 1 ? 1 : 3,
-                    pageSize: request.criteria.pageSize,
+                    pageSize: SearchCriteria.pageSize,
                     totalResults: 60,
                     totalPages: 3
                 )
@@ -258,5 +260,54 @@ struct FeedPagingTests {
         feed.loadMore(model)
         await model.waitForCurrentTask()
         #expect(await repository.requestedPages(feed) == [1, 2, 2])
+    }
+
+    /// 综合的置顶用户只随第一页：加载更多保留第一页的那一批（接口之后各页重复，映射层已丢弃）；响应的条目种类与
+    /// 请求的分类不符时按无效响应处理，已显示内容不变。
+    @Test
+    @MainActor
+    func allSearchKeepsFirstPageTopUsersAndRejectsMismatchedResults() async {
+        let first = ContentFixtures(bvid: "BV1AllPageA1", title: "综合一")
+        let second = ContentFixtures(bvid: "BV1AllPageB2", title: "综合二")
+        let user = SearchUser(
+            owner: VideoOwner(id: 42, name: "置顶用户"),
+            signature: "",
+            fanCount: 1,
+            videoCount: 1,
+            officialDescription: nil,
+            recentVideos: []
+        )
+        let repository = FeedRepositoryStub(search: { request, _ in
+            let results: SearchResultPage.Results =
+                switch request.page {
+                case 1: .videos([first.searchVideo], topUsers: [user])
+                case 2: .videos([second.searchVideo], topUsers: [])
+                default: .users([user])
+                }
+            return SearchResultPage(
+                results: results,
+                pageNumber: request.page,
+                pageSize: SearchCriteria.pageSize,
+                totalResults: 60,
+                totalPages: 3
+            )
+        })
+        let model = BrowseViewModel(useCase: FeedUseCase(repository: repository))
+        let request = FeedRequest.search(SearchRequest(criteria: .all(query: "猫"), page: 1))
+
+        model.activateSearch(.all(query: "猫"))
+        await model.waitForCurrentTask()
+        model.loadMore(.search)
+        await model.waitForCurrentTask()
+        model.loadMore(.search)
+        await model.waitForCurrentTask()
+
+        guard case .loaded(.search(_, .videos(let list, let topUsers))) = model.state else {
+            Issue.record("综合应是视频列表")
+            return
+        }
+        #expect(list.items.map(\.bvid) == [first.bvid, second.bvid])
+        #expect(topUsers == [user])
+        #expect(model.pagination(for: request).loadMoreError == .invalidResponse)
     }
 }

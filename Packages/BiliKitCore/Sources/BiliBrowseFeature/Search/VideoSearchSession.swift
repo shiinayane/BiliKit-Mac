@@ -2,7 +2,7 @@ import BiliApplication
 import Foundation
 import Observation
 
-/// 搜索来源的会话：工具栏草稿、排序与筛选、已提交的搜索条件，以及它们到 Browse 搜索工作集的映射。
+/// 搜索来源的会话：工具栏草稿、分类、各分类的排序与视频筛选、已提交的搜索条件，以及它们到 Browse 搜索工作集的映射。
 ///
 /// 由 App 的窗口组装（`WindowComposition`）构造，每个窗口两份：侧栏「搜索」一份，压栈的搜索页一份（各配一个
 /// `BrowseViewModel`，互不覆盖）。拥有草稿、筛选选择、已应用的筛选与已提交的条件；不拥有请求、分页与
@@ -25,7 +25,17 @@ public final class VideoSearchSession {
     /// 最近一次提交的完整条件；为 nil 时搜索页显示起始页。
     ///
     /// 筛选或排序变化会以同一查询词替换它。
-    public private(set) var submittedCriteria: VideoSearchCriteria?
+    public private(set) var submittedCriteria: SearchCriteria?
+    /// 工具栏分段选中的分类；默认综合。
+    ///
+    /// 换分类以同一查询词替换已提交的条件，不写搜索历史。
+    ///
+    /// 与已提交条件的分类不总相同：综合改了排序或加了筛选时按视频提交（见 `criteria(query:)`），分段仍停在综合。
+    public private(set) var category = SearchCategory.all
+    /// 专栏分类的排序；选中立即生效。
+    public private(set) var articleOrder = ArticleSearchOrder.relevance
+    /// 用户分类的排序；选中立即生效。
+    public private(set) var userOrder = UserSearchOrder.relevance
 
     private var appliedFilters = AppliedVideoSearchFilters()
     @ObservationIgnored private let browseModel: BrowseViewModel
@@ -57,13 +67,34 @@ public final class VideoSearchSession {
         let query = Self.normalized(draft)
         guard !query.isEmpty else { return }
         draft = query
-        let criteria = appliedFilters.criteria(query: query)
+        let criteria = criteria(query: query)
         recordHistory(criteria.query)
         if submittedCriteria == criteria {
             browseModel.search(criteria)
         } else {
             submittedCriteria = criteria
         }
+    }
+
+    /// 工具栏分段选中另一个分类；与当前相同时不动作。
+    ///
+    /// 视频的排序与筛选跨分类保留：回到综合或视频时仍是原来的选择。
+    public func selectCategory(_ category: SearchCategory) {
+        guard category != self.category else { return }
+        self.category = category
+        updateSubmittedCriteria()
+    }
+
+    /// 专栏排序菜单选中 `order`。
+    public func selectArticleOrder(_ order: ArticleSearchOrder) {
+        articleOrder = order
+        updateSubmittedCriteria()
+    }
+
+    /// 用户排序菜单选中 `order`。
+    public func selectUserOrder(_ order: UserSearchOrder) {
+        userOrder = order
+        updateSubmittedCriteria()
     }
 
     /// 点选历史、热搜或联想词：与在搜索框输入后提交走同一条路径。
@@ -104,7 +135,10 @@ public final class VideoSearchSession {
             draft: draft,
             filterSelection: filterSelection,
             appliedFilters: appliedFilters,
-            submittedCriteria: submittedCriteria
+            submittedCriteria: submittedCriteria,
+            category: category,
+            articleOrder: articleOrder,
+            userOrder: userOrder
         )
     }
 
@@ -115,12 +149,31 @@ public final class VideoSearchSession {
         draft = snapshot.draft
         filterSelection = snapshot.filterSelection
         appliedFilters = snapshot.appliedFilters
+        category = snapshot.category
+        articleOrder = snapshot.articleOrder
+        userOrder = snapshot.userOrder
         submittedCriteria = snapshot.submittedCriteria
     }
 
     private func updateSubmittedCriteria() {
         guard let submittedCriteria else { return }
-        self.submittedCriteria = appliedFilters.criteria(query: submittedCriteria.query)
+        self.submittedCriteria = criteria(query: submittedCriteria.query)
+    }
+
+    /// 当前分类与选择下 `query` 的完整条件。
+    ///
+    /// 与网页一致：综合改了排序或加了筛选就按视频提交，因为综合接口不认排序与发布日期（实测），分段仍停在综合。
+    private func criteria(query: String) -> SearchCriteria {
+        switch category {
+        case .all where appliedFilters == AppliedVideoSearchFilters():
+            .all(query: query)
+        case .all, .video:
+            .video(appliedFilters.criteria(query: query))
+        case .article:
+            .article(query: query, order: articleOrder)
+        case .user:
+            .user(query: query, order: userOrder)
+        }
     }
 
     private static func normalized(_ draft: String) -> String {
@@ -136,17 +189,22 @@ extension VideoSearchSession {
         let draft: String
         let filterSelection: SearchFilterSelection
         let appliedFilters: AppliedVideoSearchFilters
-        let submittedCriteria: VideoSearchCriteria?
+        let submittedCriteria: SearchCriteria?
+        let category: SearchCategory
+        let articleOrder: ArticleSearchOrder
+        let userOrder: UserSearchOrder
 
-        /// 以默认排序与筛选提交 `keyword` 的新会话；规范化后为空时停在起始页。
+        /// 以综合与默认排序、筛选提交 `keyword` 的新会话；规范化后为空时停在起始页。
         public static func submitted(_ keyword: String) -> Snapshot {
             let query = SearchText.normalized(keyword)
-            let filters = AppliedVideoSearchFilters()
             return Snapshot(
                 draft: query,
                 filterSelection: SearchFilterSelection(),
-                appliedFilters: filters,
-                submittedCriteria: query.isEmpty ? nil : filters.criteria(query: query)
+                appliedFilters: AppliedVideoSearchFilters(),
+                submittedCriteria: query.isEmpty ? nil : .all(query: query),
+                category: .all,
+                articleOrder: .relevance,
+                userOrder: .relevance
             )
         }
     }

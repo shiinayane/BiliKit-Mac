@@ -6,11 +6,11 @@ import BiliModels
 /// 只把远端页适配为 `VideoListPage` 并校验响应属于所请求的页；去重、上限、无进展停止、回环与尾标由
 /// `PagedVideoList` 负责，请求、Task 与工作集由 `BrowseViewModel` 拥有。三个来源都用 `.stop`：
 /// 热门与搜索再请求没有新条目的下一页也不会更有进展；App 推荐的游标每批都前进，但一批全是已显示过的视频时停下，
-/// 免得服务端持续返回重复内容时无休止地自动请求，用户刷新即从新的一批开始。
+/// 免得服务端持续返回重复内容时无休止地自动请求，用户刷新即从新的一批开始。搜索的条目按分类不同，由 `SearchListing` 承担。
 enum FeedListing: Sendable, Equatable {
     case recommendation(PagedVideoList<RecommendedVideo, FeedRequest>)
     case popular(PagedVideoList<PopularVideo, FeedRequest>)
-    case search(query: String, PagedVideoList<SearchVideo, FeedRequest>)
+    case search(query: String, SearchListing)
 
     /// 首次加载或刷新成功的第一页。
     ///
@@ -33,7 +33,10 @@ enum FeedListing: Sendable, Equatable {
         case .popular:
             self = .popular(PagedVideoList(stallPolicy: .stop))
         case .search(let searchRequest):
-            self = .search(query: searchRequest.criteria.query, PagedVideoList(stallPolicy: .stop))
+            self = .search(
+                query: searchRequest.criteria.query,
+                SearchListing(emptyFor: searchRequest.criteria)
+            )
         }
     }
 
@@ -42,7 +45,7 @@ enum FeedListing: Sendable, Equatable {
         switch self {
         case .recommendation(let list): FeedPaginationPresentation(list)
         case .popular(let list): FeedPaginationPresentation(list)
-        case .search(_, let list): FeedPaginationPresentation(list)
+        case .search(_, let listing): listing.pagination
         }
     }
 
@@ -50,7 +53,7 @@ enum FeedListing: Sendable, Equatable {
         switch self {
         case .recommendation(let list): list.isRefreshing
         case .popular(let list): list.isRefreshing
-        case .search(_, let list): list.isRefreshing
+        case .search(_, let listing): listing.isRefreshing
         }
     }
 
@@ -65,9 +68,9 @@ enum FeedListing: Sendable, Equatable {
         case .popular(var list):
             defer { self = .popular(list) }
             return list.beginLoadMore()
-        case .search(let query, var list):
-            defer { self = .search(query: query, list) }
-            return list.beginLoadMore()
+        case .search(let query, var listing):
+            defer { self = .search(query: query, listing) }
+            return listing.beginLoadMore()
         }
     }
 
@@ -86,9 +89,9 @@ enum FeedListing: Sendable, Equatable {
         case .popular(var list):
             list.failLoadMore(error)
             self = .popular(list)
-        case .search(let query, var list):
-            list.failLoadMore(error)
-            self = .search(query: query, list)
+        case .search(let query, var listing):
+            listing.failLoadMore(error)
+            self = .search(query: query, listing)
         }
     }
 
@@ -101,9 +104,9 @@ enum FeedListing: Sendable, Equatable {
         case .popular(var list):
             list.cancelPendingWork()
             self = .popular(list)
-        case .search(let query, var list):
-            list.cancelPendingWork()
-            self = .search(query: query, list)
+        case .search(let query, var listing):
+            listing.cancelPendingWork()
+            self = .search(query: query, listing)
         }
     }
 
@@ -115,9 +118,9 @@ enum FeedListing: Sendable, Equatable {
         case .popular(var list):
             list.beginRefresh()
             self = .popular(list)
-        case .search(let query, var list):
-            list.beginRefresh()
-            self = .search(query: query, list)
+        case .search(let query, var listing):
+            listing.beginRefresh()
+            self = .search(query: query, listing)
         }
     }
 
@@ -133,18 +136,15 @@ enum FeedListing: Sendable, Equatable {
         let requested = isFirstPage ? nil : request
         switch (self, request, content) {
         case (.recommendation(var list), _, .recommendation(let page)):
-            list.merge(page.videoPage, requested: requested, bvid: \.bvid)
+            list.merge(page.videoPage, requested: requested, key: \.bvid)
             self = .recommendation(list)
         case (.popular(var list), _, .popular(let page)):
-            list.merge(page.videoPage, requested: requested, bvid: \.bvid)
+            list.merge(page.videoPage, requested: requested, key: \.bvid)
             self = .popular(list)
-        case (.search(let query, var list), .search(let searchRequest), .search(_, let page)):
-            list.merge(
-                page.videoPage(criteria: searchRequest.criteria),
-                requested: requested,
-                bvid: \.bvid
-            )
-            self = .search(query: query, list)
+        case (.search(let query, var listing), .search(let searchRequest), .search(_, let page)):
+            guard listing.merge(page, criteria: searchRequest.criteria, requested: requested)
+            else { return false }
+            self = .search(query: query, listing)
         default:
             return false
         }
@@ -153,7 +153,7 @@ enum FeedListing: Sendable, Equatable {
 }
 
 extension FeedPaginationPresentation {
-    fileprivate init<Item>(_ list: PagedVideoList<Item, FeedRequest>) {
+    init<Item>(_ list: PagedVideoList<Item, FeedRequest>) {
         self.init(
             tailIdentity: list.tailIdentity,
             isLoadingMore: list.isLoadingMore,
@@ -164,19 +164,19 @@ extension FeedPaginationPresentation {
 
 extension PagedVideoList where Cursor == FeedRequest {
     /// `requested` 为 nil 时是第一页（首次加载或刷新成功），否则是加载更多请求的那一页。
-    fileprivate mutating func merge(
+    mutating func merge(
         _ page: VideoListPage<Item, FeedRequest>,
         requested: FeedRequest?,
-        bvid: (Item) -> String
+        key: (Item) -> String
     ) {
         if let requested {
-            apply(page, requested: requested, bvid: bvid)
+            apply(page, requested: requested, bvid: key)
         } else {
-            replaceFirstPage(page, bvid: bvid)
+            replaceFirstPage(page, bvid: key)
         }
     }
 
-    fileprivate mutating func cancelPendingWork() {
+    mutating func cancelPendingWork() {
         cancelLoadMore(requiringManualContinue: false)
         restoreAfterFailedRefresh()
     }
@@ -196,10 +196,10 @@ extension FeedRequest {
         case (.search(let request), .search(let responseQuery, let page)):
             responseQuery == request.criteria.query
                 && page.pageNumber == request.page
-                && page.pageSize == request.criteria.pageSize
+                && page.pageSize == SearchCriteria.pageSize
                 && (request.page > 1 || page.totalResults >= 0)
                 && (page.totalPages >= page.pageNumber
-                    || (request.page == 1 && page.totalPages == 0 && page.videos.isEmpty))
+                    || (request.page == 1 && page.totalPages == 0 && page.results.isEmpty))
         default:
             false
         }
@@ -222,20 +222,6 @@ extension PopularPage {
         VideoListPage(
             items: videos,
             nextCursor: hasMore ? .popular(page: pageNumber + 1, pageSize: pageSize) : nil
-        )
-    }
-}
-
-extension SearchPage {
-    /// 搜索按页码翻页：未到总页数时下一页请求沿用同一搜索条件。
-    fileprivate func videoPage(
-        criteria: VideoSearchCriteria
-    ) -> VideoListPage<SearchVideo, FeedRequest> {
-        VideoListPage(
-            items: videos,
-            nextCursor: pageNumber < totalPages
-                ? .search(VideoSearchRequest(criteria: criteria, page: pageNumber + 1))
-                : nil
         )
     }
 }

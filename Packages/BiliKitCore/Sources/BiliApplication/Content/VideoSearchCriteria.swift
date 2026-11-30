@@ -168,14 +168,3 @@ extension VideoSearchCriteria {
         return queries
     }
 }
-
-/// 单次网络请求 identity；分页只改变 `page`，其余条件完整保留。
-public struct VideoSearchRequest: Sendable, Hashable {
-    public let criteria: VideoSearchCriteria
-    public let page: Int
-
-    public init(criteria: VideoSearchCriteria, page: Int) {
-        self.criteria = criteria
-        self.page = page
-    }
-}

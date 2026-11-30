@@ -32,9 +32,9 @@ public struct BiliContentRepository: FeedRepository, VideoRepository,
         }
     }
 
-    public func searchVideos(request: VideoSearchRequest) async throws -> SearchPage {
+    public func search(request: SearchRequest) async throws -> SearchResultPage {
         try await mapError {
-            try await client.searchVideos(request: request)
+            try await client.search(request: request)
         }
     }
 

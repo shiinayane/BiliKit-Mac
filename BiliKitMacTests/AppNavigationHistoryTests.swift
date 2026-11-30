@@ -273,12 +273,13 @@ struct AppNavigationHistoryTests {
         page.session.selectOrder(.mostPlayed)
         coordinator.openPlayback("BV1Second")
         coordinator.openSearchPage(keyword: "另一个")
-        #expect(page.session.submittedCriteria == VideoSearchCriteria(query: "另一个"))
+        #expect(page.session.submittedCriteria == .all(query: "另一个"))
         coordinator.goBack()
         coordinator.goBack()
 
         #expect(
-            page.session.submittedCriteria == VideoSearchCriteria(query: "关键词", order: .mostPlayed)
+            page.session.submittedCriteria
+                == .video(VideoSearchCriteria(query: "关键词", order: .mostPlayed))
         )
         #expect(page.session.filterSelection.order == .mostPlayed)
         #expect(recorded.keywords.isEmpty)

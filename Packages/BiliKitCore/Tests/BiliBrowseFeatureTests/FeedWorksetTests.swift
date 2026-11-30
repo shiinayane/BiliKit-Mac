@@ -26,7 +26,7 @@ struct FeedWorksetTests {
             )
         )
 
-        model.search(VideoSearchCriteria(query: "旧搜索"))
+        model.search(.video(VideoSearchCriteria(query: "旧搜索")))
         try await searchGate.waitForEntries()
         model.refreshPopular(pageSize: 50)
         try await searchGate.waitForCancellations()
@@ -52,7 +52,7 @@ struct FeedWorksetTests {
             )
         )
 
-        model.search(VideoSearchCriteria(query: "macOS"))
+        model.search(.video(VideoSearchCriteria(query: "macOS")))
         await model.waitForCurrentTask()
         #expect(
             model.state
@@ -87,11 +87,11 @@ struct FeedWorksetTests {
         let oldCriteria = VideoSearchCriteria(query: "macOS")
         let oldAppendGate = TestGate()
         let repository = FeedRepositoryStub(search: { request, _ in
-            let isOld = request.criteria == oldCriteria
+            let isOld = request.criteria == .video(oldCriteria)
             if isOld, request.page == 2 {
                 await oldAppendGate.pass()
             }
-            return SearchPage(
+            return videoSearchPage(
                 videos: [(isOld ? old : fresh).searchVideo],
                 pageNumber: request.page,
                 pageSize: 20,
@@ -103,12 +103,12 @@ struct FeedWorksetTests {
             useCase: FeedUseCase(repository: repository)
         )
 
-        model.search(oldCriteria)
+        model.search(.video(oldCriteria))
         await model.waitForCurrentTask()
         model.loadMore(.search)
         try await oldAppendGate.waitForEntries()
 
-        model.search(newCriteria)
+        model.search(.video(newCriteria))
         try await oldAppendGate.waitForCancellations()
         await model.waitForCurrentTask()
         await oldAppendGate.open()
@@ -121,10 +121,10 @@ struct FeedWorksetTests {
         #expect(BrowseFeed.search.loadedBVIDs(model) == [fresh.bvid])
         #expect(
             model.activeRequestIdentity
-                == .search(VideoSearchRequest(criteria: newCriteria, page: 1))
+                == .search(SearchRequest(criteria: .video(newCriteria), page: 1))
         )
         #expect(
-            model.pagination(for: .search(VideoSearchRequest(criteria: newCriteria, page: 1)))
+            model.pagination(for: .search(SearchRequest(criteria: .video(newCriteria), page: 1)))
                 .loadMoreError == nil
         )
     }
@@ -151,7 +151,7 @@ struct FeedWorksetTests {
         await model.waitForCurrentTask()
         model.loadMore(.popular)
         await model.waitForCurrentTask()
-        model.activateSearch(VideoSearchCriteria(query: "macOS"))
+        model.activateSearch(.video(VideoSearchCriteria(query: "macOS")))
         await model.waitForCurrentTask()
         model.activatePopular(pageSize: 50)
         await model.waitForCurrentTask()

@@ -485,11 +485,14 @@ layer 挂在时钟层下，由 item timebase 直接驱动；哪些弹幕在屏�
 
 ### 搜索起始页
 
-- 草稿、排序与筛选、已提交的条件都在 `VideoSearchSession`（Browse；每窗口侧栏「搜索」与压栈搜索页各一份），历史在它的
-  `submit()` 里统一写入，按快照重建（`restore`）不写；搜索历史由进程级 `SearchHistoryStore` 持有，Feature 只经 `SearchStartPageContext` 拿到闭包。
+- 草稿、分类、各分类的排序与视频筛选、已提交的条件都在 `VideoSearchSession`（Browse；每窗口侧栏「搜索」与压栈搜索页各一份），
+  历史在它的 `submit()` 里统一写入，换分类与按快照重建（`restore`）不写；搜索历史由进程级 `SearchHistoryStore` 持有，Feature 只经 `SearchStartPageContext` 拿到闭包。
 - 工具栏正中的搜索框是 AppKit `NSSearchField`，挂系统联想菜单（`NSTextSuggestionsDelegate`）：SwiftUI
   `.searchable` 放在工具栏正中时不显示 `.searchSuggestions`。
 - 搜索框只把外部改动写回字段，且在输入法组字时不写：直接赋值会丢掉未确认的拼音或假名。
+- 综合、视频、专栏与用户四个分类共用 Browse 的一份搜索工作集（`SearchCriteria` 按分类区分，`SearchListing` 按分类装列表），
+  换分类即以同一查询词替换；不为每个分类各留一份，是因为来回切换时重新请求的代价小于多份工作集的保活与账户同步。综合接口
+  （`search/all/v2`）不认排序与发布日期，所以综合改了排序或加了筛选就按视频分类提交（与网页一致），分段仍停在综合。
 - 搜索词按 `URLQueryUnreservedEncoding` 编码，与 WBI 签名一致：`queryItems` 会保留 `+`，被服务端当成空格。
 
 ### 稍后再看的排序、筛选与搜索

@@ -585,8 +585,8 @@ public struct PlaybackResumeMetadata: Sendable, Equatable {
     }
 }
 
-/// 视频搜索（`/x/web-interface/wbi/search/type`）里的一条结果，由 BiliAPI 的 `SearchVideoPayload`
-/// 映射产生。
+/// 视频搜索（`/x/web-interface/wbi/search/type`）与综合搜索（`search/all/v2`）里的一条结果，由 BiliAPI 的
+/// `SearchVideoPayload` 映射产生；综合置顶用户随带的投稿也映射为它。
 ///
 /// 只保留 `BV` 开头、其余只含 ASCII 字母数字的 BVID；标题去掉高亮标签并解码 HTML 实体，
 /// 时长文本无法解析时为 nil。
@@ -617,28 +617,5 @@ public struct SearchVideo: Identifiable, Sendable, Equatable {
         self.statistics = statistics
         self.durationSeconds = durationSeconds
         self.publishedAt = publishedAt
-    }
-}
-
-/// 视频搜索的一页；页码、页大小与总数都来自接口，映射时拒绝非正页码与页大小、负总数。
-public struct SearchPage: Sendable, Equatable {
-    public let videos: [SearchVideo]
-    public let pageNumber: Int
-    public let pageSize: Int
-    public let totalResults: Int
-    public let totalPages: Int
-
-    public init(
-        videos: [SearchVideo],
-        pageNumber: Int,
-        pageSize: Int,
-        totalResults: Int,
-        totalPages: Int
-    ) {
-        self.videos = videos
-        self.pageNumber = pageNumber
-        self.pageSize = pageSize
-        self.totalResults = totalResults
-        self.totalPages = totalPages
     }
 }

@@ -314,12 +314,9 @@ struct BiliAPIClientTests {
     func search(
         _ client: BiliAPIClient,
         _ query: String = "macOS"
-    ) async throws -> SearchPage {
-        try await client.searchVideos(
-            request: VideoSearchRequest(
-                criteria: VideoSearchCriteria(query: query),
-                page: 1
-            )
+    ) async throws -> SearchResultPage {
+        try await client.search(
+            request: SearchRequest(criteria: .video(VideoSearchCriteria(query: query)), page: 1)
         )
     }
 }
@@ -331,9 +328,9 @@ struct AccountReadCase: Sendable, CustomTestStringConvertible {
             path: "/x/web-interface/wbi/search/type",
             responses: { [try fixtureResponse("nav"), try fixtureResponse("search")] },
             call: {
-                _ = try await $0.searchVideos(
-                    request: VideoSearchRequest(
-                        criteria: VideoSearchCriteria(query: "macOS"),
+                _ = try await $0.search(
+                    request: SearchRequest(
+                        criteria: .video(VideoSearchCriteria(query: "macOS")),
                         page: 1
                     )
                 )
@@ -419,4 +416,11 @@ struct AccountReadCase: Sendable, CustomTestStringConvertible {
     let call: @Sendable (BiliAPIClient) async throws -> Void
 
     var testDescription: String { path }
+}
+
+extension SearchResultPage {
+    /// 视频搜索页的条目；其他分类为空。
+    var videos: [SearchVideo] {
+        if case .videos(let videos, _) = results { videos } else { [] }
+    }
 }

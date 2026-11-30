@@ -14,7 +14,7 @@ public struct VideoSearchView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.locale) private var locale
     private let model: BrowseViewModel
-    private let submittedSearchCriteria: VideoSearchCriteria?
+    private let submittedSearchCriteria: SearchCriteria?
     private let hasActiveFilters: Bool
     private let gridHost: NativeVideoGridHostContext
     private let startPageContext: SearchStartPageContext?
@@ -24,7 +24,7 @@ public struct VideoSearchView: View {
     /// `startPageContext` 为 nil 时起始页留空。
     public init(
         model: BrowseViewModel,
-        submittedSearchCriteria: VideoSearchCriteria?,
+        submittedSearchCriteria: SearchCriteria?,
         hasActiveFilters: Bool,
         gridHost: NativeVideoGridHostContext,
         startPageContext: SearchStartPageContext?,
@@ -53,13 +53,11 @@ public struct VideoSearchView: View {
 
     private var visualPhase: LoadingVisualPhase {
         guard let submittedSearchCriteria else { return .idle }
-        let request = FeedRequest.search(
-            VideoSearchRequest(criteria: submittedSearchCriteria, page: 1)
-        )
+        let request = FeedRequest.search(SearchRequest(criteria: submittedSearchCriteria, page: 1))
         switch model.presentation(for: request).state {
         case .idle, .loading:
             return .loading
-        case .loaded(.search(_, let list)) where list.items.isEmpty:
+        case .loaded(.search(_, let listing)) where listing.isEmpty:
             return .empty
         case .loaded(.search(_, _)):
             return .content
@@ -74,7 +72,7 @@ public struct VideoSearchView: View {
     private var results: some View {
         if let submittedSearchCriteria {
             let request = FeedRequest.search(
-                VideoSearchRequest(criteria: submittedSearchCriteria, page: 1)
+                SearchRequest(criteria: submittedSearchCriteria, page: 1)
             )
             searchResults(for: request)
         } else {
@@ -96,7 +94,7 @@ public struct VideoSearchView: View {
         case .idle, .loading:
             let query = request.searchQuery ?? ""
             SearchResultsSkeleton(query: query)
-        case .loaded(.search(let query, let list)) where list.items.isEmpty:
+        case .loaded(.search(let query, let listing)) where listing.isEmpty:
             VStack(spacing: 12) {
                 ContentUnavailableView.search(text: query)
                 if hasActiveFilters {
@@ -110,7 +108,7 @@ public struct VideoSearchView: View {
             .overlay(alignment: .top) {
                 refreshStatus(presentation)
             }
-        case .loaded(.search(_, let list)):
+        case .loaded(.search(_, .videos(let list, _))):
             loadedResults(criteria: request.searchCriteria, videos: list.items)
                 .overlay(alignment: .top) {
                     refreshStatus(presentation)
@@ -141,12 +139,12 @@ public struct VideoSearchView: View {
     }
 
     private func loadedResults(
-        criteria: VideoSearchCriteria?,
+        criteria: SearchCriteria?,
         videos: [SearchVideo]
     ) -> some View {
         let pagination =
             criteria.map {
-                model.pagination(for: .search(VideoSearchRequest(criteria: $0, page: 1)))
+                model.pagination(for: .search(SearchRequest(criteria: $0, page: 1)))
             } ?? .unavailable
         return SearchNativeGridView(
             content: LoadedFeedContent(
@@ -185,7 +183,7 @@ extension FeedRequest {
         searchCriteria?.query
     }
 
-    fileprivate var searchCriteria: VideoSearchCriteria? {
+    fileprivate var searchCriteria: SearchCriteria? {
         guard case .search(let request) = self else { return nil }
         return request.criteria
     }

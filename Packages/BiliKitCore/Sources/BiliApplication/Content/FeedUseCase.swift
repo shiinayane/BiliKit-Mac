@@ -5,23 +5,14 @@ import Foundation
 public enum FeedRequest: Sendable, Equatable {
     case recommendation(continuation: RecommendationContinuation?)
     case popular(page: Int, pageSize: Int)
-    case search(VideoSearchRequest)
-
-    public static func search(query: String, page: Int) -> Self {
-        .search(
-            VideoSearchRequest(
-                criteria: VideoSearchCriteria(query: query),
-                page: page
-            )
-        )
-    }
+    case search(SearchRequest)
 }
 
 /// `FeedUseCase.execute` 的结果，与 `FeedRequest` 的来源一一对应；搜索结果带规范化后的查询词。
 public enum FeedContent: Sendable, Equatable {
     case recommendation(RecommendationPage)
     case popular(PopularPage)
-    case search(query: String, page: SearchPage)
+    case search(query: String, page: SearchResultPage)
 }
 
 /// 在进入 adapter 前验证并规范化 Feed 意图的一次性用例。
@@ -59,7 +50,7 @@ public struct FeedUseCase: Sendable {
             }
             return .search(
                 query: criteria.query,
-                page: try await repository.searchVideos(request: request)
+                page: try await repository.search(request: request)
             )
         }
     }

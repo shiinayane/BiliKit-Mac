@@ -2,8 +2,8 @@ import BiliModels
 import BiliNetworking
 import Foundation
 
-/// 视频搜索（`/x/web-interface/wbi/search/type`）的 `data`，由 `BiliAPIClient.searchVideos` 映射为
-/// `SearchPage`。
+/// 视频搜索（`/x/web-interface/wbi/search/type` 的 `video`）的 `data`，由 `BiliAPIClient.search(request:)` 映射为
+/// `SearchResultPage`。
 ///
 /// 页码信息不合规时整页失败；BVID 形状不合规的结果先滤掉，其余结果映射失败时整页失败。
 struct SearchPayload: Decodable, Sendable {
@@ -21,15 +21,17 @@ struct SearchPayload: Decodable, Sendable {
         case result
     }
 
-    func model() throws -> SearchPage {
+    func model() throws -> SearchResultPage {
         guard page > 0, pageSize > 0, totalResults >= 0, totalPages >= 0 else {
             throw BiliAPIError.decodingFailed
         }
-        return SearchPage(
-            videos:
+        return SearchResultPage(
+            results: .videos(
                 try result
-                .filter(\.hasUsableBVID)
-                .map { try $0.model() },
+                    .filter(\.hasUsableBVID)
+                    .map { try $0.model() },
+                topUsers: []
+            ),
             pageNumber: page,
             pageSize: pageSize,
             totalResults: totalResults,

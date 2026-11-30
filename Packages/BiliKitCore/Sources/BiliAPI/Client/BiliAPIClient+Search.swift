@@ -15,16 +15,23 @@ extension BiliAPIClient {
         let pageSize = String(SearchCriteria.pageSize)
         switch request.criteria {
         case .video(let criteria):
-            let videos = try await searchVideos(
-                request: VideoSearchRequest(criteria: criteria, page: request.page)
+            var parameters = [
+                "search_type": "video",
+                "keyword": criteria.query,
+                "page": page,
+                "page_size": pageSize,
+                "order": criteria.order.apiValue,
+                "duration": criteria.duration.apiValue
+            ]
+            if let range = criteria.publicationRange {
+                parameters["pubtime_begin_s"] = String(range.beginTimestamp)
+                parameters["pubtime_end_s"] = String(range.endTimestamp)
+            }
+            let payload: SearchPayload = try await signedSearch(
+                path: BiliAccountReadPath.typeSearch,
+                parameters: parameters
             )
-            return SearchResultPage(
-                results: .videos(videos.videos, topUsers: []),
-                pageNumber: videos.pageNumber,
-                pageSize: videos.pageSize,
-                totalResults: videos.totalResults,
-                totalPages: videos.totalPages
-            )
+            return try payload.model()
         case .all(let query):
             let payload: AllSearchPayload = try await signedSearch(
                 path: BiliAccountReadPath.allSearch,

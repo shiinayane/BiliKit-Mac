@@ -120,30 +120,4 @@ extension BiliAPIClient {
             nextContinuation: next
         )
     }
-
-    public func searchVideos(
-        request: VideoSearchRequest
-    ) async throws -> SearchPage {
-        let criteria = request.criteria
-        guard criteria.isValid, request.page > 0 else {
-            throw BiliAPIError.invalidRequest
-        }
-        var parameters = [
-            "keyword": criteria.query,
-            "page": String(request.page),
-            "page_size": String(criteria.pageSize),
-            "search_type": "video",
-            "order": criteria.order.apiValue,
-            "duration": criteria.duration.apiValue
-        ]
-        if let range = criteria.publicationRange {
-            parameters["pubtime_begin_s"] = String(range.beginTimestamp)
-            parameters["pubtime_end_s"] = String(range.endTimestamp)
-        }
-        let payload: SearchPayload = try await signedSearch(
-            path: BiliAccountReadPath.typeSearch,
-            parameters: parameters
-        )
-        return try payload.model()
-    }
 }
