@@ -10,14 +10,13 @@ import Testing
 
 /// 观看历史与收藏夹里可以播放的卡片有「添加到稍后再看」，稍后再看页的卡片有「从稍后再看移除」（带 ⌘⌫），之后是「收藏到…」
 /// 与「拷贝链接」「在浏览器中打开」；收藏夹页的视频条目另有「从此收藏夹移除」（带 ⌘⌫），失效的也能移除；稍后再看里失效的
-/// 视频只能移除，其他不可用卡片与 ID 不是 BVID、也没有移除动作的收藏条目没有菜单。
+/// 视频只能移除，其他不可用卡片、ID 不是 BVID 的观看历史专栏与没有移除动作的收藏条目没有菜单。
 struct LibraryVideoCardMenuTests {
     @Test @MainActor
     func playableCardsOfferTheirWatchLaterActionAndVideoLinks() throws {
         let cases: [(NativeVideoCardPresentation, NativeVideoCardMenu.WatchLaterAction, String)] = [
             (
-                try #require(WatchHistoryCardPresentation(item: item("BV1History"))).nativeCard,
-                .add,
+                WatchHistoryCardPresentation(item: item("BV1History")).nativeCard, .add,
                 VideoCardMenuText.addToWatchLater
             ),
             (
@@ -121,9 +120,19 @@ struct LibraryVideoCardMenuTests {
     func otherUnavailableCardsAndCardsWithoutABVIDHaveNoMenu() {
         let favoriteGone = favoriteItem("BV1FavoriteGone", unavailability: .invalid)
         let collection = favoriteItem("fav-21-1", unavailability: .collection)
+        // 观看历史里的专栏卡片可以点开，但 ID 不是 BV 号：不能出现稍后再看、收藏等视频写操作。
+        let article = WatchHistoryItem(
+            id: "cv54000001",
+            title: "专栏",
+            coverURL: nil,
+            owner: nil,
+            viewedAt: Date(timeIntervalSince1970: 1_700_000_000),
+            content: .article(cv: 54_000_001)
+        )
         let cards = [
             FavoriteCardPresentation(item: favoriteGone).nativeCard,
-            FavoriteCardPresentation(item: collection).nativeCard
+            FavoriteCardPresentation(item: collection).nativeCard,
+            WatchHistoryCardPresentation(item: article).nativeCard
         ]
         let openURL = OpenURLAction { _ in .handled }
         let writes = RecordedWrites()

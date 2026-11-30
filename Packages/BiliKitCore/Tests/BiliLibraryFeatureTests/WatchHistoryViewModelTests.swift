@@ -94,7 +94,7 @@ struct WatchHistoryViewModelTests {
             model.state
                 == .loadingMore(
                     items: [item("BV1HistoryA1")],
-                    continuation: videoRequest(continuation)
+                    continuation: historyRequest(continuation)
                 )
         )
         await model.waitForCurrentTask()
@@ -103,7 +103,7 @@ struct WatchHistoryViewModelTests {
             model.state
                 == .loaded(
                     items: [item("BV1HistoryA1")],
-                    continuation: videoRequest(continuation),
+                    continuation: historyRequest(continuation),
                     loadMoreError: .transportFailure
                 )
         )
@@ -161,7 +161,7 @@ struct WatchHistoryViewModelTests {
             model.state
                 == .loaded(
                     items: [item("BV1HistoryA1")],
-                    continuation: videoRequest(second),
+                    continuation: historyRequest(second),
                     loadMoreError: nil
                 )
         )
@@ -220,7 +220,7 @@ struct WatchHistoryViewModelTests {
             model.state
                 == .loaded(
                     items: [item("BV1HistoryA1")],
-                    continuation: videoRequest(manual),
+                    continuation: historyRequest(manual),
                     loadMoreError: .transportFailure
                 )
         )
@@ -342,7 +342,7 @@ struct WatchHistoryViewModelTests {
                 return
             }
             #expect(items.map(\.bvid) == ["BV1HistoryA1"])
-            #expect(continuation == videoRequest(token(1)))
+            #expect(continuation == historyRequest(token(1)))
             #expect(model.refreshError == failure)
             #expect(model.paginationTailIdentity != nil)
             #expect(model.successfulReloadGeneration == 1)
@@ -388,7 +388,7 @@ struct WatchHistoryViewModelTests {
             Issue.record("刷新失败后历史状态不是 loaded")
             return
         }
-        #expect(continuation == videoRequest(manual))
+        #expect(continuation == historyRequest(manual))
     }
 
     /// 离开页面会取消原地刷新，保留条目、恢复刷新前的分页状态，并清掉刷新错误。
@@ -501,7 +501,7 @@ struct WatchHistoryViewModelTests {
             return
         }
         #expect(items.map(\.bvid) == ["BV1NewA", "BV1NewB"])
-        #expect(continuation == videoRequest(oldContinuation))
+        #expect(continuation == historyRequest(oldContinuation))
         #expect(error == nil)
     }
 
@@ -566,7 +566,7 @@ struct WatchHistoryViewModelTests {
                 model.state
                     == .loaded(
                         items: [item("BV1HistoryA1")],
-                        continuation: videoRequest(first),
+                        continuation: historyRequest(first),
                         loadMoreError: nil
                     )
             )
@@ -576,7 +576,7 @@ struct WatchHistoryViewModelTests {
                 model.state
                     == .loaded(
                         items: [item("BV1HistoryA1")],
-                        continuation: videoRequest(manual),
+                        continuation: historyRequest(manual),
                         loadMoreError: nil
                     )
             )

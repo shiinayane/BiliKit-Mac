@@ -1,5 +1,6 @@
 import BiliApplication
 import BiliModels
+import BiliVideoCollectionUI
 import Foundation
 import Testing
 
@@ -37,13 +38,37 @@ struct WatchHistoryCardFormattingTests {
             locale: locale
         )
 
-        #expect(presentation?.footerTrailingSymbolName == symbolName)
+        #expect(presentation.footerTrailingSymbolName == symbolName)
         if let device {
             let spoken = WatchHistoryCardFormatting.deviceLabel(device, locale: locale)
-            #expect(presentation?.accessibilityLabel.hasSuffix(spoken) == true)
+            #expect(presentation.accessibilityLabel.hasSuffix(spoken))
         } else {
-            #expect(presentation?.accessibilityLabel == withoutDevice?.accessibilityLabel)
+            #expect(presentation.accessibilityLabel == withoutDevice.accessibilityLabel)
         }
+    }
+
+    /// 专栏卡片封面角标是「专栏」、可以点开；番剧等是不可用卡片，角标写出原因；读屏都读出类别。
+    @Test
+    func articlesAndUnavailableEntriesShowTheirKind() {
+        let locale = Locale(identifier: "zh-Hans")
+        let article = WatchHistoryCardPresentation(
+            item: Self.entry(id: "cv54000001", content: .article(cv: 54_000_001)),
+            locale: locale
+        )
+        let bangumi = WatchHistoryCardPresentation(
+            item: Self.entry(id: "pgc:1", content: .unavailable(.pgc(label: "番剧"))),
+            locale: locale
+        )
+
+        let articleBadge = localized("专栏", locale: locale)
+        #expect(article.coverTrailingText == articleBadge)
+        #expect(article.unavailableReason == nil)
+        #expect(article.nativeCard.isActivatable)
+        #expect(article.accessibilityLabel.contains(articleBadge))
+        // 番剧的角标用接口给的分类原文。
+        #expect(bangumi.unavailableReason == "番剧")
+        #expect(!bangumi.nativeCard.isActivatable)
+        #expect(bangumi.accessibilityLabel.contains("番剧"))
     }
 
     @Test
@@ -175,6 +200,17 @@ struct WatchHistoryCardFormattingTests {
                 durationSeconds: 600,
                 firstPageCID: nil
             )
+        )
+    }
+
+    private static func entry(id: String, content: WatchHistoryContent) -> WatchHistoryItem {
+        WatchHistoryItem(
+            id: id,
+            title: "历史条目",
+            coverURL: nil,
+            owner: VideoOwner(id: 7, name: "作者"),
+            viewedAt: fixedViewedAt,
+            content: content
         )
     }
 

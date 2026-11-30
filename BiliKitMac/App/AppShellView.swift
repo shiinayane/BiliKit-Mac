@@ -30,7 +30,7 @@ struct AppShellView: View {
     let dynamicSession: DynamicFeedSession
     let watchLaterModel: WatchLaterViewModel
     let watchLaterSession: WatchLaterSession
-    let historyModel: WatchHistoryViewModel
+    let historySession: WatchHistorySession
     let favoriteFolderList: FavoriteFolderListModel
     let favoriteFolders: FavoriteFolderViewModel
     let followGroupList: FollowGroupListModel
@@ -475,12 +475,14 @@ struct AppShellView: View {
     }
 
     /// 来源网格在保活里的内容身份：收藏夹按夹重建内容视图（换夹等同换来源），新夹不沿用旧夹的网格；动态的「全部」与
-    /// 「视频」是两种卡片的网格，换种类时整块重建、从空列表重新加载，不沿用另一种的网格与位置。
+    /// 「视频」是两种卡片的网格，换种类时整块重建、从空列表重新加载，不沿用另一种的网格与位置；观看历史换分类同样不沿用
+    /// 另一类的滚动位置。
     private func gridContentIdentity(_ tab: AppTab) -> AnyHashable? {
         switch tab {
         case .favorites: favoriteFolders.selectedFolderID
         case .dynamic: dynamicSession.filter
-        case .home, .search, .popular, .watchLater, .history, .follows: nil
+        case .history: historySession.filter
+        case .home, .search, .popular, .watchLater, .follows: nil
         }
     }
 
@@ -678,10 +680,11 @@ struct AppShellView: View {
         case .history:
             HistoryTabRoot(
                 title: sources[.history].title,
-                model: historyModel,
+                session: historySession,
                 accountState: authenticationModel.accountPresentationState,
                 gridHost: gridHost(.history),
-                onSelect: navigationCoordinator.openPlayback(_:firstPageCIDHint:),
+                onSelectVideo: navigationCoordinator.openPlayback(_:firstPageCIDHint:),
+                onOpenLink: { commentLinkOpener.open(commentLinkRouter($0)) },
                 onPresentAuthentication: {
                     isAuthenticationPresented = true
                 }

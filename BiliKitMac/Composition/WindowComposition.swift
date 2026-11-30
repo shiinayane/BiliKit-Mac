@@ -41,6 +41,7 @@ final class WindowComposition {
     /// 稍后再看的排序、筛选与关键词；关窗与账户变化时由稍后再看来源的描述恢复默认。
     let watchLaterSession: WatchLaterSession
     let historyModel: WatchHistoryViewModel
+    let historySession: WatchHistorySession
     /// 侧栏「收藏夹」组的列表；窗口级复核参与者，mid 取自本窗口认证模型的账户范围。
     let favoriteFolderList: FavoriteFolderListModel
     /// 侧栏「关注」组的分组与人数；同收藏夹列表，是窗口级复核参与者。
@@ -138,9 +139,14 @@ final class WindowComposition {
                 accountSession: accountSession
             )
         }
+        let historyModel = WatchHistoryViewModel(
+            useCase: WatchHistoryUseCase(repository: adapters.historyRepository)
+        )
+        // 读过的专栏记入历史后，观看历史下次出现时原地刷新，刚读的那篇不用手动刷新。
         let articleReadHistory = ArticleReadHistoryReporter(
             repository: adapters.articleReadHistoryRepository,
-            accountID: { writableAccount()?.accountID }
+            accountID: { writableAccount()?.accountID },
+            onReported: historyModel.markNeedsReload
         )
         self.articleReadHistory = articleReadHistory
         let uploaderSpace = UploaderSpaceViewModel(
@@ -215,9 +221,6 @@ final class WindowComposition {
         let watchLaterModel = WatchLaterViewModel(
             useCase: WatchLaterUseCase(repository: adapters.watchLaterRepository)
         )
-        let historyModel = WatchHistoryViewModel(
-            useCase: WatchHistoryUseCase(repository: adapters.historyRepository)
-        )
         let trendingSearchModel = TrendingSearchViewModel(
             useCase: TrendingSearchUseCase(repository: adapters.trendingSearchRepository)
         )
@@ -233,6 +236,7 @@ final class WindowComposition {
         let watchLaterSession = WatchLaterSession(model: watchLaterModel)
         self.watchLaterSession = watchLaterSession
         self.historyModel = historyModel
+        historySession = WatchHistorySession(model: historyModel)
         // 侧栏各组（收藏夹、关注分组）与关注页按它取 mid：认证仍在确认或其他窗口换号、本窗口复核未完时是 `unresolved`。
         let accountScope: @MainActor () -> AccountSessionScope = {
             Self.settledAccountScope(
@@ -402,7 +406,7 @@ final class WindowComposition {
             dynamicSession: dynamicSession,
             watchLaterModel: watchLaterModel,
             watchLaterSession: watchLaterSession,
-            historyModel: historyModel,
+            historySession: historySession,
             favoriteFolderList: favoriteFolderList,
             favoriteFolders: favoriteFolders,
             followGroupList: followGroupList,

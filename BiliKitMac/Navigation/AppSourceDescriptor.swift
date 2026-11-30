@@ -124,7 +124,7 @@ struct AppSources {
         dynamicSession: DynamicFeedSession,
         watchLaterModel: WatchLaterViewModel,
         watchLaterSession: WatchLaterSession,
-        historyModel: WatchHistoryViewModel,
+        historySession: WatchHistorySession,
         favoriteFolderList: FavoriteFolderListModel,
         favoriteFolders: FavoriteFolderViewModel,
         followGroupList: FollowGroupListModel,
@@ -237,16 +237,17 @@ struct AppSources {
                     group: .library,
                     itemSelection: nil,
                     requiresAccount: true,
-                    refreshGeneration: { historyModel.successfulReloadGeneration },
-                    deactivate: historyModel.deactivateRoute,
+                    refreshGeneration: { historySession.model.successfulReloadGeneration },
+                    deactivate: historySession.model.deactivateRoute,
+                    // 账户变化与 reset 经会话：先清空关键词，再交给列表。
                     synchronizeAccountSession: {
-                        historyModel.synchronizeAuthenticationSession(
+                        historySession.synchronizeAuthenticationSession(
                             scope: $0.scope,
                             isCurrentRoute: $0.isCurrentRoute
                         )
                     },
-                    revalidationParticipant: historyModel,
-                    reset: historyModel.reset
+                    revalidationParticipant: historySession.model,
+                    reset: historySession.reset
                 )
             case .follows:
                 AppSourceDescriptor(

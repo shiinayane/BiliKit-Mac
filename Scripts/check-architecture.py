@@ -171,6 +171,8 @@ EXTRA_ALLOWED = {
     "BiliKitMac/App/FollowsToolbarControls.swift": {"BiliApplication"},
     # 动态工具栏的「全部／视频」分段控件按 BiliModels 的列表种类（`DynamicFeedFilter`）选择。
     "BiliKitMac/App/DynamicToolbarControls.swift": {"BiliModels"},
+    # 观看历史工具栏的「全部／视频／专栏」分段控件按 BiliModels 的分类（`WatchHistoryFilter`）选择。
+    "BiliKitMac/App/WatchHistoryToolbarControls.swift": {"BiliModels"},
     # 观看进度连接、播放器宿主与网格、侧栏共用同一份通知观察集合（NativeVideoNotificationObservers）；
     # 图片管线在 NativeVideoImageLoadingPorts 实现卡片取图 port（NativeVideoImageLoading）；侧栏账号头像
     # （AccountAvatarImage）的 SwiftUI 淡入与评论图片预览共用 NativeImageFadeTransition；同一文件还实现弹幕关联视频

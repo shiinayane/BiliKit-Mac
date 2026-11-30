@@ -76,9 +76,9 @@ func emptyPagesEnding(
     }
 }
 
-/// 列表模型的游标：只列视频的这一页位置。
-func videoRequest(_ continuation: WatchHistoryContinuation) -> WatchHistoryRequest {
-    WatchHistoryRequest(query: WatchHistoryQuery(filter: .video), continuation: continuation)
+/// 列表模型的游标：默认条件（「全部」、不搜索）下的这一页位置。
+func historyRequest(_ continuation: WatchHistoryContinuation) -> WatchHistoryRequest {
+    WatchHistoryRequest(continuation: continuation)
 }
 
 func item(_ bvid: String) -> WatchHistoryItem {
@@ -98,6 +98,8 @@ actor HistoryRepositoryStub: WatchHistoryRepository {
     private let suspendedCalls: Set<Int>
     private var callCount = 0
     private var continuations: [WatchHistoryContinuation?] = []
+    /// 每次读取的条件，按调用顺序。
+    private(set) var queries: [WatchHistoryQuery] = []
     private let callEvents = TestEventCounter()
     private let cancellationEvents = TestEventCounter()
     private var releaseWaiters: [Int: [CheckedContinuation<Void, Never>]] = [:]
@@ -119,6 +121,7 @@ actor HistoryRepositoryStub: WatchHistoryRepository {
         callCount += 1
         let currentCall = callCount
         continuations.append(continuation)
+        queries.append(query)
         await callEvents.signal()
         guard !results.isEmpty else { throw ContentApplicationError.invalidResponse }
         let result = results.removeFirst()

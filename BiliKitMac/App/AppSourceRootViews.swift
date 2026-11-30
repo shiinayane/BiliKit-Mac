@@ -319,25 +319,42 @@ struct DynamicTabRoot: View {
     }
 }
 
-/// 观看历史来源的 App 接线：登录门槛、刷新、加载语义与原生网格在 Library 的 `WatchHistoryView`，这里只转交
-/// 账户呈现状态、窗口级网格依赖、标题与打开登录页的动作。
+/// 观看历史来源的 App 接线：登录门槛、刷新、加载语义、空态与原生网格在 Library 的 `WatchHistoryView`，分类与关键词在
+/// Library 的 `WatchHistorySession`。
+///
+/// 这里转交账户呈现状态、窗口级网格依赖、标题与打开登录页的动作，构造「全部／视频／专栏」分段控件
+/// （`WatchHistoryToolbarControls`，排在刷新之前），并挂工具栏尾部的紧凑搜索框（只在已登录时；在当前分类里按标题搜，
+/// 回车提交、清空恢复）。
 struct HistoryTabRoot: View {
+    @Environment(\.locale) private var locale
     let title: LocalizedStringResource
-    let model: WatchHistoryViewModel
+    @Bindable var session: WatchHistorySession
     let accountState: AccountPresentationState
     let gridHost: NativeVideoGridHostContext
     /// BV 号与列表给的第一个分 P 的 CID（没有时为 nil），后者只用来提前请求播放清单。
-    let onSelect: (String, Int64?) -> Void
+    let onSelectVideo: (String, Int64?) -> Void
+    /// 专栏经评论的链接路由打开（`CommentLinkTarget.article`）。
+    let onOpenLink: WatchHistoryView.OpenLink
     let onPresentAuthentication: () -> Void
 
     var body: some View {
         WatchHistoryView(
-            model: model,
+            session: session,
             accountState: accountState,
             gridHost: gridHost,
-            onSelect: onSelect,
-            onPresentAuthentication: onPresentAuthentication
+            onSelectVideo: onSelectVideo,
+            onOpenLink: onOpenLink,
+            onPresentAuthentication: onPresentAuthentication,
+            toolbarControls: AnyView(WatchHistoryToolbarControls(session: session))
         )
         .navigationTitle(Text(title))
+        .modifier(
+            LibrarySearchField(
+                accountState: accountState,
+                text: $session.searchDraft,
+                prompt: AppStrings.localized("搜索观看历史", locale: locale),
+                onSubmit: session.submitSearch
+            )
+        )
     }
 }

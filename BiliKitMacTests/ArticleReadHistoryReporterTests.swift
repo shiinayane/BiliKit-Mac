@@ -9,8 +9,16 @@ struct ArticleReadHistoryReporterTests {
     @Test
     func reportsOnlyForTheWindowsSignedInAccount() async {
         let writes = AccountWriteRepositoryStub()
-        let signedOut = ArticleReadHistoryReporter(repository: writes, accountID: { nil })
-        let signedIn = ArticleReadHistoryReporter(repository: writes, accountID: { 7 })
+        let signedOut = ArticleReadHistoryReporter(
+            repository: writes,
+            accountID: { nil },
+            onReported: {}
+        )
+        let signedIn = ArticleReadHistoryReporter(
+            repository: writes,
+            accountID: { 7 },
+            onReported: {}
+        )
 
         signedOut.report(cv: 5)
         signedIn.report(cv: 6)
