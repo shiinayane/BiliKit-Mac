@@ -4,7 +4,8 @@ import BiliNetworking
 import Foundation
 import Testing
 
-/// 固定稍后再看写入契约：BV 号在本地换成 aid，表单只有 aid，固定 header 带 Origin，经账户写授权器绑定窗口账户；
+/// 固定稍后再看写入契约：BV 号在本地换成 aid，表单只有 aid，固定 header 带 Origin，经账户写授权器绑定窗口账户（专栏阅读记录
+/// 同一管线，表单是 cv 号与 `type=5`）；
 /// 远端与授权失败映射为 `AccountWriteError`；认证会话失效后不发出、也不报告旧会话的写入。
 @Suite(.timeLimit(.minutes(1)))
 struct BiliAPIClientAccountWriteTests {
@@ -41,6 +42,25 @@ struct BiliAPIClientAccountWriteTests {
         )
         #expect(request.body == Data("aid=170001".utf8))
         #expect(transport.capturedRequests().count == 1)
+    }
+
+    /// 读过的专栏：表单只有 cv 号与 `type=5`，Origin 与 Referer 是 www，绑定窗口账户。
+    @Test
+    func buildsExactArticleReadHistoryReport() async throws {
+        let transport = StubTransport(responses: [statusResponse(code: 0)])
+        let authorizer = StubSubjectBoundAuthorizer()
+        let repository = BiliWatchHistoryRepository(
+            client: BiliAPIClient(transport: transport, accountWriteAuthorizer: authorizer)
+        )
+
+        try await repository.reportArticleRead(cv: 54_156_682, accountID: 42)
+
+        let request = try #require(await authorizer.capturedRequests().last)
+        #expect(await authorizer.subjects == ["42"])
+        #expect(request.url.absoluteString == "https://api.bilibili.com/x/v2/history/report")
+        #expect(request.headers["Origin"] == "https://www.bilibili.com")
+        #expect(request.headers["Referer"] == "https://www.bilibili.com/")
+        #expect(request.body == Data("aid=54156682&type=5".utf8))
     }
 
     @Test(arguments: [

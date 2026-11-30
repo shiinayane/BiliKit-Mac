@@ -181,7 +181,8 @@ struct AccountWriteAuthorizationCompositionTests {
                 "/x/v2/dm/post",
                 "/x/v2/reply/action",
                 "/x/v2/reply/hate",
-                "/x/dynamic/feed/dyn/thumb"
+                "/x/dynamic/feed/dyn/thumb",
+                "/x/v2/history/report"
             ]
         )
         #expect(
@@ -245,6 +246,9 @@ struct AccountWriteAuthorizationCompositionTests {
             ),
             BiliAccountWritePath.commentDislike: (
                 "https://www.bilibili.com/", "type=1&oid=170001&rpid=11&action=0"
+            ),
+            BiliAccountWritePath.articleReadHistory: (
+                "https://www.bilibili.com/", "aid=54156682&type=5"
             )
         ]
         // JSON 正文的写入（动态点赞）：正文按 `HTTPJSONBody` 编码，csrf 由授权器作为唯一 query 加上。

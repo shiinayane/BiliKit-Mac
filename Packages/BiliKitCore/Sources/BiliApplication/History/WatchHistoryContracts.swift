@@ -37,3 +37,11 @@ public protocol WatchHistoryRepository: Sendable {
         pageSize: Int
     ) async throws -> WatchHistoryPage
 }
+
+/// 把读过的专栏记入观看历史的 port（账户写入）。
+///
+/// 实现是 BiliAPI 的 `BiliWatchHistoryRepository`；`cv` 是专栏的 cv 号，只为 `accountID` 这个窗口账户发出。失败抛出
+/// `ContentApplicationError`，取消原样传播；调用方（App 的专栏阅读记录）不重试、不提示。
+public protocol ArticleReadHistoryRepository: Sendable {
+    func reportArticleRead(cv: Int64, accountID: Int64) async throws
+}

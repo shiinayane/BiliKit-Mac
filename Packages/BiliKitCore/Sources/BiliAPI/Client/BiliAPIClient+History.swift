@@ -42,6 +42,25 @@ extension BiliAPIClient {
         return try payload.model(pageSize: pageSize)
     }
 
+    /// 把读过的一篇专栏（`cv` 号）记入 `accountID` 的观看历史（见 `BiliAccountWritePath.articleReadHistory`）。
+    ///
+    /// 走用户写入的授权器与表单管线：Origin 与 Referer 是 www，与实测时的请求一致；不签 WBI。
+    public func reportArticleRead(cv: Int64, accountID: Int64) async throws {
+        guard hasAccountWriteAuthorizer else {
+            throw BiliAPIError.authorizationRequired
+        }
+        guard cv > 0, accountID > 0 else {
+            throw BiliAPIError.invalidRequest
+        }
+        try await postForm(
+            url: try endpoint(path: BiliAccountWritePath.articleReadHistory),
+            fields: [("aid", String(cv)), ("type", "5")],
+            referer: "https://www.bilibili.com/",
+            origin: Self.accountWriteOrigin,
+            access: .accountWrite(expectedAccountID: accountID)
+        )
+    }
+
     /// 自动的观看进度写入（heartbeat）；endpoint、WBI 与表单字段在这里，表单编码、发送与状态判定走写请求共用的
     /// `postForm`。
     ///

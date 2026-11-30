@@ -196,7 +196,7 @@
   只在发送时出现在请求里，不记录、不持久化；本地上屏的那一条随弹幕会话清空），以及评论的赞与踩（`POST /x/v2/reply/action`
   与 `.../reply/hate`：`type` 固定为视频，`oid` 与单条评论 `rpid` 都是正整数，`action` 只能是 1（打开）或 0（取消）），以及动态点赞（`POST /x/dynamic/feed/dyn/thumb`：JSON 正文只有字符串的
   `dyn_id_str`（动态 ID 形状）与整数的 `up`，`up` 只能是 1（赞）或 2（取消），不收 0（切换），网页附带的 `spmid` 不发送也不
-  接受）。发评论不在这里，走下面的 App 端写入。
+  接受），以及读过的专栏记入观看历史（`POST /x/v2/history/report`：`aid` 只收单个 cv 号，`type` 固定为 5（专栏）；同一接口的视频上报（其他 `type`，带 `cid` 与进度）一律拒绝。它在阅读栏读到专栏正文时自动发出，与观看进度一样不经写入结果提示）。发评论不在这里，走下面的 App 端写入。
   `toview/del` 的 `aid` 在接口文档里
   可选、带 `viewed=true` 会删除全部已看完的视频；schema 强制要求 `aid` 并拒绝 `viewed`，所以发不出“一次清空”，不得把 `aid`
   改成可选。`batch-del` 接受逗号分隔的多个条目，schema 只收单个 `<aid>:2`；`deal` 只收单个视频、固定 `type=2`，两侧夹 id

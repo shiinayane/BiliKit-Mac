@@ -223,6 +223,9 @@ public struct BiliAccountWriteRequestAuthorizer: HTTPSubjectBoundRequestAuthoriz
     /// 不收 0（切换：结果取决于服务端此刻的状态，不能由界面决定）；Origin 与 Referer 是动态页 `t.bilibili.com`，与实测时的
     /// 请求一致。网页附带的 `spmid`、`from_spmid` 不发送，schema 也不接受。
     ///
+    /// 专栏阅读记录只登记 `history/report` 的专栏一类：`aid` 是单个 cv 号，`type` 固定为 5。同一接口的视频上报（其他
+    /// `type`，带 `cid` 与进度）改动的是视频的观看进度，一律拒绝。
+    ///
     /// 弹幕只登记 `dm/post` 的普通视频弹幕：`type` 固定为视频、`pool` 固定为普通池，`mode` 只收滚动、底部与顶部，
     /// 颜色与字号只收 `DanmakuPostStyle` 的候选（与输入胶囊的选项同一来源）；正文按 `DanmakuPostText` 的同一规则
     /// 校验，挡住多行与超长。高级、代码与 BAS 弹幕（其他 `mode` 与 `pool`）一律拒绝；网页附带的 `checkbox_type`、
@@ -267,6 +270,12 @@ public struct BiliAccountWriteRequestAuthorizer: HTTPSubjectBoundRequestAuthoriz
         "/x/relation/tag/special/del": followSpecialSchema,
         "/x/relation/tags/addUsers": Schema(
             requiredFields: ["fids": .positiveInteger, "tagids": .followGroupIDs],
+            optionalFields: [:],
+            referer: "https://www.bilibili.com/",
+            cookieNames: [.session]
+        ),
+        "/x/v2/history/report": Schema(
+            requiredFields: ["aid": .positiveInteger, "type": .literal("5")],
             optionalFields: [:],
             referer: "https://www.bilibili.com/",
             cookieNames: [.session]
