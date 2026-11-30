@@ -1,0 +1,81 @@
+{
+  "code": 0,
+  "message": "OK",
+  "ttl": 1,
+  "data": {
+    "page": 1,
+    "pagesize": 20,
+    "numResults": 1000,
+    "numPages": 50,
+    "result": [
+      { "result_type": "activity", "data": [] },
+      {
+        "result_type": "media_bangumi",
+        "data": [{ "type": "media_bangumi", "title": "手写的番剧条目", "media_id": 1 }]
+      },
+      {
+        "result_type": "bili_user",
+        "data": [
+          {
+            "type": "bili_user",
+            "mid": 30001,
+            "uname": "测试用户甲",
+            "usign": "手写的签名",
+            "upic": "//images.example.invalid/user-a.jpg",
+            "fans": 12345,
+            "videos": 67,
+            "official_verify": { "type": 0, "desc": "手写的认证说明" },
+            "expand": { "is_power_up": false, "system_notice": null },
+            "res": [
+              {
+                "bvid": "BV1UserVidA1",
+                "title": "用户甲的投稿",
+                "pic": "//images.example.invalid/user-video-a.jpg",
+                "play": "4321",
+                "dm": 12,
+                "duration": "4:51",
+                "pubdate": 1720000000
+              },
+              {
+                "bvid": "",
+                "title": "没有 BV 标识的投稿",
+                "play": 1,
+                "duration": "0:30",
+                "pubdate": 1720000000
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "result_type": "video",
+        "data": [
+          {
+            "type": "video",
+            "bvid": "BV1SearchA01",
+            "title": "综合里的<em class=\"keyword\">视频</em>",
+            "pic": "//images.example.invalid/all-a.jpg",
+            "author": "测试作者甲",
+            "mid": 20001,
+            "duration": "12:34",
+            "pubdate": 1720000000,
+            "play": 1234,
+            "danmaku": 56
+          },
+          {
+            "type": "video",
+            "bvid": "",
+            "title": "没有 BV 标识的混入项",
+            "pic": "//images.example.invalid/all-b.jpg",
+            "author": "测试作者乙",
+            "mid": 20002,
+            "duration": "00:30",
+            "pubdate": 1720000000,
+            "play": 1,
+            "danmaku": 0
+          }
+        ]
+      }
+    ]
+  }
+}

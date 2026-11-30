@@ -39,8 +39,10 @@ public enum BiliAccountReadPath {
     public static let favoriteFolderContent = "/x/v3/fav/resource/list"
     /// 热门。
     public static let popular = "/x/web-interface/popular"
-    /// 视频搜索。
-    public static let videoSearch = "/x/web-interface/wbi/search/type"
+    /// 分类搜索（视频、专栏与用户，按 `search_type` 区分）。
+    public static let typeSearch = "/x/web-interface/wbi/search/type"
+    /// 综合搜索（视频与置顶的用户）。
+    public static let allSearch = "/x/web-interface/wbi/search/all/v2"
     /// 关注列表（全部关注，也用来取总人数；只按账户读取）。
     public static let followings = "/x/relation/followings"
     /// 在关注中搜索（签 WBI；只按账户读取）。

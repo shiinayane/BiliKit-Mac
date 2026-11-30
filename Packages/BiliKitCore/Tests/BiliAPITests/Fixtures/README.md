@@ -15,6 +15,10 @@
   以及 `id` 为 0 与缺 `attr` 的两行，内容均为虚构值。
 - `favorite-resources.json` 是收藏夹内一页的最小形状：普通视频（`http:` 封面）、仅自己可见、`attr` 标出与只靠标题识别的
   失效视频、合集与失效合集、音频、带分类名与空分类名的 `ogv`、未知类型，以及没有任何标识的一行，内容均为虚构值。
+- `search-all.json` 是综合搜索（`/x/web-interface/wbi/search/all/v2`）的最小形状：空模块、要丢弃的番剧模块、带 `expand`
+  与两条投稿（字符串播放数、无效 BV）的用户模块、带一条无效 BV 的视频模块；`search-article.json` 是专栏搜索（带 `author`、
+  标题高亮与实体，另一条 cv 号为 0）；`search-user-empty.json` 是用户搜索没有结果时的形状（没有 `result` 字段）。模块与字段
+  依据 2026-12-01 的实测，内容均为虚构值。
 - 热门、详情、分 P、playurl、nav WBI key 与搜索字段形状依据 2026-07-21 的匿名接口响应重新核对，但内容不是线上响应副本。
 - `related.json` 第一条与 `history.json` 的两条稿件带虚构的 `cid`（历史另带上次看到的分 P 序号 `page`，一条为 1、一条为 2），
   固定第一个分 P 的 CID 提示。

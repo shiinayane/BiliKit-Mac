@@ -140,17 +140,9 @@ extension BiliAPIClient {
             parameters["pubtime_begin_s"] = String(range.beginTimestamp)
             parameters["pubtime_end_s"] = String(range.endTimestamp)
         }
-        let payload: SearchPayload = try await signedRequest(
-            path: BiliAccountReadPath.videoSearch,
-            parameters: { parameters },
-            send: { url in
-                // 该接口缺 buvid3 会触发风控；网页端读取的设备 Cookie 由请求管线在授权后附加。
-                try await getWithAuthorizationProvenance(
-                    url: url,
-                    referer: "https://www.bilibili.com/",
-                    access: .accountRead(missingCredential: .useAnonymousRequest)
-                ).payload
-            }
+        let payload: SearchPayload = try await signedSearch(
+            path: BiliAccountReadPath.typeSearch,
+            parameters: parameters
         )
         return try payload.model()
     }

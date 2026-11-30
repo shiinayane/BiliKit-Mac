@@ -340,6 +340,15 @@ struct AccountReadCase: Sendable, CustomTestStringConvertible {
             }
         ),
         AccountReadCase(
+            path: "/x/web-interface/wbi/search/all/v2",
+            responses: { [try fixtureResponse("nav"), try fixtureResponse("search-all")] },
+            call: {
+                _ = try await $0.search(
+                    request: SearchRequest(criteria: .all(query: "macOS"), page: 1)
+                )
+            }
+        ),
+        AccountReadCase(
             path: "/x/v2/dm/wbi/web/seg.so",
             responses: {
                 [try fixtureResponse("nav"), try hexFixtureResponse("danmaku-segment-minimal")]
