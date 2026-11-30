@@ -49,4 +49,9 @@ public enum BiliAccountWritePath {
     public static let commentLike = "/x/v2/reply/action"
     /// 点踩或取消点踩一条评论（字段同点赞）；点踩会同时取消点赞。
     public static let commentDislike = "/x/v2/reply/hate"
+    /// 点赞或取消点赞一条动态（JSON 正文 `dyn_id_str` 与 `up=1|2`，`csrf` 是唯一的 query，不签 WBI）。
+    ///
+    /// 网页新版动态页用的就是它（Origin 与 Referer 是 `t.bilibili.com`），实测对真实账号可用；重复点赞或取消也返回成功、
+    /// 不重复计数，所以按界面显示的状态决定发 1 还是 2。旧版 `api.vc.bilibili.com` 的接口主机超出写凭据主机，不用。
+    public static let dynamicLike = "/x/dynamic/feed/dyn/thumb"
 }

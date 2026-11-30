@@ -2,10 +2,11 @@ import BiliModels
 import BiliNetworking
 import Foundation
 
-/// 写请求共用的管线（网页端的表单写入 `postForm`，App 端的 GET 写入 `getForWrite` 与表单写入 `postAppForm`），以及稍后再看
-/// 与收藏的写入；点赞、投币与三连在 `BiliAPIClient+VideoEngagement`。
+/// 写请求共用的管线（网页端的表单写入 `postForm` 与 JSON 写入 `postJSON`，App 端的 GET 写入 `getForWrite` 与表单写入
+/// `postAppForm`），以及稍后再看与收藏的写入；点赞、投币与三连在 `BiliAPIClient+VideoEngagement`。
 ///
-/// 表单编码只在 `formBody`，响应上限、状态 envelope 与 -101／-111 映射只在 `writeResponseBody` 一处，三条管线共用；各写 endpoint 只给出 path、字段、Referer 与授权方式。用户发起的写入只在注入了账户写授权器的 client（窗口主 API）上可用，并绑定窗口账户的 mid。
+/// 表单编码只在 `formBody`，JSON 编码只在 `HTTPJSONBody`，网页写入的 header 只在 `postWebWrite`，响应上限、状态 envelope 与
+/// -101／-111 映射只在 `writeResponseBody` 一处，各管线共用；各写 endpoint 只给出 path、字段、Referer 与授权方式。用户发起的写入只在注入了账户写授权器的 client（窗口主 API）上可用，并绑定窗口账户的 mid。
 /// 写入不经 `signedRequest`、不重试；会话 epoch 的比对由请求管线 `response(baseRequest:...)` 统一执行，见
 /// SECURITY-MODEL §3。
 extension BiliAPIClient {
@@ -13,7 +14,7 @@ extension BiliAPIClient {
     ///
     /// 正文带回整条内容的写入（发评论）由调用方给出更大的上限。
     static let maximumWriteResponseSize = 16 * 1_024
-    /// 用户发起的写入固定带的 `Origin`，与授权器 `BiliAccountWriteRequestAuthorizer.origin` 相同。
+    /// 用户发起的写入缺省带的 `Origin`，与授权器 `BiliAccountWriteRequestAuthorizer.origin` 相同；动态点赞另用动态页的 Origin。
     static let accountWriteOrigin = "https://www.bilibili.com"
     /// 加入稍后再看的 Referer：卡片可能来自任何页面，用固定的站点首页，不随来源变化。
     private static let watchLaterAddReferer = "https://www.bilibili.com/"
@@ -116,9 +117,55 @@ extension BiliAPIClient {
         origin: String?,
         access: RequestAccess
     ) async throws -> Data {
+        try await postWebWrite(
+            url: url,
+            contentType: "application/x-www-form-urlencoded",
+            body: try Self.formBody(fields),
+            referer: referer,
+            origin: origin,
+            access: access
+        )
+    }
+
+    /// JSON 写请求的管线：正文由 `HTTPJSONBody` 编码（授权器按同一编码逐字节核对），其余同 `postForm`；csrf 由授权器作为
+    /// 唯一的 query 加上，调用方的 URL 不得带 query。
+    @discardableResult
+    func postJSON(
+        url: URL,
+        fields: [String: HTTPJSONBody.Value],
+        referer: String,
+        origin: String,
+        access: RequestAccess
+    ) async throws -> Data {
+        let body: Data
+        do {
+            body = try HTTPJSONBody.data(fields)
+        } catch {
+            throw BiliAPIError.invalidRequest
+        }
+        return try await postWebWrite(
+            url: url,
+            contentType: "application/json",
+            body: body,
+            referer: referer,
+            origin: origin,
+            access: access
+        )
+    }
+
+    /// 网页端写入（表单与 JSON）共用的发出与判定：固定 `Accept`、`Content-Type`、`Referer`、`User-Agent`（`origin` 给出时
+    /// 另带 `Origin`），经 `access` 对应的授权器发出，再按 `writeResponseBody` 判定。
+    private func postWebWrite(
+        url: URL,
+        contentType: String,
+        body: Data,
+        referer: String,
+        origin: String?,
+        access: RequestAccess
+    ) async throws -> Data {
         var headers = [
             "Accept": "application/json",
-            "Content-Type": "application/x-www-form-urlencoded",
+            "Content-Type": contentType,
             "Referer": referer,
             "User-Agent": userAgent
         ]
@@ -126,12 +173,7 @@ extension BiliAPIClient {
             headers["Origin"] = origin
         }
         let authorizedResponse = try await response(
-            baseRequest: HTTPRequest(
-                url: url,
-                method: .post,
-                headers: headers,
-                body: try Self.formBody(fields)
-            ),
+            baseRequest: HTTPRequest(url: url, method: .post, headers: headers, body: body),
             access: access,
             maximumResponseSize: Self.maximumWriteResponseSize
         )

@@ -59,7 +59,8 @@ enum LiveAPIClients {
         BiliAccountWritePath.followGroupsAssign,
         BiliAccountWritePath.danmakuPost,
         BiliAccountWritePath.commentLike,
-        BiliAccountWritePath.commentDislike
+        BiliAccountWritePath.commentDislike,
+        BiliAccountWritePath.dynamicLike
     ]
 
     /// 窗口主 API 可发出的 App 端读取；只引用 BiliAPI 的 `BiliAppReadPath`。

@@ -194,8 +194,9 @@
   以及发送普通视频弹幕（`POST /x/v2/dm/post`：`type` 固定为视频、`pool` 固定为普通池，`mode` 只收滚动、底部与顶部，颜色与字号
   只收输入胶囊的候选，正文按发送前同一规则校验为单行、非空、不超过 100 字；高级、代码与 BAS 弹幕一律拒绝。正文由用户提交，
   只在发送时出现在请求里，不记录、不持久化；本地上屏的那一条随弹幕会话清空），以及评论的赞与踩（`POST /x/v2/reply/action`
-  与 `.../reply/hate`：`type` 固定为视频，`oid` 与单条评论 `rpid` 都是正整数，`action` 只能是 1（打开）或 0（取消））。发评论不在这里，
-  走下面的 App 端写入。
+  与 `.../reply/hate`：`type` 固定为视频，`oid` 与单条评论 `rpid` 都是正整数，`action` 只能是 1（打开）或 0（取消）），以及动态点赞（`POST /x/dynamic/feed/dyn/thumb`：JSON 正文只有字符串的
+  `dyn_id_str`（动态 ID 形状）与整数的 `up`，`up` 只能是 1（赞）或 2（取消），不收 0（切换），网页附带的 `spmid` 不发送也不
+  接受）。发评论不在这里，走下面的 App 端写入。
   `toview/del` 的 `aid` 在接口文档里
   可选、带 `viewed=true` 会删除全部已看完的视频；schema 强制要求 `aid` 并拒绝 `viewed`，所以发不出“一次清空”，不得把 `aid`
   改成可选。`batch-del` 接受逗号分隔的多个条目，schema 只收单个 `<aid>:2`；`deal` 只收单个视频、固定 `type=2`，两侧夹 id
@@ -205,13 +206,19 @@
   观看进度 client 没有写能力。新增写操作需要 ROADMAP 里的产品决定，并在授权器的 schema 表里逐条登记 path、表单字段与
   取值形状、固定 Referer 与 Cookie 白名单，不得放宽为通用写入。
 - 每个请求必须精确命中：`https://api.bilibili.com`、端口缺省或 443、POST、无 query／userinfo／fragment、path 同时在
-  allowlist 与 schema 表里；header 集合固定（`Accept`、urlencoded `Content-Type`、`Origin: https://www.bilibili.com`、该 path
-  规定的固定 `Referer`、`User-Agent`）；表单有大小上限，字段名恰为 schema 的必需字段加可选字段的子集，同名字段重复、调用方
-  自带 `csrf` 或凭据类 header 一律拒绝。
+  allowlist 与 schema 表里；header 集合固定（`Accept`、该 path 正文格式的 `Content-Type`、该 path 规定的固定 `Origin` 与
+  `Referer`、`User-Agent`；`Origin` 缺省是 `https://www.bilibili.com`，动态点赞是动态页 `https://t.bilibili.com`）；正文有大小
+  上限，字段名恰为 schema 的必需字段加可选字段的子集，同名字段重复、调用方自带 `csrf` 或凭据类 header 一律拒绝。正文格式按
+  path 固定：urlencoded 表单，或扁平 JSON 对象（目前只有动态点赞）——JSON 的每个字段类型固定（字符串或整数，布尔与小数不算
+  整数），正文必须与 BiliNetworking 的 `HTTPJSONBody` 对解出的字段重新编码的结果逐字节相同，挡住重复键、键序与空白变化等
+  “同一组字段的另一种写法”。
 - 账户绑定：写请求带窗口账户的 mid（`RequestAccess.accountWrite(expectedAccountID:)`），授权器每次读 Keychain，凭据的
   `DedeUserID` 不等于它时按凭据失效拒绝，但不删除凭据（多半是本窗口范围过期、Keychain 里已是另一窗口登录的账户）。损坏或
   过期的凭据照常删除；Keychain 不可用一律失败关闭，不读“已确认未登录”。
-- 只发送该 path 白名单里的 Cookie（目前只有 `SESSDATA`），`bili_jct` 只作为表单 `csrf` 由授权器拼在末尾；不附加设备 Cookie。
+- 只发送该 path 白名单里的 Cookie（目前只有 `SESSDATA`），`bili_jct` 只由授权器注入：表单 path 拼在正文末尾，JSON path
+  作为 URL 上唯一的 query `csrf`（请求本身仍不得带 query，接口只认 query 里的 csrf）；不附加设备 Cookie。csrf 因此会出现在
+  JSON 写请求的完整 URL 里：这个 URL 只存在于授权后发出的那一个请求，产品代码不记录网络日志、错误不带 URL（§8），session
+  没有 URL cache。
 - 只在窗口账户已确认登录且 mid 已知、不在复核、没有其他窗口换号待复核时发出（与收藏夹列表同一规则）；认证 epoch 推进时
   在途写入按取消结束、结果不写回。
 - 响应先判定状态 envelope（有大小上限、须像 JSON，不回显 message），`code` 为 0 但 `data` 只有 `v_voucher` 是风控挑战、
