@@ -9,11 +9,11 @@ import ImageIO
 /// 窗口遮挡与辅助功能设置的变化，条件恢复时从头重新播放。宿主进出窗口、隐藏或显示、布局完成时调用
 /// `hostVisibilityDidChange()`。
 ///
-/// 由评论图片格子（`NativePlaybackCommentPictureTileView`）与预览的图片区（`NativeCommentImageZoomScrollView`）
-/// 持有，宿主分别是格子本身与图片文档视图；拥有当前播放会话与通知观察。换动图或停止时把旧会话标为
+/// 由评论图片格子（`NativePlaybackCommentPictureTileView`）、预览的图片区（`NativeCommentImageZoomScrollView`）与专栏
+/// 阅读栏的图片显示层（BiliLibraryFeature 的 `DynamicArticlePictureView`）持有，宿主分别是格子本身、图片文档视图与显示层；拥有当前播放会话与通知观察。换动图或停止时把旧会话标为
 /// 已停止，迟到的帧回调随之丢弃；释放时（`isolated deinit`）同样停止会话并移除观察。
 @MainActor
-final class NativeAnimatedImagePlayback {
+package final class NativeAnimatedImagePlayback {
     /// 一次 ImageIO 播放；停下后迟到的帧回调直接结束。
     private final class Session {
         var isStopped = false
@@ -32,7 +32,7 @@ final class NativeAnimatedImagePlayback {
     private weak var observedWindow: NSWindow?
     private weak var observedClipView: NSClipView?
 
-    init(
+    package init(
         host: NSView,
         onFrame: @escaping (CGImage) -> Void,
         onRestoreFirstFrame: @escaping () -> Void
@@ -48,7 +48,7 @@ final class NativeAnimatedImagePlayback {
     }
 
     /// 换成另一张动图（或 nil 停止）；同一张动图重复设置时保持当前播放。
-    func play(_ animation: NativeAnimatedImage?) {
+    package func play(_ animation: NativeAnimatedImage?) {
         guard animation !== self.animation else {
             update()
             return
@@ -59,14 +59,14 @@ final class NativeAnimatedImagePlayback {
         update()
     }
 
-    func stop() {
+    package func stop() {
         animation = nil
         hasFailed = false
         stopSession()
         removeObservers()
     }
 
-    func hostVisibilityDidChange() {
+    package func hostVisibilityDidChange() {
         update()
     }
 

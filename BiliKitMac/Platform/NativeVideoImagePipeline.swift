@@ -63,12 +63,13 @@ enum NativeVideoImageVariant: Hashable, Sendable {
     case commentEmote
     case commentPicture
     case commentPicturePreview
+    case articlePicture
     case trendingSearchIcon
 
-    /// 是否保留动图数据：评论图片的列表格子与预览会播放动图，其余用途只用第一帧。
+    /// 是否保留动图数据：评论图片的列表格子与预览、专栏阅读栏会播放动图，其余用途只用第一帧。
     var retainsAnimation: Bool {
         switch self {
-        case .commentPicture, .commentPicturePreview:
+        case .commentPicture, .commentPicturePreview, .articlePicture:
             true
         case .cover, .avatar, .largeAvatar, .commentEmote, .trendingSearchIcon:
             false
@@ -93,6 +94,10 @@ enum NativeVideoImageVariant: Hashable, Sendable {
             1_024
         case .commentPicturePreview:
             3_840
+        case .articlePicture:
+            // 阅读栏请求的已是按显示尺寸缩小的图（宽不超过 1216 像素），这里只挡住极长的长图：高宽比 3.4 以内的按
+            // 请求原样解码，更长的长边缩到 4096、略软。按评论格子的 1024 解码时，竖幅截图在阅读栏里会放大两倍多。
+            4_096
         case .trendingSearchIcon:
             96
         }
@@ -107,7 +112,8 @@ enum NativeVideoImageVariant: Hashable, Sendable {
         switch self {
         case .commentPicturePreview:
             20 * 1_024 * 1_024
-        case .cover, .avatar, .largeAvatar, .commentEmote, .commentPicture, .trendingSearchIcon:
+        case .cover, .avatar, .largeAvatar, .commentEmote, .commentPicture, .articlePicture,
+            .trendingSearchIcon:
             8 * 1_024 * 1_024
         }
     }

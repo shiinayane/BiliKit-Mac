@@ -23,7 +23,8 @@ package enum NativePlaybackCommentAssetSizing {
                 width: BiliAvatarImageSize.pixelSide,
                 height: BiliAvatarImageSize.pixelSide
             )
-        case .cover, .largeAvatar, .commentEmote, .commentPicturePreview:
+        // 专栏图片按每张的显示尺寸另算框（`DynamicCardRendering.articlePictureURL`）。
+        case .cover, .largeAvatar, .commentEmote, .commentPicturePreview, .articlePicture:
             return nil
         }
     }
