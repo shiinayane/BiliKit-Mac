@@ -56,6 +56,26 @@ struct DynamicCardLayoutTests {
         }
     }
 
+    /// 同一条动态被编辑过（ID 不变、正文变长）：同一个渲染器按新正文排出高度与「全文」，不沿用旧正文缓存的高度。
+    @Test
+    func anEditedDynamicIsMeasuredByItsNewText() throws {
+        let rendering = makeDynamicCardRendering()
+        let original = try DynamicCardFixture.shortText.item()
+        let edited = DynamicItem(
+            id: original.id,
+            content: try DynamicCardFixture.longText.item().content,
+            stats: original.stats,
+            commentSubject: original.commentSubject
+        )
+
+        let before = rendering.layout(of: DynamicCardPresentation(item: original), width: 640)
+        let after = rendering.layout(of: DynamicCardPresentation(item: edited), width: 640)
+
+        #expect(before.content.more == nil)
+        #expect(after.content.more != nil)
+        #expect(after.height > before.height)
+    }
+
     @Test
     func longTextStopsAtSixLinesInTheFeedAndShowsInFullInTheDetail() throws {
         let rendering = makeDynamicCardRendering()

@@ -98,8 +98,23 @@ struct DynamicContentLayout: Equatable {
     let attachment: DynamicEmbedLayout?
 
     /// 正文渲染的作用域：同一个渲染器的失败记录与高度缓存按它区分动态本身与它转发的原动态。
-    static func textScope(id: String, isForwardedOriginal: Bool) -> NativePlaybackCommentTextScope {
-        .dynamic(id: id, isForwardedOriginal: isForwardedOriginal, revision: 0)
+    ///
+    /// revision 取正文（原文、表情与链接）的哈希：动态被编辑过、ID 不变时，高度缓存不再命中旧正文排出的高度。缓存只在
+    /// 内存里，进程内的哈希就够。
+    static func textScope(
+        id: String,
+        isForwardedOriginal: Bool,
+        text: CommentContent
+    ) -> NativePlaybackCommentTextScope {
+        var hasher = Hasher()
+        hasher.combine(text.message)
+        hasher.combine(text.emotes)
+        hasher.combine(text.links)
+        return .dynamic(
+            id: id,
+            isForwardedOriginal: isForwardedOriginal,
+            revision: hasher.finalize()
+        )
     }
 
     @MainActor
@@ -136,7 +151,7 @@ struct DynamicContentLayout: Equatable {
                 text,
                 width: width,
                 maximumLines: maximumTextLines,
-                scope: textScope(id: id, isForwardedOriginal: isForwardedOriginal)
+                scope: textScope(id: id, isForwardedOriginal: isForwardedOriginal, text: text)
             )
             textFrame = CGRect(x: 0, y: y, width: width, height: measured.height)
             y += measured.height

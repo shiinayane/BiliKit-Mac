@@ -75,13 +75,16 @@ final class DynamicCardContentView: NSView {
         // 与排版（`DynamicContentLayout`）同一个行数上限，排出的高度才与卡片给的框一致。
         textView.maximumLines = maximumTextLines
         textView.onOpenLink = actions.openLink
-        let scope = DynamicContentLayout.textScope(id: id, isForwardedOriginal: isForwardedOriginal)
         if let text = content.text {
             // 渲染器不为动态正文记加载失败（见 `DynamicCardRendering`），失败的表情保持占位、行高不变，不必通知重测。
             textView.setContent(
                 text,
                 renderer: rendering.textRenderer,
-                scope: scope,
+                scope: DynamicContentLayout.textScope(
+                    id: id,
+                    isForwardedOriginal: isForwardedOriginal,
+                    text: text
+                ),
                 onLayoutChange: {}
             )
         } else {
