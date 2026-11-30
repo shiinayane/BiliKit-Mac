@@ -16,6 +16,8 @@ struct DynamicCardContentActions {
 /// 一块内容区：标题、正文（至多 `maximumTextLines` 行，截断时带「全文」）、主体（图片、视频或「在浏览器中打开」）、
 /// 转发框与附加卡片；动态本身与转发框里的原动态共用（原动态不再带转发框）。
 ///
+/// `selectsText` 为 false（列表）时标题与正文只在链接上接收点按，其余交给卡片；为 true（详情页）时可以拖选文字。
+///
 /// 帧只取自卡片的 `DynamicContentLayout`，不自己测量。拥有子视图；正文的表情加载归文本视图，图片与封面的取图归各自的
 /// 子视图，取消与释放由集合项经卡片转达。
 @MainActor
@@ -34,12 +36,9 @@ final class DynamicCardContentView: NSView {
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
-        textView.hitsOnlyLinks = true
         moreButton.restingColor = .linkColor
         moreButton.configure(symbolName: nil, title: LibraryFeatureStrings.localized("全文"))
         moreButton.setAccessibilityLabel(LibraryFeatureStrings.localized("全文"))
-        // 标题不可选择：点它与点卡片一样打开动态，可选择的文本视图还会在整块上显示 I 形光标。
-        titleView.isSelectable = false
         for view in [titleView, textView, moreButton] { addSubview(view) }
         bodyViews.install(in: self)
         attachmentViews.install(in: self)
@@ -54,10 +53,14 @@ final class DynamicCardContentView: NSView {
         forward: DynamicCardForward?,
         isForwardedOriginal: Bool,
         maximumTextLines: Int?,
+        selectsText: Bool,
         rendering: DynamicCardRendering,
         locale: Locale,
         actions: DynamicCardContentActions
     ) {
+        // 列表里标题不可选择、正文只接收链接：点它们与点卡片一样打开动态，可选择的文本视图还会在整块上显示 I 形光标。
+        titleView.isSelectable = selectsText
+        textView.hitsOnlyLinks = !selectsText
         titleView.isHidden = content.title == nil
         titleView.setText(
             NativePlaybackSidebarLinkedText(
@@ -94,6 +97,7 @@ final class DynamicCardContentView: NSView {
                 id: id,
                 forward: forward,
                 maximumTextLines: maximumTextLines,
+                selectsText: selectsText,
                 rendering: rendering,
                 locale: locale,
                 actions: actions
@@ -285,7 +289,6 @@ final class DynamicCardForwardView: NSView {
         wantsLayer = true
         layer?.cornerRadius = DynamicCardGeometry.embedCornerRadius
         authorButton.restingColor = .linkColor
-        messageView.isSelectable = false
         for view in [authorButton, messageView, content] { addSubview(view) }
     }
 
@@ -307,10 +310,12 @@ final class DynamicCardForwardView: NSView {
         id: String,
         forward: DynamicCardForward,
         maximumTextLines: Int?,
+        selectsText: Bool,
         rendering: DynamicCardRendering,
         locale: Locale,
         actions: DynamicCardContentActions
     ) {
+        messageView.isSelectable = selectsText
         switch forward {
         case .available(let memberID, let name, let original):
             authorButton.isHidden = false
@@ -331,6 +336,7 @@ final class DynamicCardForwardView: NSView {
                 forward: nil,
                 isForwardedOriginal: true,
                 maximumTextLines: maximumTextLines,
+                selectsText: selectsText,
                 rendering: rendering,
                 locale: locale,
                 actions: actions

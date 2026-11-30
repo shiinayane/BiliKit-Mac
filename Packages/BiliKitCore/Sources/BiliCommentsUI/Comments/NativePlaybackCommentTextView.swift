@@ -23,7 +23,13 @@ package final class NativePlaybackCommentTextView: NSTextView, NSTextViewDelegat
         }
     }
     /// 为 true 时只有链接（含链接前的图标）接收鼠标，其余位置的点按交给下面的视图；评论正文为 false，可以选择文字。
-    package var hitsOnlyLinks = false
+    package var hitsOnlyLinks = false {
+        didSet {
+            guard hitsOnlyLinks != oldValue else { return }
+            window?.invalidateCursorRects(for: self)
+            if hitsOnlyLinks { selectedRanges = [NSValue(range: NSRange(location: 0, length: 0))] }
+        }
+    }
     private var content: CommentContent?
     private var renderer: NativePlaybackCommentTextRenderer?
     private var scope: NativePlaybackCommentTextScope?

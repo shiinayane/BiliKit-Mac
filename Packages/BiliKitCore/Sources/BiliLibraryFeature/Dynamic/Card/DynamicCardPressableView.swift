@@ -4,7 +4,8 @@ import BiliCommentsUI
 /// 卡片里自己接收点按的区域（头像、内嵌视频、图片格子）；卡片的点击判定（`DynamicCardView.hitTest`）把落在它们上面的
 /// 点按交给它们，其余交给卡片本身（打开这条动态）。
 ///
-/// 评论的文本视图（只在链接上接收点按）与底栏操作（`NativePlaybackCommentFooterAction`）不是本类型，由卡片另行认出。
+/// 可选择的文本视图（正文在列表里只在链接上接收点按）与底栏操作（`NativePlaybackCommentFooterAction`）不是本类型，由卡片
+/// 另行认出。
 @MainActor
 class DynamicCardPressableView: NSView {
     nonisolated override var isFlipped: Bool { true }
@@ -81,10 +82,11 @@ class DynamicCardPressableView: NSView {
 }
 
 extension DynamicCardPressableView {
-    /// 卡片的点击判定是否应把 `view` 交出：有动作的可点区域、评论的文本视图（它自己只在链接上接收点按）与底栏操作
-    /// （含禁用的转发与赞：点它们不应打开动态）。
+    /// 卡片的点击判定是否应把 `view` 交出：有动作的可点区域、可选择的文本视图（列表里正文自己只在链接上接收点按，标题
+    /// 不可选择；详情页里两者都可拖选）与底栏操作（含禁用的转发与赞：点它们不应打开动态）。
     static func ownsClicks(_ view: NSView) -> Bool {
         if let pressable = view as? DynamicCardPressableView { return pressable.onPress != nil }
-        return view is NativePlaybackCommentTextView || view is NativePlaybackCommentFooterAction
+        if let text = view as? NSTextView { return text.isSelectable }
+        return view is NativePlaybackCommentFooterAction
     }
 }

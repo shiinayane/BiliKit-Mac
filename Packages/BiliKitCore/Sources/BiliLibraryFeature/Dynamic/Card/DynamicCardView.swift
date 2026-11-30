@@ -87,6 +87,8 @@ final class DynamicCardView: NativeInteractiveCardView {
             forward: presentation.layoutInput.forward,
             isForwardedOriginal: false,
             maximumTextLines: presentation.layoutInput.maximumTextLines,
+            // 不能激活的卡片（详情页里那张）点正文不打开什么，文字改为可以拖选、复制。
+            selectsText: !presentation.isActivatable,
             rendering: rendering,
             locale: locale,
             actions: DynamicCardContentActions(
@@ -168,8 +170,8 @@ final class DynamicCardView: NativeInteractiveCardView {
         }
     }
 
-    /// 点按落在自己接收点按的子视图上（`DynamicCardPressableView.ownsClicks`）时交给它，其余都落在卡片上：标题、正文的
-    /// 非链接处、转发框与「在浏览器中打开」卡片都是打开这条动态。
+    /// 点按落在自己接收点按的子视图上（`DynamicCardPressableView.ownsClicks`）时交给它，其余都落在卡片上：列表里标题、
+    /// 正文的非链接处、转发框与「在浏览器中打开」卡片都是打开这条动态；详情页里标题与正文可选择，点按归文字本身。
     override func hitTest(_ point: NSPoint) -> NSView? {
         guard let hit = super.hitTest(point) else { return nil }
         var view: NSView? = hit
