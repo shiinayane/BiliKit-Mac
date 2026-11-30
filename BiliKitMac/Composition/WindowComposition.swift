@@ -72,7 +72,7 @@ final class WindowComposition {
     /// 在当前视频的播放器里跳到某秒并播放；播放器 item 不属于该视频时不动作。
     let seekPlayback: @MainActor (_ bvid: String, _ seconds: Int) -> Void
     /// 评论短链的在途解析；换视频与关窗时取消。
-    let commentShortLinks = CommentShortLinkResolution()
+    let commentLinkResolution = CommentLinkResolution()
     /// 评论图片的保存；预览关闭后已确认的保存照常完成，关窗时取消。
     private let commentImageSaver = NativeCommentImageSaver()
     /// 评论图片预览面板；换视频与退出播放时由 `AppShellView` 关闭，关窗时在取消图片保存之前关闭。
@@ -477,7 +477,7 @@ final class WindowComposition {
         if let accountWriteEffectRegistration {
             process.accountWriteEffects.unregister(accountWriteEffectRegistration)
         }
-        commentShortLinks.cancel()
+        commentLinkResolution.cancel()
         commentImagePreview.close()
         commentImageSaver.cancel()
         watchProgressConnection.stop()

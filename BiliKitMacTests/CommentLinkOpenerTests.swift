@@ -8,7 +8,8 @@ import Testing
 @testable import BiliKit
 
 /// 评论链接的执行：视频在应用内播放或原地跳转，时间戳只在有播放时跳转（带分 P 序号时跳到当前视频的那个分 P），
-/// 空间链接在侧栏打开，搜索词在右侧压一层搜索结果页（不离开播放链路），网页与解析不出的短链交给浏览器。
+/// 空间链接在侧栏打开，搜索词在右侧压一层搜索结果页（不离开播放链路），动态打开详情页（没有评论区的交给浏览器），
+/// 网页与解析不出的短链交给浏览器；解析期间离开了点击时所在的页面，结果不再打开。
 @Suite(.timeLimit(.minutes(1)))
 @MainActor
 struct CommentLinkOpenerTests {
@@ -121,15 +122,57 @@ struct CommentLinkOpenerTests {
 
         let resolved = await harness.recorder.nextOpenedURL {
             harness.opener.open(
-                .shortLink(resolve: { .web(resolvedTarget) }, webFallback: shortURL)
+                .resolving(resolve: { .web(resolvedTarget) }, webFallback: shortURL)
             )
         }
         let unresolved = await harness.recorder.nextOpenedURL {
-            harness.opener.open(.shortLink(resolve: { nil }, webFallback: shortURL))
+            harness.opener.open(.resolving(resolve: { nil }, webFallback: shortURL))
         }
 
         #expect(resolved == webURL)
         #expect(unresolved == shortURL)
+    }
+
+    /// 动态链接读出的条目有评论区时压一层详情页，没有时在浏览器中打开它的网页地址；解析期间用户换了页面，迟到的
+    /// 结果不再打开。
+    @Test
+    func dynamicLinksOpenTheDetailPageUnlessTheUserMovedOn() async throws {
+        let harness = OpenerHarness(fixture: fixture)
+        let item = dynamicItem(id: 7)
+
+        harness.opener.open(.dynamicDetail(item))
+        #expect(harness.coordinator.currentDynamicDetailID == item.id.rawValue)
+
+        let withoutComments = DynamicItem(
+            id: try #require(DynamicID(rawValue: "8")),
+            content: item.content,
+            stats: item.stats,
+            commentSubject: nil
+        )
+        harness.opener.open(.dynamicDetail(withoutComments))
+        #expect(harness.recorder.openedURLs.map(\.absoluteString) == ["https://t.bilibili.com/8"])
+
+        // 解析在页面换了之后才返回；等解析任务结束（捕获的闭包被释放）再断言，证明靠的是页面检查而不是还没回来。
+        let (gate, finishGate) = AsyncStream<Void>.makeStream()
+        let (released, release) = AsyncStream<Void>.makeStream()
+        do {
+            let token = ReleaseSignal(release)
+            harness.opener.open(
+                .resolving(
+                    resolve: {
+                        for await _ in gate {}
+                        return withExtendedLifetime(token) { .web(webURL) }
+                    },
+                    webFallback: nil
+                )
+            )
+        }
+        harness.coordinator.openSearchPage(keyword: "别处")
+        finishGate.finish()
+        var iterator = released.makeAsyncIterator()
+        await iterator.next()
+
+        #expect(harness.recorder.openedURLs.count == 1)
     }
 }
 
@@ -162,7 +205,7 @@ private struct OpenerHarness {
         opener = CommentLinkOpener(
             navigationCoordinator: coordinator,
             videoModel: videoModel,
-            shortLinks: CommentShortLinkResolution(),
+            linkResolution: CommentLinkResolution(),
             seekPlayback: { recorder.seeks.append("\($0)@\($1)") },
             openURL: { recorder.open($0) }
         )

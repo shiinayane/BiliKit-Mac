@@ -213,6 +213,8 @@ public enum CommentLinkTarget: Sendable, Equatable, Hashable {
     case member(CommentAuthor)
     /// 指向 UP 主空间的链接；只有 MID，名字与头像由空间层另行取得。
     case space(memberID: Int64)
+    /// 指向一条动态（含图文与专栏）的链接；只有动态 ID，点击后按 ID 读出这条动态再打开详情页。
+    case dynamic(DynamicID)
     /// b23.tv 短链；点击后才解析出真正的去向，解析失败时按外链打开原短链。
     case shortLink(CommentExternalLinkReference)
     /// 其他 HTTPS 外链；只在用户点击后经公开 HTTPS 复核交给系统打开。

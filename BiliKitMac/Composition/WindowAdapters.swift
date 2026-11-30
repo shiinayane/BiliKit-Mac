@@ -148,7 +148,8 @@ extension WindowAdapters {
         let commentAssetResolver = BiliCommentAssetResolver()
         let commentLinkRouting = CommentLinkRouting(
             linkResolver: BiliCommentLinkResolver(),
-            shortLinkResolver: BiliShortLinkResolver()
+            shortLinkResolver: BiliShortLinkResolver(),
+            dynamicItems: DynamicItemUseCase(repository: BiliDynamicFeedRepository(client: api))
         )
         return WindowAdapters(
             feedRepository: contentRepository,

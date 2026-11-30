@@ -78,10 +78,10 @@ struct CommentJumpURLPayload: Decodable, Sendable {
     }
 }
 
-/// 把评论与简介里的链接地址分成站内视频、UP 主空间、b23.tv 短链与其他 HTTPS 外链。
+/// 把评论与简介里的链接地址分成站内视频、UP 主空间、动态、b23.tv 短链与其他 HTTPS 外链。
 ///
 /// 只接受 HTTPS 且不带 userinfo 的地址（协议相对地址补 `https:`）。站内目标按未解码的 host 与 path
-/// 精确匹配，不带端口；BVID 原样校验或由 av 号本地换算，空间只认正整数 MID；形状不符时不猜测，
+/// 精确匹配，不带端口；BVID 原样校验或由 av 号本地换算，空间只认正整数 MID，动态只认校验过的动态 ID；形状不符时不猜测，
 /// 按外链处理（见 SECURITY-MODEL §4）。
 enum CommentRemoteLink {
     /// 搜索词链接的关键词：正文里这段文字按搜索规则规范化；为空或超过长度上限时不生成链接。
@@ -98,6 +98,8 @@ enum CommentRemoteLink {
         "www.bilibili.com", "m.bilibili.com", "bilibili.com"
     ]
     private static let spaceHost = "space.bilibili.com"
+    /// 动态页的主机：`t.bilibili.com/<id>`；图文与专栏另在视频页的主机上以 `/opus/<id>` 出现，手机版还有 `/dynamic/<id>`。
+    private static let dynamicHost = "t.bilibili.com"
     /// 空间里与应用内空间层（投稿列表）对应的子页面；合集、收藏夹、动态等其他子页面交给浏览器。
     private static let spaceVideoListPaths: Set<[String]> = [[], ["video"], ["upload", "video"]]
 
@@ -160,6 +162,9 @@ enum CommentRemoteLink {
                 startSeconds: positiveQueryInteger("t", in: components)
             )
         }
+        if let dynamicID = dynamicID(host: host, parts: parts) {
+            return .dynamic(dynamicID)
+        }
         let memberID: Int64?
         if host == spaceHost, let first = parts.first,
             spaceVideoListPaths.contains(Array(parts.dropFirst()))
@@ -171,6 +176,24 @@ enum CommentRemoteLink {
             memberID = nil
         }
         return memberID.map { .space(memberID: $0) }
+    }
+
+    /// 动态地址里的动态 ID：只认 `t.bilibili.com/<id>`、视频页主机上的 `/opus/<id>` 与手机版的 `/dynamic/<id>`。
+    ///
+    /// ID 须通过 `DynamicID` 校验；query 与 fragment（如评论定位 `#reply…`）不读。专栏的 `read/cv…` 编号不是动态 ID，
+    /// 按外链处理。
+    private static func dynamicID(host: String, parts: [String]) -> DynamicID? {
+        let id: String?
+        if host == dynamicHost, parts.count == 1 {
+            id = parts[0]
+        } else if videoHosts.contains(host), parts.count == 2, parts[0] == "opus" {
+            id = parts[1]
+        } else if host == "m.bilibili.com", parts.count == 2, parts[0] == "dynamic" {
+            id = parts[1]
+        } else {
+            id = nil
+        }
+        return id.flatMap(DynamicID.init(rawValue:))
     }
 
     /// 视频号：`BV…` 原样校验；`av…` 在本地换算为 BV 号。

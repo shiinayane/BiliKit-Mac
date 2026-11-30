@@ -57,7 +57,7 @@ struct AppRootView: View {
             playerContent: playerContent,
             commentAssetURLResolver: window.commentAssetURLResolver,
             commentLinkRouter: window.commentLinkRouter,
-            commentShortLinks: window.commentShortLinks,
+            commentLinkResolution: window.commentLinkResolution,
             commentImagePreview: window.commentImagePreview,
             seekPlayback: window.seekPlayback,
             imagePipeline: window.imagePipeline,
@@ -244,7 +244,7 @@ struct AppRootView: View {
 
     private func applyCommentActivation(aid: Int64?) async {
         // 短链属于上一个视频的简介或评论：视频变化时取消在途解析。
-        window.commentShortLinks.cancel()
+        window.commentLinkResolution.cancel()
         guard let aid else {
             commentsModel.reset()
             return

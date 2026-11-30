@@ -169,6 +169,16 @@ struct DynamicFeedRepositoryStub: DynamicFeedRepository {
     }
 }
 
+/// 按 ID 读单条动态 port 的唯一测试替身：`items` 里有的返回那条，其余按未登录失败（链接据此回到浏览器）。
+struct DynamicItemRepositoryStub: DynamicItemRepository {
+    var items: [DynamicID: DynamicItem] = [:]
+
+    func item(id: DynamicID) async throws -> DynamicItem {
+        guard let item = items[id] else { throw ContentApplicationError.authenticationRequired }
+        return item
+    }
+}
+
 /// 专栏正文 port 的唯一测试替身：恒为旧格式（App 测试不经过阅读栏的排版）。
 struct DynamicArticleRepositoryStub: DynamicArticleRepository {
     func article(id: DynamicID) async throws -> DynamicArticleReading {

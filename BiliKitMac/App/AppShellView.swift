@@ -44,7 +44,7 @@ struct AppShellView: View {
     let playerContent: AnyView
     let commentAssetURLResolver: CommentAssetURLResolver
     let commentLinkRouter: CommentLinkRouter
-    let commentShortLinks: CommentShortLinkResolution
+    let commentLinkResolution: CommentLinkResolution
     /// 窗口的评论图片预览面板；窗口换页（换视频、退出播放、离开动态页）时关闭，关窗时由窗口组装关闭。
     let commentImagePreview: NativeCommentImagePreviewPresenter
     let seekPlayback: @MainActor (_ bvid: String, _ seconds: Int) -> Void
@@ -566,7 +566,7 @@ struct AppShellView: View {
         CommentLinkOpener(
             navigationCoordinator: navigationCoordinator,
             videoModel: videoModel,
-            shortLinks: commentShortLinks,
+            linkResolution: commentLinkResolution,
             seekPlayback: seekPlayback,
             openURL: { openURL($0) }
         )

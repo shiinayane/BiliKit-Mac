@@ -1,4 +1,5 @@
 import BiliAPI
+import BiliApplication
 import BiliVideoDetailFeature
 import Foundation
 import Testing
@@ -6,13 +7,18 @@ import Testing
 @testable import BiliKit
 @testable import BiliModels
 
-/// 评论链接目标翻译成 App 路由：视频链接与时间戳带上分 P 与起播秒数，短链给出解析闭包并以原地址兜底。
+/// 评论链接目标翻译成 App 路由：视频链接与时间戳带上分 P 与起播秒数，短链给出解析闭包并以原地址兜底，动态链接
+/// 先按 ID 读出条目、读不到时以动态的网页地址兜底。
 @Suite(.timeLimit(.minutes(1)))
 @MainActor
 struct CommentLinkRoutingTests {
     private let routing = CommentLinkRouting(
         linkResolver: BiliCommentLinkResolver(),
-        shortLinkResolver: BiliShortLinkResolver()
+        shortLinkResolver: BiliShortLinkResolver(),
+        dynamicItems: DynamicItemUseCase(
+            repository: DynamicItemRepositoryStub(items: [dynamicItem(id: 7).id: dynamicItem(id: 7)]
+            )
+        )
     )
 
     @Test
@@ -54,7 +60,7 @@ struct CommentLinkRoutingTests {
     func shortLinksResolveBeforeOpening() async throws {
         let url = try #require(URL(string: "https://example.invalid/short"))
         guard
-            case .shortLink(let resolve, let webFallback) = routing.route(
+            case .resolving(let resolve, let webFallback) = routing.route(
                 for: .shortLink(CommentExternalLinkReference(remoteURL: url))
             )
         else {
@@ -64,12 +70,31 @@ struct CommentLinkRoutingTests {
         #expect(webFallback == url)
         #expect(await resolve() == nil)
     }
+
+    /// 动态链接按 ID 读出条目再打开详情；读不到（未登录、失败）时解析为空，回退到 `t.bilibili.com` 上的网页地址。
+    @Test(arguments: [(Int64(7), true), (8, false)])
+    func dynamicLinksReadTheItemOrFallBackToItsWebPage(id: Int64, isReadable: Bool) async throws {
+        let dynamicID = try #require(DynamicID(rawValue: String(id)))
+        guard
+            case .resolving(let resolve, let webFallback) = routing.route(for: .dynamic(dynamicID))
+        else {
+            Issue.record("动态链接应先读出条目再打开")
+            return
+        }
+        #expect(webFallback?.absoluteString == "https://t.bilibili.com/\(id)")
+        let resolved = await resolve()
+        if case .dynamicDetail(let item) = resolved {
+            #expect(isReadable && item.id == dynamicID)
+        } else {
+            #expect(!isReadable && resolved == nil)
+        }
+    }
 }
 
 /// 短链解析只打开最后一次点击的结果：新的点击或取消之后，在途解析即使返回了路由也不再打开。
 @Suite(.timeLimit(.minutes(1)))
 @MainActor
-struct CommentShortLinkResolutionTests {
+struct CommentLinkResolutionTests {
     /// 新的点击取消上一个在途解析，只打开最后一次的结果。
     ///
     /// 被取消的解析在取消后仍返回路由；等它的任务结束（捕获的闭包被释放）再断言，证明靠的是取消后的
@@ -78,7 +103,7 @@ struct CommentShortLinkResolutionTests {
     func aNewClickCancelsTheResolutionInFlight() async throws {
         let first = try #require(URL(string: "https://www.bilibili.com/read/cv1"))
         let second = try #require(URL(string: "https://www.bilibili.com/read/cv2"))
-        let resolution = CommentShortLinkResolution()
+        let resolution = CommentLinkResolution()
         let (released, release) = AsyncStream<Void>.makeStream()
         var opened: [URL?] = []
 
@@ -108,7 +133,7 @@ struct CommentShortLinkResolutionTests {
     @Test
     func cancelStopsTheResolutionInFlight() async throws {
         let url = try #require(URL(string: "https://www.bilibili.com/read/cv1"))
-        let resolution = CommentShortLinkResolution()
+        let resolution = CommentLinkResolution()
         let (released, release) = AsyncStream<Void>.makeStream()
         var openCount = 0
 
@@ -141,7 +166,7 @@ struct CommentShortLinkResolutionTests {
 }
 
 /// 被释放时发出信号：用来等到一个任务结束、它捕获的闭包随之释放。
-private final class ReleaseSignal: Sendable {
+final class ReleaseSignal: Sendable {
     private let continuation: AsyncStream<Void>.Continuation
 
     init(_ continuation: AsyncStream<Void>.Continuation) {

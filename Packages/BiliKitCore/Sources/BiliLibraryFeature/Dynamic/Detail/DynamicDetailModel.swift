@@ -141,7 +141,9 @@ public enum DynamicArticleState: Equatable {
 
 extension DynamicItem {
     /// 点开这条动态时进应用内的详情页：要有评论区（专栏的正文另读，见 `DynamicDetailModel`）。
-    var opensDetailPage: Bool {
+    ///
+    /// 卡片网格与 App 的动态链接（`CommentLinkOpener`）都按它决定进详情页还是在浏览器中打开。
+    public var opensDetailPage: Bool {
         commentSubject != nil
     }
 

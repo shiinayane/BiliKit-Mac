@@ -13,7 +13,7 @@ public struct DynamicID: Sendable, Hashable {
     }
 
     /// 动态的网页地址 `https://t.bilibili.com/<id>`：在本地只用校验过的十进制数字拼出，主机固定，不取接口给的跳转地址；
-    /// 卡片的「在浏览器中打开」「拷贝链接」与动态详情页上线前的点卡片都经这里（见 SECURITY-MODEL §4）。
+    /// 卡片的「在浏览器中打开」「拷贝链接」、没有评论区的动态与动态链接在应用内打不开时的回退都经这里（见 SECURITY-MODEL §4）。
     public var webPageURL: URL? {
         URL(string: "https://t.bilibili.com/" + rawValue)
     }
