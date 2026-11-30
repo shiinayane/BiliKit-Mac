@@ -133,10 +133,9 @@ struct CommentLinkOpenerTests {
         #expect(unresolved == shortURL)
     }
 
-    /// 动态链接读出的条目有评论区时压一层详情页，没有时在浏览器中打开它的网页地址；解析期间用户换了页面，迟到的
-    /// 结果不再打开。
+    /// 动态链接读出的条目有评论区时压一层详情页，没有时在浏览器中打开它的网页地址。
     @Test
-    func dynamicLinksOpenTheDetailPageUnlessTheUserMovedOn() async throws {
+    func dynamicLinksOpenTheDetailPageOrTheBrowser() throws {
         let harness = OpenerHarness(fixture: fixture)
         let item = dynamicItem(id: 7)
 
@@ -151,6 +150,12 @@ struct CommentLinkOpenerTests {
         )
         harness.opener.open(.dynamicDetail(withoutComments))
         #expect(harness.recorder.openedURLs.map(\.absoluteString) == ["https://t.bilibili.com/8"])
+    }
+
+    /// 解析期间用户离开了点击时所在的页面，迟到的结果不再打开；从来源根页点的链接，换来源、换账户或进出一页后也一样。
+    @Test(arguments: Departure.allCases)
+    func resolvedLinksAreDroppedOnceTheUserMovesOn(_ departure: Departure) async {
+        let harness = OpenerHarness(fixture: fixture)
 
         // 解析在页面换了之后才返回；等解析任务结束（捕获的闭包被释放）再断言，证明靠的是页面检查而不是还没回来。
         let (gate, finishGate) = AsyncStream<Void>.makeStream()
@@ -167,12 +172,35 @@ struct CommentLinkOpenerTests {
                 )
             )
         }
-        harness.coordinator.openSearchPage(keyword: "别处")
+        departure.leave(harness.coordinator, item: dynamicItem(id: 7))
         finishGate.finish()
         var iterator = released.makeAsyncIterator()
         await iterator.next()
 
-        #expect(harness.recorder.openedURLs.count == 1)
+        #expect(harness.recorder.openedURLs.isEmpty)
+    }
+
+    /// 从来源根页点了链接之后、解析回来之前用户做的事。
+    enum Departure: CaseIterable {
+        case pushSearchPage
+        case switchSource
+        case switchAccount
+        case openAndCloseDetail
+
+        @MainActor
+        func leave(_ coordinator: AppNavigationCoordinator, item: DynamicItem) {
+            switch self {
+            case .pushSearchPage:
+                coordinator.openSearchPage(keyword: "别处")
+            case .switchSource:
+                coordinator.selectedTab = .popular
+            case .switchAccount:
+                coordinator.closePlaybackForAuthenticationChange()
+            case .openAndCloseDetail:
+                coordinator.openDynamicDetail(item)
+                coordinator.goBack()
+            }
+        }
     }
 }
 

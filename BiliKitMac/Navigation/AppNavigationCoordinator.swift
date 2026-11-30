@@ -115,8 +115,15 @@ final class AppNavigationCoordinator {
     private(set) var history: [AppHistoryEntry] = [] {
         didSet {
             if history.isEmpty, !recentlyWatched.isEmpty { recentlyWatched.removeAll() }
+            if history.map(\.id) != oldValue.map(\.id) { navigationGeneration &+= 1 }
         }
     }
+    /// 导航代次：历史栈的页面组成变化（压一层、返回）与每次清空历史（换来源、侧栏换行、账户变化、关窗，已在根页时也算）
+    /// 时递增。
+    ///
+    /// 延后的导航（`CommentLinkOpener` 解析短链与动态链接）开始时记下、结果回来时比对，不同就丢弃：只看栈顶分不出根页之间
+    /// 的切换。原地替换栈顶不递增，它经同一个解析 owner 开始，会先取消在途的那次。
+    @ObservationIgnored private(set) var navigationGeneration: UInt64 = 0
     /// 「刚才看过」：这一段历史里离开过的视频（被另一个视频取代，或经「返回」离开），最近离开的在前，按 BVID 去重，
     /// 不含正在播放的这个。
     ///
@@ -570,6 +577,7 @@ final class AppNavigationCoordinator {
 
     /// 清空历史并立即停止活视频。
     private func closePlayback() {
+        navigationGeneration &+= 1
         completePendingStop()
         guard !history.isEmpty || liveIntent != nil else { return }
         history.removeAll()

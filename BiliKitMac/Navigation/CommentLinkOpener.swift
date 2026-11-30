@@ -22,8 +22,8 @@ struct CommentLinkOpener {
     /// 按路由执行一次点击。
     ///
     /// 空间链接在侧栏空间层打开。短链与动态链接先由窗口级 owner 解析，解析出的路由再走这里一次，
-    /// 解析不出时打开原短链或动态的网页地址；解析期间用户离开了点击时所在的页面（栈顶换了一项，含切换账户清空历史）
-    /// 时什么都不做，免得把用户从新页面带走。时间戳与指向正在播放分 P 的 `t=` 直接跳转，不经过导航去重，
+    /// 解析不出时打开原短链或动态的网页地址；解析期间用户离开了点击时所在的页面（导航代次变了：压一层、返回、换来源或
+    /// 账户，从根页点的也算）时什么都不做，免得把用户从新页面带走。时间戳与指向正在播放分 P 的 `t=` 直接跳转，不经过导航去重，
     /// 同一个时间点可以反复点。带分 P 序号的时间戳与官方网页评论区一样跳到当前视频的那个分 P：
     /// 按同视频的分 P 链接处理，正是正在播的分 P 时原地跳转，否则切到那个分 P 并从该秒数起播。
     /// 没有播放时时间戳什么都不做。
@@ -57,9 +57,9 @@ struct CommentLinkOpener {
         case .web(let url):
             openURL(url)
         case .resolving(let resolve, let webFallback):
-            let origin = navigationCoordinator.history.last?.id
+            let origin = navigationCoordinator.navigationGeneration
             linkResolution.start(resolve) { resolved in
-                guard navigationCoordinator.history.last?.id == origin else { return }
+                guard navigationCoordinator.navigationGeneration == origin else { return }
                 open(resolved ?? webFallback.map(CommentLinkRoute.web))
             }
         case nil:
