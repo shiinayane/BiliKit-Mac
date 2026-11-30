@@ -16,7 +16,8 @@ struct LibraryVideoCardMenuTests {
     func playableCardsOfferTheirWatchLaterActionAndVideoLinks() throws {
         let cases: [(NativeVideoCardPresentation, NativeVideoCardMenu.WatchLaterAction, String)] = [
             (
-                WatchHistoryCardPresentation(item: item("BV1History")).nativeCard, .add,
+                try #require(WatchHistoryCardPresentation(item: item("BV1History"))).nativeCard,
+                .add,
                 VideoCardMenuText.addToWatchLater
             ),
             (

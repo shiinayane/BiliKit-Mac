@@ -14,11 +14,13 @@ public struct BiliWatchHistoryRepository: WatchHistoryRepository, ArticleReadHis
     }
 
     public func watchHistory(
+        _ query: WatchHistoryQuery,
         after continuation: WatchHistoryContinuation?,
         pageSize: Int
     ) async throws -> WatchHistoryPage {
         do {
             return try await client.watchHistory(
+                query,
                 after: continuation,
                 pageSize: pageSize
             )

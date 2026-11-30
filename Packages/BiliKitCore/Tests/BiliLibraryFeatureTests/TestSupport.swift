@@ -76,15 +76,19 @@ func emptyPagesEnding(
     }
 }
 
+/// 列表模型的游标：只列视频的这一页位置。
+func videoRequest(_ continuation: WatchHistoryContinuation) -> WatchHistoryRequest {
+    WatchHistoryRequest(query: WatchHistoryQuery(filter: .video), continuation: continuation)
+}
+
 func item(_ bvid: String) -> WatchHistoryItem {
     WatchHistoryItem(
-        bvid: bvid,
+        id: bvid,
         title: "手写历史条目",
         coverURL: nil,
         owner: VideoOwner(id: 1, name: "测试作者"),
-        progressSeconds: 10,
-        durationSeconds: 100,
-        viewedAt: Date(timeIntervalSince1970: 1_700_000_000)
+        viewedAt: Date(timeIntervalSince1970: 1_700_000_000),
+        content: .video(bvid: bvid, progressSeconds: 10, durationSeconds: 100, firstPageCID: nil)
     )
 }
 
@@ -108,6 +112,7 @@ actor HistoryRepositoryStub: WatchHistoryRepository {
     }
 
     func watchHistory(
+        _ query: WatchHistoryQuery,
         after continuation: WatchHistoryContinuation?,
         pageSize: Int
     ) async throws -> WatchHistoryPage {

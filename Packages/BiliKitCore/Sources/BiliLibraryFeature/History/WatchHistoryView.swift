@@ -32,14 +32,14 @@ public struct WatchHistoryView: View {
         LibraryVideoListView(
             model: model,
             text: text,
-            card: { WatchHistoryCardPresentation(item: $0).nativeCard },
+            card: { WatchHistoryCardPresentation(item: $0)?.nativeCard },
             watchLaterAction: .add,
             accountState: accountState,
             gridHost: gridHost,
             onSelect: { bvid in
                 onSelect(
                     bvid,
-                    model.state.loadedItems.first(where: { $0.bvid == bvid })?.firstPageCID
+                    model.state.loadedItems.first(where: { $0.id == bvid })?.firstPageCID
                 )
             },
             onPresentAuthentication: onPresentAuthentication

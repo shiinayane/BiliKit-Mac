@@ -77,6 +77,7 @@ struct AccountReadAuthorizationCompositionTests {
                 "/x/web-interface/archive/relation",
                 "/x/web-interface/card",
                 "/x/web-interface/history/cursor",
+                "/x/web-interface/history/search",
                 "/x/web-interface/popular",
                 "/x/web-interface/wbi/search/type",
                 "/x/web-interface/wbi/view"

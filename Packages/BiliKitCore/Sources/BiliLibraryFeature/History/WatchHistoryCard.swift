@@ -19,26 +19,30 @@ public struct WatchHistoryCardPresentation: Sendable, Equatable {
     public let footerTrailingSymbolName: String?
     public let accessibilityLabel: String
 
-    public init(item: WatchHistoryItem, locale: Locale = InterfaceLocale.current) {
+    /// 只映射稿件；其他条目为 nil。
+    public init?(item: WatchHistoryItem, locale: Locale = InterfaceLocale.current) {
+        guard case .video(let bvid, let progressSeconds, let durationSeconds, _) = item.content,
+            let owner = item.owner
+        else { return nil }
         let progress = LibraryCardFormatting.progress(
-            progressSeconds: item.progressSeconds,
-            durationSeconds: item.durationSeconds,
+            progressSeconds: progressSeconds,
+            durationSeconds: durationSeconds,
             locale: locale
         )
         let viewedAt = LibraryCardFormatting.timestamp(item.viewedAt, locale: locale)
-        bvid = item.bvid
+        self.bvid = bvid
         title = item.title
         coverURL = BiliImageThumbnail.url(item.coverURL, size: .videoCover)
-        avatarURL = BiliImageThumbnail.url(item.owner.avatarURL, size: .avatar)
-        showsAvatar = item.owner.avatarURL != nil
+        avatarURL = BiliImageThumbnail.url(owner.avatarURL, size: .avatar)
+        showsAvatar = owner.avatarURL != nil
         progressText = progress
-        footerLeadingText = item.owner.name
+        footerLeadingText = owner.name
         footerTrailingText = viewedAt
         footerTrailingSymbolName = item.device.map(WatchHistoryCardFormatting.symbolName)
         accessibilityLabel = ListFormatter.localizedString(
             byJoining: [
                 item.title,
-                item.owner.name,
+                owner.name,
                 LibraryFeatureStrings.localized("观看进度 \(progress)", locale: locale),
                 viewedAt
             ]

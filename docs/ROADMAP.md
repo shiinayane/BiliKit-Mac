@@ -130,7 +130,7 @@ target）、稍后再看、收藏夹、加载状态、视频卡片菜单、稍�
 
 | 排期 | 用户结果 | 开始前先确认 |
 | --- | --- | --- |
-| 专栏进入观看历史 | 登录后在阅读栏读到专栏正文时记入 B 站观看历史；观看历史页工具栏「全部／视频／专栏」，专栏卡片点开进阅读栏；工具栏搜索框在当前分类里按标题搜观看历史 | 实测已定：`POST /x/v2/history/report`（表单 `aid` 是 cv 号、`type=5`，`csrf` 在正文，Referer 与 Origin 是 www）发出后专栏历史立即出现这一篇（`business=article`），只读 `article/view` 或 `opus/detail` 不留历史；只为评论区 type 12 的专栏（有 cv 号）上报，阅读栏读到正文后报一次，未登录不报，失败不提示、不重试。历史列表 `type=all／archive／article` 分别是全部、视频与专栏（服务端另有直播一类，不做）；专栏条目的 `oid` 是 cv 号、封面在 `covers`，带作者名、头像与 mid，点开按 cv 号查出动态 ID 进阅读栏，查不到时在浏览器中打开；「全部」里还有番剧等条目，显示为标明原因的不可用卡片。历史搜索 `history/search` 必须带 `business`（`all／archive／article`，跟随当前分类），按 `pn` 翻页、给 `has_more` 与总数，没有结果的页 `list` 为 null。首页推荐：iPad 与 iPhone 两种身份实测一百五十多张卡片里没有专栏，首页不做。写入是新的账户写操作：写授权器加封闭 schema（SECURITY-MODEL §3），自动发出、不经写入结果提示，与观看进度上报同类。待确认：文集（`article-list`）条目的形态 |
+| 专栏进入观看历史 | 登录后在阅读栏读到专栏正文时记入 B 站观看历史；观看历史页工具栏「全部／视频／专栏」，专栏卡片点开进阅读栏；工具栏搜索框在当前分类里按标题搜观看历史 | 实测已定：`POST /x/v2/history/report`（表单 `aid` 是 cv 号、`type=5`，`csrf` 在正文，Referer 与 Origin 是 www）发出后专栏历史立即出现这一篇（`business=article`），只读 `article/view` 或 `opus/detail` 不留历史；只为评论区 type 12 的专栏（有 cv 号）上报，阅读栏读到正文后报一次，未登录不报，失败不提示、不重试。历史列表 `type=all／archive／article` 分别是全部、视频与专栏（服务端另有直播一类，不做）；专栏条目的 `oid` 是 cv 号、封面在 `covers`，带作者名、头像与 mid，点开按 cv 号查出动态 ID 进阅读栏，查不到时在浏览器中打开；「全部」里还有番剧等条目，显示为标明原因的不可用卡片。历史搜索 `history/search` 必须带 `business`（`all／archive／article`，跟随当前分类），按 `pn` 翻页、给 `has_more` 与总数，没有结果的页 `list` 为 null。首页推荐：iPad 与 iPhone 两种身份实测一百五十多张卡片里没有专栏，首页不做。写入是新的账户写操作：写授权器加封闭 schema（SECURITY-MODEL §3），自动发出、不经写入结果提示，与观看进度上报同类。文集（`article-list`，只有接口文档的样例）按上次读到的那一篇（`cid` 是它的 cv 号）打开，直播等显示为「不支持」的不可用卡片 |
 
 ## 候选（未排期，不构成实施授权）
 

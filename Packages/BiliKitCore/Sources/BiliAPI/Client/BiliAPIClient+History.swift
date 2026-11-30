@@ -3,43 +3,96 @@ import BiliModels
 import BiliNetworking
 import Foundation
 
-/// 观看历史 cursor 读取与观看进度写入（heartbeat）。
+/// 观看历史的列出与搜索、读过的专栏记入历史，与观看进度写入（heartbeat）。
 extension BiliAPIClient {
     /// 历史接口一页可请求的最大条数，超出按无效请求在发请求前拒绝。
     ///
     /// 调大前要先确认接口仍按请求的条数返回，否则“本页条数少于每页条数即到底”的判断会提前停止翻页。
     private static let maximumWatchHistoryPageSize = 30
 
+    /// 观看历史的一页：关键词为空时按时间列出 `query` 的分类（`history/cursor`，沿接口给的游标翻页），不为空时在这个
+    /// 分类里搜索（`history/search`，按页码翻页，服务端一页的条数固定，`pageSize` 只校验范围）。
+    ///
+    /// continuation 只在产生它的那种读取里有效：两种令牌的编码键不同，拿错的、损坏的与超长的关键词都在发请求前按无效
+    /// 请求失败。
     public func watchHistory(
+        _ query: WatchHistoryQuery = WatchHistoryQuery(),
         after continuation: WatchHistoryContinuation? = nil,
         pageSize: Int
     ) async throws -> WatchHistoryPage {
         guard (1...Self.maximumWatchHistoryPageSize).contains(pageSize) else {
             throw BiliAPIError.invalidRequest
         }
+        if query.keyword.isEmpty {
+            return try await listWatchHistory(query.filter, after: continuation, pageSize: pageSize)
+        }
+        return try await searchWatchHistory(query, after: continuation)
+    }
+
+    private func listWatchHistory(
+        _ filter: WatchHistoryFilter,
+        after continuation: WatchHistoryContinuation?,
+        pageSize: Int
+    ) async throws -> WatchHistoryPage {
         let cursor: WatchHistoryCursorPayload
         if let continuation {
             cursor = try WatchHistoryCursorPayload(continuation)
         } else {
             cursor = .initial
         }
-        // 只请求稿件（`type=archive`，网页历史的「视频」分页）：直播、专栏等条目字段不全，混在页里会让整页解码失败，
-        // 也会让一页里的稿件变少。映射时仍只认 `business == archive`。
+        // `type` 是网页历史的分页：all（全部）、archive（视频）、article（专栏）；行按 `business` 映射，「全部」里的番剧等
+        // 是不可用条目。
         let payload: WatchHistoryPayload = try await get(
             url: try endpoint(
                 path: BiliAccountReadPath.watchHistory,
                 queryItems: [
-                    URLQueryItem(name: "type", value: "archive"),
+                    URLQueryItem(name: "type", value: Self.watchHistoryCategory(filter)),
                     URLQueryItem(name: "max", value: String(cursor.maximum)),
                     URLQueryItem(name: "view_at", value: String(cursor.viewedAt)),
                     URLQueryItem(name: "business", value: cursor.business),
                     URLQueryItem(name: "ps", value: String(pageSize))
                 ]
             ),
-            referer: "https://www.bilibili.com/account/history",
+            referer: Self.watchHistoryReferer,
             access: .accountRead(missingCredential: .fail)
         )
         return try payload.model(pageSize: pageSize)
+    }
+
+    private func searchWatchHistory(
+        _ query: WatchHistoryQuery,
+        after continuation: WatchHistoryContinuation?
+    ) async throws -> WatchHistoryPage {
+        guard SearchText.normalized(query.keyword) == query.keyword,
+            SearchText.isWithinLimit(query.keyword)
+        else {
+            throw BiliAPIError.invalidRequest
+        }
+        let page = try continuation.map { try WatchHistorySearchPosition($0).page } ?? 1
+        let payload: WatchHistorySearchPayload = try await get(
+            url: try endpoint(
+                path: BiliAccountReadPath.watchHistorySearch,
+                queryItems: [
+                    URLQueryItem(name: "pn", value: String(page)),
+                    URLQueryItem(name: "keyword", value: query.keyword),
+                    URLQueryItem(name: "business", value: Self.watchHistoryCategory(query.filter))
+                ]
+            ),
+            referer: Self.watchHistoryReferer,
+            access: .accountRead(missingCredential: .fail)
+        )
+        return try payload.model(page: page)
+    }
+
+    private static let watchHistoryReferer = "https://www.bilibili.com/account/history"
+
+    /// 分类在两个接口里的同一组取值（列表的 `type`、搜索的 `business`）。
+    private static func watchHistoryCategory(_ filter: WatchHistoryFilter) -> String {
+        switch filter {
+        case .all: "all"
+        case .video: "archive"
+        case .article: "article"
+        }
     }
 
     /// 把读过的一篇专栏（`cv` 号）记入 `accountID` 的观看历史（见 `BiliAccountWritePath.articleReadHistory`）。

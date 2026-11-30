@@ -30,52 +30,29 @@ struct WatchHistoryCardFormattingTests {
         symbolName: String?
     ) {
         let locale = Locale(identifier: "zh-Hans")
-        let item = WatchHistoryItem(
-            bvid: "BV1HistoryDevice",
-            title: "历史卡片",
-            coverURL: nil,
-            owner: VideoOwner(id: 7, name: "历史作者"),
-            progressSeconds: 65,
-            durationSeconds: 600,
-            viewedAt: Self.fixedViewedAt,
-            device: device
-        )
+        let item = Self.video("BV1HistoryDevice", viewedAt: Self.fixedViewedAt, device: device)
         let presentation = WatchHistoryCardPresentation(item: item, locale: locale)
         let withoutDevice = WatchHistoryCardPresentation(
-            item: WatchHistoryItem(
-                bvid: item.bvid,
-                title: item.title,
-                coverURL: nil,
-                owner: item.owner,
-                progressSeconds: item.progressSeconds,
-                durationSeconds: item.durationSeconds,
-                viewedAt: item.viewedAt
-            ),
+            item: Self.video("BV1HistoryDevice", viewedAt: Self.fixedViewedAt, device: nil),
             locale: locale
         )
 
-        #expect(presentation.footerTrailingSymbolName == symbolName)
+        #expect(presentation?.footerTrailingSymbolName == symbolName)
         if let device {
             let spoken = WatchHistoryCardFormatting.deviceLabel(device, locale: locale)
-            #expect(presentation.accessibilityLabel.hasSuffix(spoken))
+            #expect(presentation?.accessibilityLabel.hasSuffix(spoken) == true)
         } else {
-            #expect(presentation.accessibilityLabel == withoutDevice.accessibilityLabel)
+            #expect(presentation?.accessibilityLabel == withoutDevice?.accessibilityLabel)
         }
     }
 
     @Test
     func loadedAndLoadingMoreProjectToTheSameStableSurface() {
-        let item = WatchHistoryItem(
-            bvid: "BV1HistorySurface",
-            title: "历史卡片",
-            coverURL: nil,
-            owner: VideoOwner(id: 7, name: "历史作者"),
-            progressSeconds: 65,
-            durationSeconds: 600,
-            viewedAt: .now
+        let item = Self.video("BV1HistorySurface", viewedAt: .now, device: nil)
+        let continuation = WatchHistoryRequest(
+            continuation: WatchHistoryContinuation(rawValue: "opaque")
         )
-        let continuation = WatchHistoryContinuation(rawValue: "opaque")
-        let loaded = LibraryVideoListLoadedSurface<WatchHistoryItem, WatchHistoryContinuation>(
+        let loaded = LibraryVideoListLoadedSurface<WatchHistoryItem, WatchHistoryRequest>(
             state: .loaded(
                 items: [item],
                 continuation: continuation,
@@ -83,11 +60,11 @@ struct WatchHistoryCardFormattingTests {
             ),
             requiresManualLoadMore: false
         )
-        let loadingMore = LibraryVideoListLoadedSurface<WatchHistoryItem, WatchHistoryContinuation>(
+        let loadingMore = LibraryVideoListLoadedSurface<WatchHistoryItem, WatchHistoryRequest>(
             state: .loadingMore(items: [item], continuation: continuation),
             requiresManualLoadMore: false
         )
-        let retry = LibraryVideoListLoadedSurface<WatchHistoryItem, WatchHistoryContinuation>(
+        let retry = LibraryVideoListLoadedSurface<WatchHistoryItem, WatchHistoryRequest>(
             state: .loaded(
                 items: [item],
                 continuation: continuation,
@@ -178,6 +155,27 @@ struct WatchHistoryCardFormattingTests {
         )
 
         #expect(timestamp(viewedAt, now: now) == expected)
+    }
+
+    private static func video(
+        _ bvid: String,
+        viewedAt: Date,
+        device: WatchHistoryDevice?
+    ) -> WatchHistoryItem {
+        WatchHistoryItem(
+            id: bvid,
+            title: "历史卡片",
+            coverURL: nil,
+            owner: VideoOwner(id: 7, name: "历史作者"),
+            viewedAt: viewedAt,
+            device: device,
+            content: .video(
+                bvid: bvid,
+                progressSeconds: 65,
+                durationSeconds: 600,
+                firstPageCID: nil
+            )
+        )
     }
 
     private func timestamp(_ date: Date, now: Date) -> String {

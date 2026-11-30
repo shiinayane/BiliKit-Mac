@@ -198,6 +198,7 @@ struct WatchHistoryRepositoryStub: WatchHistoryRepository {
     var error: ContentApplicationError?
 
     func watchHistory(
+        _ query: WatchHistoryQuery,
         after continuation: WatchHistoryContinuation?,
         pageSize: Int
     ) async throws -> WatchHistoryPage {

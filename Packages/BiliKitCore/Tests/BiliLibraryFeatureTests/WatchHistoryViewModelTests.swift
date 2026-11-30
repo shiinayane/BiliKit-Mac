@@ -94,7 +94,7 @@ struct WatchHistoryViewModelTests {
             model.state
                 == .loadingMore(
                     items: [item("BV1HistoryA1")],
-                    continuation: continuation
+                    continuation: videoRequest(continuation)
                 )
         )
         await model.waitForCurrentTask()
@@ -103,7 +103,7 @@ struct WatchHistoryViewModelTests {
             model.state
                 == .loaded(
                     items: [item("BV1HistoryA1")],
-                    continuation: continuation,
+                    continuation: videoRequest(continuation),
                     loadMoreError: .transportFailure
                 )
         )
@@ -161,7 +161,7 @@ struct WatchHistoryViewModelTests {
             model.state
                 == .loaded(
                     items: [item("BV1HistoryA1")],
-                    continuation: second,
+                    continuation: videoRequest(second),
                     loadMoreError: nil
                 )
         )
@@ -220,7 +220,7 @@ struct WatchHistoryViewModelTests {
             model.state
                 == .loaded(
                     items: [item("BV1HistoryA1")],
-                    continuation: manual,
+                    continuation: videoRequest(manual),
                     loadMoreError: .transportFailure
                 )
         )
@@ -342,7 +342,7 @@ struct WatchHistoryViewModelTests {
                 return
             }
             #expect(items.map(\.bvid) == ["BV1HistoryA1"])
-            #expect(continuation == token(1))
+            #expect(continuation == videoRequest(token(1)))
             #expect(model.refreshError == failure)
             #expect(model.paginationTailIdentity != nil)
             #expect(model.successfulReloadGeneration == 1)
@@ -388,7 +388,7 @@ struct WatchHistoryViewModelTests {
             Issue.record("刷新失败后历史状态不是 loaded")
             return
         }
-        #expect(continuation == manual)
+        #expect(continuation == videoRequest(manual))
     }
 
     /// 离开页面会取消原地刷新，保留条目、恢复刷新前的分页状态，并清掉刷新错误。
@@ -501,7 +501,7 @@ struct WatchHistoryViewModelTests {
             return
         }
         #expect(items.map(\.bvid) == ["BV1NewA", "BV1NewB"])
-        #expect(continuation == oldContinuation)
+        #expect(continuation == videoRequest(oldContinuation))
         #expect(error == nil)
     }
 
@@ -566,7 +566,7 @@ struct WatchHistoryViewModelTests {
                 model.state
                     == .loaded(
                         items: [item("BV1HistoryA1")],
-                        continuation: first,
+                        continuation: videoRequest(first),
                         loadMoreError: nil
                     )
             )
@@ -576,7 +576,7 @@ struct WatchHistoryViewModelTests {
                 model.state
                     == .loaded(
                         items: [item("BV1HistoryA1")],
-                        continuation: manual,
+                        continuation: videoRequest(manual),
                         loadMoreError: nil
                     )
             )

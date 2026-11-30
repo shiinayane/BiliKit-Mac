@@ -29,6 +29,7 @@ enum LiveAPIClients {
         BiliAccountReadPath.relatedVideos,
         BiliAccountReadPath.uploaderCard,
         BiliAccountReadPath.watchHistory,
+        BiliAccountReadPath.watchHistorySearch,
         BiliAccountReadPath.watchLater,
         BiliAccountReadPath.favoriteFolders,
         BiliAccountReadPath.videoRelation,
