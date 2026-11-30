@@ -11,14 +11,14 @@ import Observation
 ///
 /// `generation` 在换账户（`refresh` 带来另一账户或未登录）与开始读动态列表第一页（`beginFeedRead`）时递增：读取开始时记下，
 /// 结果回来时不同就丢弃，读列表之前发出、之后才回来的旧数与上一账户的数都不写回。列表读成功后 `finishFeedRead` 只在账户
-/// 未变时清零。读取失败不改显示（轮询失败不打扰用户，也不参与账户复核：凭据失效由别处的读取发现，换号时这里随之清空）。
+/// 未变时清零。读取失败不改显示（轮询失败不打扰用户，也不参与账户复核：凭据失效由别处的读取发现，换号时这里随之清空）；
+/// 被取消的读取不占用读取间隔。
 @MainActor
 @Observable
 public final class DynamicUnreadCounter {
-    /// 读列表第一页时记下的账户与代次；读成功后凭它清零。
+    /// 读列表第一页时记下的账户；读成功后账户没变才清零。
     public struct FeedRead: Sendable, Equatable {
         let accountID: Int64?
-        let generation: UInt64
     }
 
     /// 当前账户的新动态数；未登录、还没读到时为 nil。
@@ -60,10 +60,20 @@ public final class DynamicUnreadCounter {
         let now = clock.now
         if let lastReadStart, now - lastReadStart < minimumGap { return }
         isReading = true
+        let previousStart = lastReadStart
         lastReadStart = now
         let started = generation
         defer { isReading = false }
-        guard let number = try? await read(), number >= 0, generation == started else { return }
+        let number: Int
+        do {
+            number = try await read()
+        } catch {
+            // 被取消（发起读取的窗口关了）时什么也没读到：放回间隔，别的窗口下一次轮询照常读。读取失败仍占用间隔，
+            // 失败时不加快重试。
+            if error is CancellationError || Task.isCancelled { lastReadStart = previousStart }
+            return
+        }
+        guard number >= 0, generation == started else { return }
         count = number
     }
 
@@ -77,7 +87,7 @@ public final class DynamicUnreadCounter {
             return nil
         }
         generation &+= 1
-        return FeedRead(accountID: accountID, generation: generation)
+        return FeedRead(accountID: accountID)
     }
 
     /// 第一页读成功：服务端已清零，账户没变时本地也清零。

@@ -7,7 +7,7 @@ import Testing
 /// 固定侧栏新动态数的契约。
 ///
 /// 读了动态列表（「全部」或「视频」）就清零，清零之前发出的读取迟到回来不把旧数写回；换账户清空数值，上一账户读列表不能清零新账户的数；
-/// 登出不显示；角标在 0 时不显示，到上限及以上显示加号。
+/// 被取消的读取不占用读取间隔；登出不显示；角标在 0 时不显示，到上限及以上显示加号。
 @Suite(.timeLimit(.minutes(1)))
 @MainActor
 struct DynamicUnreadCounterTests {
@@ -53,6 +53,18 @@ struct DynamicUnreadCounterTests {
 
         await counter.refresh(for: .signedOut, minimumGap: .zero) { 7 }
         #expect(counter.count == nil)
+    }
+
+    /// 被取消的读取（发起它的窗口关了）没有读到数：不占用读取间隔，另一个窗口随后的读取照常发出。
+    @Test
+    func aCancelledReadDoesNotUseUpTheGap() async {
+        let counter = DynamicUnreadCounter()
+        await counter.refresh(for: Self.accountA, minimumGap: .seconds(600)) {
+            throw CancellationError()
+        }
+        await counter.refresh(for: Self.accountA, minimumGap: .seconds(600)) { 4 }
+
+        #expect(counter.count == 4)
     }
 
     @Test(arguments: [(0, nil), (5, "5"), (99, "99+"), (120, "99+")] as [(Int, String?)])
