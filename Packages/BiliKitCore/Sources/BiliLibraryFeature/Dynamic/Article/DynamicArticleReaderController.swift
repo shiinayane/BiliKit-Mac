@@ -48,6 +48,7 @@ final class DynamicArticleReaderController: NSObject, NSTextViewDelegate, NSLayo
         rootView.textView.delegate = self
         rootView.textView.layoutManager?.delegate = self
         rootView.viewportDidChange = { [weak self] in self?.viewportDidChange() }
+        rootView.scrollView.contentView.postsBoundsChangedNotifications = true
         scrollObservers.observeScrolling(of: rootView.scrollView) { [weak self] in
             self?.updatePictureLoads()
         }
@@ -85,6 +86,8 @@ final class DynamicArticleReaderController: NSObject, NSTextViewDelegate, NSLayo
     private func viewportDidChange() {
         guard !isTornDown, inputs != nil, let column else { return }
         rootView.applyInsets(column: column)
+        // 只变高（放大窗口、全屏）时不重排，新露出的图在这里开始加载。
+        updatePictureLoads()
         guard laidOutColumn != column, document == nil || !rootView.inLiveResize else { return }
         layOut(keepingPosition: document != nil)
     }

@@ -142,11 +142,11 @@ final class WindowComposition {
         let historyModel = WatchHistoryViewModel(
             useCase: WatchHistoryUseCase(repository: adapters.historyRepository)
         )
-        // 读过的专栏记入历史后，观看历史下次出现时原地刷新，刚读的那篇不用手动刷新。
+        // 读过的专栏记入历史后，观看历史里还没有这一篇时下次出现原地刷新，刚读的那篇不用手动刷新。
         let articleReadHistory = ArticleReadHistoryReporter(
             repository: adapters.articleReadHistoryRepository,
             accountID: { writableAccount()?.accountID },
-            onReported: historyModel.markNeedsReload
+            onReported: historyModel.articleWasRecorded(cv:)
         )
         self.articleReadHistory = articleReadHistory
         let uploaderSpace = UploaderSpaceViewModel(

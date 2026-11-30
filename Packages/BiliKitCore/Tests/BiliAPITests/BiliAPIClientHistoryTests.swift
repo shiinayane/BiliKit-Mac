@@ -101,8 +101,8 @@ struct BiliAPIClientHistoryTests {
         #expect(query?.contains(URLQueryItem(name: "type", value: type)) == true)
     }
 
-    /// 专栏的 `oid` 是 cv 号、封面在 `covers`；文集按上次读到的那一篇（`cid`）；直播等字段不全的行是不可用条目；缺
-    /// `history` 或标题的行跳过，不让整页失败。
+    /// 专栏的 `oid` 是 cv 号、封面在 `covers`；文集按上次读到的那一篇（`cid`）打开、ID 与单篇专栏不同；直播等字段不全
+    /// 的行是不可用条目；缺 `history` 或标题的行（含稿件）跳过，不让整页失败。
     @Test
     func historyMapsArticlesAndSkipsUnreadableRows() async throws {
         let transport = StubTransport(
@@ -118,6 +118,8 @@ struct BiliAPIClientHistoryTests {
                       {"title":"直播间","cover":"https://i0.hdslb.com/bfs/live/FIXTURE.jpg","author_name":"主播",
                        "view_at":1700000100,"history":{"oid":3001,"business":"live"}},
                       {"title":"缺身份的行","view_at":1700000050},
+                      {"title":"","author_name":"作者","author_mid":1,"view_at":1700000045,"progress":1,"duration":10,
+                       "history":{"bvid":"BV1HistoryBad","business":"archive"}},
                       {"title":"","view_at":1700000040,"history":{"oid":54000003,"business":"article"}}
                     ]}}
                     """#
@@ -128,7 +130,7 @@ struct BiliAPIClientHistoryTests {
 
         let page = try await client.watchHistory(WatchHistoryQuery(filter: .all), pageSize: 20)
 
-        #expect(page.items.map(\.id) == ["cv54000001", "cv54000002", "live:3001"])
+        #expect(page.items.map(\.id) == ["cv54000001", "article-list:900", "live:3001"])
         #expect(
             page.items.map(\.content) == [
                 .article(cv: 54_000_001), .article(cv: 54_000_002), .unavailable(.unsupported)
@@ -140,7 +142,7 @@ struct BiliAPIClientHistoryTests {
         )
         #expect(page.items[0].owner?.name == "作者甲")
         #expect(page.items[0].device == .web)
-        // 五行少于每页条数：到底。
+        // 六行少于每页条数：到底。
         #expect(page.continuation == nil)
     }
 
@@ -197,6 +199,22 @@ struct BiliAPIClientHistoryTests {
             )
         }
         #expect(transport.capturedRequests().count == 3)
+    }
+
+    /// 搜索词按 unreserved 编码：`+` 不能原样留在 query 里，服务端会把它当成空格。
+    @Test
+    func historySearchKeywordKeepsPlusSigns() async throws {
+        let transport = StubTransport(
+            responses: [jsonResponse(#"{"code":0,"data":{"has_more":false,"list":null}}"#)]
+        )
+        let client = BiliAPIClient(transport: transport, requestAuthorizer: StubAuthorizer())
+
+        _ = try await client.watchHistory(WatchHistoryQuery(keyword: "C++ 入门"), pageSize: 20)
+
+        let query = try #require(
+            transport.capturedRequests().first?.url.query(percentEncoded: true)
+        )
+        #expect(query.contains("keyword=C%2B%2B%20%E5%85%A5%E9%97%A8"))
     }
 
     /// 历史的观看设备按 `dt` 区分；缺失、未知取值或形状不对时没有设备，不影响整条历史。

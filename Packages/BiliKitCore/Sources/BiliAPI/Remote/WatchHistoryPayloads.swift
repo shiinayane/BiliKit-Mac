@@ -27,7 +27,7 @@ struct WatchHistoryPayload: Decodable, Sendable {
     }
 
     func model(pageSize: Int) throws -> WatchHistoryPage {
-        let items = try list.compactMap { try $0.value?.model() }
+        let items = list.compactMap { $0.value?.model() }
         let continuation: WatchHistoryContinuation?
         if list.count >= pageSize, let cursor {
             continuation = try cursor.continuation()
@@ -62,7 +62,7 @@ struct WatchHistorySearchPayload: Decodable, Sendable {
     }
 
     func model(page: Int) throws -> WatchHistoryPage {
-        let items = try list.compactMap { try $0.value?.model() }
+        let items = list.compactMap { $0.value?.model() }
         let continuation =
             hasMore && !list.isEmpty
             ? try WatchHistorySearchPosition(page: page + 1).continuation() : nil
@@ -163,10 +163,11 @@ struct WatchHistoryCursorPayload: Codable, Sendable {
 
 /// 历史的一条，按 `history.business` 映射为 `WatchHistoryItem`。
 ///
-/// - `archive`（稿件）：BVID 形状、标题、作者、观看时间或时长不合规时整页失败；进度为负（接口用 -1 表示已看完）按看完
-///   处理，并截到时长以内。
+/// - `archive`（稿件）：BVID 形状、标题、作者、观看时间或时长不合规时跳过这一行（与其他类型一致：「全部」是默认分类，
+///   一行坏数据整页失败的话，之后的历史都翻不到）；进度为负（接口用 -1 表示已看完）按看完处理，并截到时长以内。
 /// - `article`（专栏）：`oid` 是 cv 号，封面在 `covers`（`cover` 为空）；`article-list`（文集）的 `cid` 是上次读到的那一篇
-///   的 cv 号，按那一篇专栏处理。cv 号或标题缺失时跳过这一行。
+///   的 cv 号，按那一篇专栏打开，ID 按文集（`article-list:` 加文集 ID）取，不与单独读过的同一篇相撞。cv 号或标题缺失时
+///   跳过这一行。
 /// - `pgc`（番剧、影视，`badge` 是分类原文）、`cheese`（课程）、`live` 与其他：不可用条目，标题或观看时间缺失时跳过。
 struct WatchHistoryItemPayload: Decodable, Sendable {
     let title: String?
@@ -212,14 +213,15 @@ struct WatchHistoryItemPayload: Decodable, Sendable {
         history = try container.decode(WatchHistoryIdentityPayload.self, forKey: .history)
     }
 
-    func model() throws -> WatchHistoryItem? {
+    func model() -> WatchHistoryItem? {
         switch history.business {
         case "archive":
-            return try video()
+            return video()
         case "article":
             return history.oid.flatMap(article(cv:))
         case "article-list":
-            return history.lastPageID.flatMap(article(cv:))
+            guard let cv = history.lastPageID else { return nil }
+            return item(id: "article-list:\(history.oid ?? cv)", content: .article(cv: cv))
         case "pgc":
             let label = badge.flatMap { $0.isEmpty ? nil : $0 }
             return unavailable(.pgc(label: label))
@@ -230,7 +232,7 @@ struct WatchHistoryItemPayload: Decodable, Sendable {
         }
     }
 
-    private func video() throws -> WatchHistoryItem {
+    private func video() -> WatchHistoryItem? {
         guard let bvid = history.bvid,
             bvid.hasPrefix("BV"),
             bvid.count <= 24,
@@ -244,7 +246,7 @@ struct WatchHistoryItemPayload: Decodable, Sendable {
             let duration, duration >= 0,
             let progress
         else {
-            throw BiliAPIError.decodingFailed
+            return nil
         }
         let normalizedProgress =
             progress < 0

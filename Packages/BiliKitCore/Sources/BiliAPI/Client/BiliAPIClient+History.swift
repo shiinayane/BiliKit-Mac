@@ -69,14 +69,20 @@ extension BiliAPIClient {
             throw BiliAPIError.invalidRequest
         }
         let page = try continuation.map { try WatchHistorySearchPosition($0).page } ?? 1
+        // 关键词按 RFC 3986 unreserved 编码：`queryItems` 会保留 `+`，被服务端当成空格。
+        guard
+            let encodedQuery = URLQueryUnreservedEncoding.query([
+                ("pn", String(page)),
+                ("keyword", query.keyword),
+                ("business", Self.watchHistoryCategory(query.filter))
+            ])
+        else {
+            throw BiliAPIError.invalidRequest
+        }
         let payload: WatchHistorySearchPayload = try await get(
             url: try endpoint(
                 path: BiliAccountReadPath.watchHistorySearch,
-                queryItems: [
-                    URLQueryItem(name: "pn", value: String(page)),
-                    URLQueryItem(name: "keyword", value: query.keyword),
-                    URLQueryItem(name: "business", value: Self.watchHistoryCategory(query.filter))
-                ]
+                percentEncodedQuery: encodedQuery
             ),
             referer: Self.watchHistoryReferer,
             access: .accountRead(missingCredential: .fail)

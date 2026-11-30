@@ -1,5 +1,6 @@
 import BiliApplication
 import BiliModels
+import Foundation
 import Testing
 
 @testable import BiliLibraryFeature
@@ -47,5 +48,34 @@ struct WatchHistorySessionTests {
         #expect(session.appliedKeyword.isEmpty)
         #expect(session.searchDraft.isEmpty)
         #expect(session.filter == .article)
+    }
+
+    /// 读过的专栏记入历史后：列表里已有这一篇（从历史点开的）时不标记过期，回到历史不刷新、不回顶；列表里没有时标记，
+    /// 下次出现原地刷新。
+    @Test
+    func aRecordedArticleRefreshesHistoryOnlyWhenItIsNotListed() async throws {
+        let listed = WatchHistoryItem(
+            id: "cv5",
+            title: "专栏",
+            coverURL: nil,
+            owner: nil,
+            viewedAt: Date(timeIntervalSince1970: 1_700_000_000),
+            content: .article(cv: 5)
+        )
+        let page = WatchHistoryPage(items: [listed], continuation: nil)
+        let repository = HistoryRepositoryStub(results: Array(repeating: .success(page), count: 3))
+        let model = WatchHistoryViewModel(useCase: WatchHistoryUseCase(repository: repository))
+        model.loadIfNeeded()
+        await model.waitForCurrentTask()
+
+        model.articleWasRecorded(cv: 5)
+        model.loadIfNeeded()
+        await model.waitForCurrentTask()
+        #expect(await repository.queries.count == 1)
+
+        model.articleWasRecorded(cv: 6)
+        model.loadIfNeeded()
+        await model.waitForCurrentTask()
+        #expect(await repository.queries.count == 2)
     }
 }

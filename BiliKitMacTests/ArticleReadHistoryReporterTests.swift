@@ -12,12 +12,12 @@ struct ArticleReadHistoryReporterTests {
         let signedOut = ArticleReadHistoryReporter(
             repository: writes,
             accountID: { nil },
-            onReported: {}
+            onReported: { _ in }
         )
         let signedIn = ArticleReadHistoryReporter(
             repository: writes,
             accountID: { 7 },
-            onReported: {}
+            onReported: { _ in }
         )
 
         signedOut.report(cv: 5)

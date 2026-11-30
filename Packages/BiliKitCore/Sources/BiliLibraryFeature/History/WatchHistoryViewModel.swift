@@ -29,4 +29,12 @@ extension LibraryVideoListModel where Item == WatchHistoryItem, Cursor == WatchH
             }
         )
     }
+
+    /// 读过的专栏已经记入历史（App 的专栏阅读记录成功后调用）：列表里还没有这一篇时标记过期，下次出现原地刷新。
+    ///
+    /// 已经在列表里（多半是从历史点开的）时不动：服务端只是把它挪到最前，刷新会让回到历史的用户丢掉滚动位置、回到顶部。
+    public func articleWasRecorded(cv: Int64) {
+        guard !state.loadedItems.contains(where: { $0.content == .article(cv: cv) }) else { return }
+        markNeedsReload()
+    }
 }
