@@ -1,6 +1,6 @@
 import AppKit
 
-/// 侧栏文字的测量与段落样式：测量与显示共用同一段落样式（按字符换行，限行时尾部截断），保证测出的高度与
+/// 侧栏文字的测量与段落样式：测量与显示共用同一段落样式（按词换行，限行时尾部截断），保证测出的高度与
 /// 显示一致。
 @MainActor
 package enum NativePlaybackSidebarTextLayout {
@@ -42,6 +42,13 @@ package enum NativePlaybackSidebarTextLayout {
     /// 限行的文本容器在最后一行的截断方式；测量与文本视图共用。
     static let truncatingLineBreakMode = NSLineBreakMode.byTruncatingTail
 
+    /// 不限行时的换行方式（评论、动态正文与侧栏文字）；测量、段落样式与文本容器共用。
+    ///
+    /// 按词而不按字：中文每个字之间本来都能换行，排出来与按字相同；英文单词、版本号与网址不从中间拆开（网址在 `/`
+    /// 处断），系统的行首行尾规则也只在按词时生效，「，。？」不出现在行首、「《「」不留在行尾。超过一行宽的长词仍在
+    /// 行内断开，不溢出。代价是英文多的段落右边缘参差。
+    static let wrappingLineBreakMode = NSLineBreakMode.byWordWrapping
+
     static func singleLineWidth(_ text: String, font: NSFont) -> CGFloat {
         ceil((text as NSString).size(withAttributes: [.font: font]).width)
     }
@@ -52,7 +59,7 @@ package enum NativePlaybackSidebarTextLayout {
 
     static func paragraphStyle(maximumLines: Int?) -> NSParagraphStyle {
         let style = NSMutableParagraphStyle()
-        style.lineBreakMode = maximumLines == nil ? .byCharWrapping : .byTruncatingTail
+        style.lineBreakMode = maximumLines == nil ? wrappingLineBreakMode : truncatingLineBreakMode
         return style
     }
 
@@ -120,7 +127,10 @@ private final class NativePlaybackSidebarTextMeasurer {
             height: .greatestFiniteMagnitude
         )
         container.maximumNumberOfLines = maximumLines ?? 0
-        container.lineBreakMode = maximumLines == nil ? .byCharWrapping : .byTruncatingTail
+        container.lineBreakMode =
+            maximumLines == nil
+            ? NativePlaybackSidebarTextLayout.wrappingLineBreakMode
+            : NativePlaybackSidebarTextLayout.truncatingLineBreakMode
         storage.setAttributedString(
             NativePlaybackSidebarTextLayout.attributedText(
                 text,
@@ -149,7 +159,8 @@ private final class NativePlaybackSidebarTextMeasurer {
         container.maximumNumberOfLines = maximumLines ?? 0
         container.lineBreakMode =
             maximumLines == nil
-            ? .byCharWrapping : NativePlaybackSidebarTextLayout.truncatingLineBreakMode
+            ? NativePlaybackSidebarTextLayout.wrappingLineBreakMode
+            : NativePlaybackSidebarTextLayout.truncatingLineBreakMode
         storage.setAttributedString(attributedText)
         manager.ensureLayout(for: container)
         let height = ceil(manager.usedRect(for: container).height)

@@ -19,7 +19,8 @@ package final class NativePlaybackCommentTextView: NSTextView, NSTextViewDelegat
             textContainer.maximumNumberOfLines = maximumLines ?? 0
             textContainer.lineBreakMode =
                 maximumLines == nil
-                ? .byWordWrapping : NativePlaybackSidebarTextLayout.truncatingLineBreakMode
+                ? NativePlaybackSidebarTextLayout.wrappingLineBreakMode
+                : NativePlaybackSidebarTextLayout.truncatingLineBreakMode
         }
     }
     /// 为 true 时只有链接（含链接前的图标）接收鼠标，其余位置的点按交给下面的视图；评论正文为 false，可以选择文字。

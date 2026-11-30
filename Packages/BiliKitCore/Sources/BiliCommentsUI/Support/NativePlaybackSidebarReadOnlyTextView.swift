@@ -71,7 +71,10 @@ package final class NativePlaybackSidebarReadOnlyTextView: NSTextView, NSTextVie
     ) {
         let previousSelections = selectedRanges
         textContainer?.maximumNumberOfLines = maximumLines ?? 0
-        textContainer?.lineBreakMode = maximumLines == nil ? .byCharWrapping : .byTruncatingTail
+        textContainer?.lineBreakMode =
+            maximumLines == nil
+            ? NativePlaybackSidebarTextLayout.wrappingLineBreakMode
+            : NativePlaybackSidebarTextLayout.truncatingLineBreakMode
         let attributed = NativePlaybackSidebarTextLayout.attributedText(
             text.text,
             font: font,
