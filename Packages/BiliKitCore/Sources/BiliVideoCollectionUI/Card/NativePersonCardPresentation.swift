@@ -1,7 +1,7 @@
 import BiliUI
 import Foundation
 
-/// 人物卡片（关注列表）唯一消费的展示值：头像、名字、一行副标题与两个可选标记。
+/// 人物卡片（关注列表与搜索的用户）唯一消费的展示值：头像、名字、一行副标题与两个可选标记。
 ///
 /// Feature 决定副标题取认证说明还是签名，并给出标记的文案；本模块没有字符串目录，所以标记文案由调用方本地化后传入。
 /// renderer 不读取 endpoint model，也不推断任何业务状态。
@@ -52,7 +52,7 @@ package enum NativePersonCardKind: NativeGridCardKind {
 }
 
 extension CardGridGeometry {
-    /// 人物卡片网格（关注列表）；卡片高度固定，与宽度无关。
+    /// 人物卡片网格（关注列表与搜索的用户）；卡片高度固定，与宽度无关。
     static let person = CardGridGeometry(
         // 内容边距与列距同视频网格：两种来源切换时内容左缘与列缝对齐。
         contentPadding: CardGridGeometry.video.contentPadding,

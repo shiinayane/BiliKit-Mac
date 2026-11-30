@@ -44,9 +44,10 @@ struct PopularTabRoot: View {
 
 /// 搜索页的 App 接线，侧栏「搜索」与压栈搜索页共用。
 ///
-/// 起始页、结果呈现与原生网格在 Browse 的 `VideoSearchView`，草稿、筛选与提交在 Browse 的 `VideoSearchSession`；
-/// 这里转交窗口级网格依赖，用热搜模型、窗口图片管线（实现热搜图标 port）与进程级搜索历史构造起始页输入，并宿主绑定
-/// 会话的工具栏搜索框（AppKit）与排序、筛选控件。两处只差传进来的会话、Browse 模型与网格依赖，不另写一份搜索页。
+/// 起始页、结果呈现与原生网格在 Browse 的 `VideoSearchView`，草稿、分类、筛选与提交在 Browse 的 `VideoSearchSession`；
+/// 这里转交窗口级网格依赖，用热搜模型、窗口图片管线（实现热搜图标与置顶用户的取图 port）与进程级搜索历史构造起始页输入，
+/// 并宿主绑定会话的工具栏搜索框（AppKit）、分类分段与当前分类的排序、筛选控件。两处只差传进来的会话、Browse 模型与网格
+/// 依赖，不另写一份搜索页。
 struct SearchTabRoot: View {
     let title: LocalizedStringResource
     @Bindable var session: VideoSearchSession
@@ -57,6 +58,8 @@ struct SearchTabRoot: View {
     let searchHistory: SearchHistoryStore
     let searchSuggestionSource: SearchSuggestionSource
     let onSelect: (String) -> Void
+    let onOpenLink: VideoSearchView.OpenLink
+    let onOpenUser: VideoSearchView.OpenUser
 
     var body: some View {
         VideoSearchView(
@@ -64,8 +67,11 @@ struct SearchTabRoot: View {
             submittedSearchCriteria: session.submittedCriteria,
             hasActiveFilters: session.filterSelection.activeFilterCount > 0,
             gridHost: gridHost,
+            imageLoader: imagePipeline,
             startPageContext: startPageContext,
             onSelect: onSelect,
+            onOpenLink: onOpenLink,
+            onOpenUser: onOpenUser,
             onClearFilters: session.clearFilters
         )
         .navigationTitle(Text(title))
@@ -74,7 +80,7 @@ struct SearchTabRoot: View {
             ToolbarItem(placement: .principal) {
                 ToolbarSearchField(
                     text: $session.draft,
-                    prompt: AppStrings.localized("搜索 B 站视频"),
+                    prompt: AppStrings.localized("搜索 B 站"),
                     history: { searchHistory.entries },
                     suggestionSource: searchSuggestionSource,
                     onSubmit: session.submit,
@@ -87,11 +93,27 @@ struct SearchTabRoot: View {
                 )
             }
             ToolbarItemGroup(placement: .primaryAction) {
-                SearchToolbarControls(
-                    selection: $session.filterSelection,
-                    onSelectOrder: session.selectOrder,
-                    onApplyFilters: session.applyFilters
-                )
+                SearchCategoryPicker(session: session)
+                switch session.category {
+                case .all, .video:
+                    SearchToolbarControls(
+                        selection: $session.filterSelection,
+                        onSelectOrder: session.selectOrder,
+                        onApplyFilters: session.applyFilters
+                    )
+                case .article:
+                    SearchCategorySortMenu(
+                        options: ArticleSearchOrder.allCases,
+                        selection: session.articleOrder,
+                        onSelect: session.selectArticleOrder
+                    )
+                case .user:
+                    SearchCategorySortMenu(
+                        options: UserSearchOrder.allCases,
+                        selection: session.userOrder,
+                        onSelect: session.selectUserOrder
+                    )
+                }
             }
         }
     }
