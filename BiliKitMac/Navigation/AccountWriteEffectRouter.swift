@@ -143,7 +143,7 @@ final class AccountWriteEffectRouter {
             if !appliedLocally {
                 dynamicLikes.confirm(isLiked, for: target.id)
             }
-            // 给视频动态点赞是否也给视频点了赞没有实测：本窗口的播放页也重读，免得两边显示不一致。
+            // 实测给视频动态点赞就是给这个视频点赞：本窗口的播放页也重读（重读而不直接改，播放页的互动状态只认读到的值）。
             if let bvid = target.videoBVID {
                 engagementModel.markNeedsReload(bvid: bvid)
             }
