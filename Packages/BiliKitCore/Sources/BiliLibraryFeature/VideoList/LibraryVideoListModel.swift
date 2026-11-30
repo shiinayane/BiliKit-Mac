@@ -34,13 +34,13 @@ public enum LibraryVideoListState<Item: Sendable & Equatable, Cursor: Equatable 
     }
 }
 
-/// 资料库里只按账户读取的分页列表（观看历史、稍后再看、关注）共用的 ViewModel：拥有当前登录会话的列表
+/// 资料库里只按账户读取的分页列表（观看历史、稍后再看、动态、关注）共用的 ViewModel：拥有当前登录会话的列表
 /// （`PagedVideoList`）、加载阶段、凭据复核状态与最新请求 Task。
 ///
 /// 各来源只在条目类型、分页游标、第一页游标、无进展页策略、条目上限与读取闭包上不同，由各自的构造入口给出
-/// （`WatchHistoryViewModel`、`WatchLaterViewModel`、`FollowListViewModel`）。游标是完整请求时（稍后再看的条件加页码、
-/// 关注的列表种类加页码），第一页游标在每次开始新的分页会话时由 `firstPageCursor` 重新求值（稍后再看的相对加入时间
-/// 因此按当时的日历解析）；条件变化由来源的会话经 `reloadReplacingContent()` 从空列表重新加载；旧条件的迟到结果由
+/// （`WatchHistoryViewModel`、`WatchLaterViewModel`、`DynamicFeedViewModel`、`FollowListViewModel`）。游标是完整请求时
+/// （稍后再看的条件加页码、动态的列表种类加 offset、关注的列表种类加页码），第一页游标在每次开始新的分页会话时由
+/// `firstPageCursor` 重新求值（稍后再看的相对加入时间因此按当时的日历解析）；条件变化（含动态换列表种类）由来源的会话经 `reloadReplacingContent()` 从空列表重新加载；旧条件的迟到结果由
 /// `LatestTask` 丢弃，旧条件的下一页游标也与新列表的游标不等而被 `PagedVideoList` 拒收。去重、上限、无进展页、回环、加载更多失败与原地刷新的分页恢复都由 `PagedVideoList`
 /// 承担；空页跳过等来源规则在各自的 Use Case。`reset` 会清除个性化内容；普通路由停用只取消在途请求，并在分页或
 /// 刷新中断时保留已显示条目。已有条目时刷新原地进行：条目保持显示，成功后整体替换，失败时保留条目并给出
@@ -148,10 +148,10 @@ public final class LibraryVideoListModel<
     /// 只在 `phase == .loaded` 时被显示；首次加载、失败与 `reset` 时换成空列表，不留下旧账户的条目。
     private var list: PagedVideoList<Item, Cursor>
 
-    /// 每次开始新的分页会话（首次加载、刷新、复核后重载、条件变化）时求值的第一页游标；观看历史恒为 nil，稍后再看
-    /// 由会话按当前条件与此刻解析给出。
+    /// 每次开始新的分页会话（首次加载、刷新、复核后重载、条件变化）时求值的第一页游标；观看历史恒为 nil，动态由会话按
+    /// 工具栏选中的列表种类给出，稍后再看由会话按当前条件与此刻解析给出。
     ///
-    /// 由来源会话在构造后设置一次（`WatchLaterSession.init`）。返回值与当前显示内容的第一页游标不同时，刷新不原地
+    /// 由来源会话在构造后设置一次（`WatchLaterSession.init`、`DynamicFeedSession.init`）。返回值与当前显示内容的第一页游标不同时，刷新不原地
     /// 进行而是清空重载：条件或解析出的区间变了，旧条目不能留在新请求下显示。
     @ObservationIgnored var firstPageCursor: @MainActor () -> Cursor?
     /// 当前显示内容来自哪个第一页游标；第一页加载成功时记录，`reset` 与失败时清空。
@@ -306,7 +306,7 @@ public final class LibraryVideoListModel<
                     knownTotal = (displayedFirstPageCursor, totalCount)
                 }
             } catch is CancellationError {
-                // 认证切换带来的取消只保留已显示条目，不变成自动扫描。显式继续策略的来源（历史）要求用户显式继续；
+                // 认证切换带来的取消只保留已显示条目，不变成自动扫描。显式继续策略的来源（历史、动态）要求用户显式继续；
                 // 停止策略的来源（稍后再看）没有显式继续入口，记为可重试的加载更多失败，底部的重试请求同一游标，
                 // 否则底部既没有入口也不再自动加载。
                 guard isCurrent() else { return }
@@ -329,7 +329,7 @@ public final class LibraryVideoListModel<
         }
     }
 
-    /// 条件变化（稍后再看的排序、筛选或关键词）后从空列表重新加载。
+    /// 条件变化（稍后再看的排序、筛选或关键词，动态的列表种类）后从空列表重新加载。
     ///
     /// 不原地刷新：旧条件的条目不能留在新条件下显示。加载成功时 `successfulReloadGeneration` 前进，App 据此把网格
     /// 滚回顶部。由来源会话在改完条件后调用。

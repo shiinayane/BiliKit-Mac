@@ -1,4 +1,5 @@
 import AppKit
+import BiliCommentsUI
 import BiliModels
 import BiliUI
 import BiliVideoCollectionUI

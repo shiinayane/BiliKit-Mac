@@ -3,6 +3,7 @@ import BiliAPI
 import BiliApplication
 import BiliAuth
 import BiliAuthFeature
+import BiliCommentsUI
 import BiliDanmaku
 import BiliModels
 import BiliPlayback
@@ -31,6 +32,10 @@ struct WindowAdapters {
     let uploaderProfileRepository: any UploaderProfileRepository
     let uploaderVideoRepository: any UploaderVideoRepository
     let commentRepository: any CommentRepository
+    /// 关注动态流；生产实现走窗口 API 的账户读取。
+    let dynamicFeedRepository: any DynamicFeedRepository
+    /// 专栏正文；生产实现走窗口 API 的账户读取。
+    let dynamicArticleRepository: any DynamicArticleRepository
     let historyRepository: any WatchHistoryRepository
     let watchLaterRepository: any WatchLaterRepository
     /// 稍后再看的加入与移除；生产实现走窗口 API 的账户写授权器，绑定窗口账户。
@@ -48,6 +53,8 @@ struct WindowAdapters {
     let recommendationFeedbackRepository: any RecommendationFeedbackRepository
     /// 发送弹幕；生产实现走窗口 API 的账户写授权器，绑定窗口账户。
     let danmakuPostRepository: any DanmakuPostRepository
+    /// 动态的赞与取消；生产实现走窗口 API 的账户写授权器（JSON 正文），绑定窗口账户。
+    let dynamicLikeRepository: any DynamicLikeRepository
     /// 评论的点赞、点踩与发评论；生产实现里赞与踩走窗口 API 的账户写授权器，发评论走 App 写授权器，都绑定窗口账户（见
     /// SECURITY-MODEL §3）。
     let commentWriteRepository: any CommentWriteRepository
@@ -143,7 +150,8 @@ extension WindowAdapters {
         let commentAssetResolver = BiliCommentAssetResolver()
         let commentLinkRouting = CommentLinkRouting(
             linkResolver: BiliCommentLinkResolver(),
-            shortLinkResolver: BiliShortLinkResolver()
+            shortLinkResolver: BiliShortLinkResolver(),
+            dynamicItems: DynamicItemUseCase(repository: BiliDynamicFeedRepository(client: api))
         )
         return WindowAdapters(
             feedRepository: contentRepository,
@@ -156,6 +164,8 @@ extension WindowAdapters {
             uploaderProfileRepository: contentRepository,
             uploaderVideoRepository: contentRepository,
             commentRepository: BiliCommentRepository(client: api),
+            dynamicFeedRepository: BiliDynamicFeedRepository(client: api),
+            dynamicArticleRepository: BiliDynamicArticleRepository(client: api),
             historyRepository: BiliWatchHistoryRepository(client: api),
             watchLaterRepository: BiliWatchLaterRepository(client: api),
             watchLaterWriteRepository: BiliWatchLaterWriteRepository(client: api),
@@ -166,6 +176,7 @@ extension WindowAdapters {
             followRelationWriteRepository: BiliFollowRelationWriteRepository(client: api),
             recommendationFeedbackRepository: BiliRecommendationFeedbackRepository(client: api),
             danmakuPostRepository: BiliDanmakuPostRepository(client: api),
+            dynamicLikeRepository: BiliDynamicLikeRepository(client: api),
             commentWriteRepository: BiliCommentWriteRepository(client: api),
             commentAssetURLResolver: { reference, box in
                 commentAssetResolver.imageURL(for: reference, fitting: box)

@@ -58,7 +58,7 @@ struct CommentContentDecodingTests {
                   "pc_url": "https://www.bilibili.com/video/BV1FixtureA1?p=1"
                 },
                 "访问活动": {
-                  "pc_url": "https://www.bilibili.com/opus/42#reply"
+                  "pc_url": "https://www.bilibili.com/blackboard/activity-fixture.html#reply"
                 }
               },
               "members": [
@@ -88,7 +88,7 @@ struct CommentContentDecodingTests {
         }
         #expect(
             externalReference.remoteURL.absoluteString
-                == "https://www.bilibili.com/opus/42#reply"
+                == "https://www.bilibili.com/blackboard/activity-fixture.html#reply"
         )
         // @ 用户带上昵称与头像，进入空间时空间头部才有名字和头像。
         #expect(

@@ -1,6 +1,8 @@
 import AppKit
 import BiliApplication
+import BiliCommentsUI
 import BiliModels
+import BiliVideoCollectionUI
 import Testing
 
 @testable import BiliVideoDetailFeature

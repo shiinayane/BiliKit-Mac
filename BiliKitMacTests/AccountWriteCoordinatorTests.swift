@@ -204,6 +204,7 @@ struct AccountWriteCoordinatorTests {
             followRelations: window.followRelations,
             followGroupList: window.followGroupList,
             followSession: window.followSession,
+            dynamicLikes: DynamicLikeStore(),
             writableAccount: { WritableAccount(accountID: 7, sessionGeneration: 3) }
         )
 
@@ -534,6 +535,8 @@ struct AccountWriteCoordinatorTests {
             followRelations: follow.relations,
             followSession: follow.session,
             followGroupList: follow.groupList,
+            dynamicLikeWrite: DynamicLikeUseCase(repository: writes),
+            dynamicLikes: DynamicLikeStore(),
             browseModel: browse,
             writableAccount: { session.account },
             publish: { _, _ in }

@@ -134,6 +134,20 @@ public enum AccountWriteChange: Sendable, Hashable {
     case commentReactionChanged(CommentReactionOperation)
     /// 在这个评论区发了一条评论或回复；结局交回评论输入框，失败只在输入框里说明，成功另作为一条写入结果；不产生跨视图效果。
     case commentPosted(CommentSubjectIdentity)
+    /// 点赞或取消点赞一条动态；只在失败时进写入结果胶囊。成功的效果让各窗口的动态显示这个状态，视频动态另让正在播放这个
+    /// 视频的播放页重读互动状态（实测给视频动态点赞就是给这个视频点赞）。
+    case dynamicLikeChanged(DynamicLikeTarget, isLiked: Bool)
+}
+
+/// 点赞的那条动态：动态 ID，以及它是视频投稿时的 BVID（成功后据此让播放页重读互动状态）。
+public struct DynamicLikeTarget: Sendable, Hashable {
+    public let id: DynamicID
+    public let videoBVID: String?
+
+    public init(id: DynamicID, videoBVID: String?) {
+        self.id = id
+        self.videoBVID = videoBVID
+    }
 }
 
 /// 写入成功后需要让其他视图知道的事实：哪个账户的哪项内容变了。
@@ -173,6 +187,8 @@ public struct AccountWriteReport: Sendable, Equatable {
             .followChanged, .followSpecialChanged, .followGroupsChanged, .danmakuPosted,
             .commentReactionChanged, .commentPosted:
             nil
+        case .dynamicLikeChanged(let target, _):
+            target.id.webPageURL
         }
     }
 }

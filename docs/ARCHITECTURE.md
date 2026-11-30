@@ -43,6 +43,8 @@ BiliKit App（Composition Root、AppKit/AVKit 宿主、Sparkle）
  ├─ BiliAuthFeature ────────┘         ^ ports
  │    (全部 Feature ─> BiliUI ─> BiliApplication / SwiftUI)
  │    (Browse/VideoDetail/Library ─> BiliVideoCollectionUI)
+ │    (VideoDetail/Library ─> BiliCommentsUI)
+ ├─ BiliCommentsUI ─> BiliApplication / BiliUI / BiliVideoCollectionUI / AppKit
  ├─ BiliVideoCollectionUI ─> BiliUI / AppKit
  ├─ BiliAPI ──────┐
  ├─ BiliAuth ─────┼─> BiliApplication / BiliModels / BiliNetworking
@@ -62,11 +64,12 @@ BiliNetworking 不依赖任何 Bili 模块
 | `BiliAuth` | TV 扫码状态机与 APP 签名、凭据 envelope（Cookie 加 App token）与续期、Keychain store、请求授权器（含 App 端读取与写入），实现 `AuthenticationServicing` | `BiliAPI`、`BiliPlayback`、`BiliDanmaku`、Feature、UI 框架 |
 | `BiliPlayback` | DASH→HLS bridge、loopback server、SIDX、`AVPlayerEngine`、线路偏好与测速 | `BiliAPI`、`BiliAuth` |
 | `BiliDanmaku` | 弹幕会话与分段缓存、车道布局、按媒体时间的 materializer、Core Animation renderer。`Session/`、`Layout/`、`Presentation/` 是纯逻辑，渲染框架只在 `Rendering/` | `BiliAPI`、`BiliAuth`、`BiliNetworking`、`BiliPlayback`、Feature、SwiftUI |
-| `Bili*Feature` | SwiftUI View 与 `@MainActor` ViewModel：Browse（推荐、热门、搜索）、Library（观看历史、稍后再看、收藏夹）、Auth（扫码登录、登出与账户投影的来源）。来源条目到卡片的网格包装在拥有该来源的 Feature | adapter target、其他 Feature、直接 import AppKit/AVKit/AVFoundation |
-| `BiliVideoDetailFeature` | 播放页、侧栏上下文层的 UP 主空间预览与右侧的整页空间页（页面由 App 构造，其他 Feature 经 App 的导航打开它）：视频与分 P 意图、续播与链接起播、评论、弹幕设置、空间投稿，以及这些页面的呈现投影与 AppKit 视图（播放侧栏、评论图片预览、相关推荐横排、空间列表）。导航给出的选择意图怎样落到当前视频、失败后由谁重试，以及播放页失败的文案与是否可重试，只在这里 | 同其他 Feature，但可 import AppKit、CoreText（评论排版）与 ImageIO（动图逐帧解码）；不依赖 AVKit/AVFoundation、网络与 adapter；下载、校验、首帧解码、动图门槛与缓存只在 App 管线 |
+| `Bili*Feature` | SwiftUI View 与 `@MainActor` ViewModel：Browse（推荐、热门、搜索）、Library（观看历史、稍后再看、收藏夹、关注、动态；动态页复用资料库的列表状态机 `LibraryVideoListModel`，所以放在 Library 而不另立 Feature target）、Auth（扫码登录、登出与账户投影的来源）。来源条目到卡片的网格包装在拥有该来源的 Feature。Library 另拥有动态「全部」的卡片种类与它的 AppKit 集合项（正文是评论的富文本，图片、底栏与预览也取自评论界面），以及专栏阅读栏（整篇一个只读 `NSTextView`：跨段选择与复制、图片与表情是附件、链接经评论的链接路由；各段经评论的正文渲染器渲染再拼接），所以可 import AppKit 与 BiliCommentsUI | adapter target、其他 Feature、直接 import AVKit/AVFoundation；AppKit 只给 Library（动态卡片）与 VideoDetail |
+| `BiliVideoDetailFeature` | 播放页、侧栏上下文层的 UP 主空间预览与右侧的整页空间页（页面由 App 构造，其他 Feature 经 App 的导航打开它）：视频与分 P 意图、续播与链接起播、弹幕设置、空间投稿，以及这些页面的呈现投影与 AppKit 视图（播放侧栏、相关推荐横排、空间列表）；侧栏里的评论区用 BiliCommentsUI 的条目与 ViewModel。动态详情的侧栏（作者一行加只读评论，`ContentCommentsSidebarView`）也在这里：与播放侧栏同一个控制器，条目按内容身份（视频的 BVID 或动态 ID）区分，App 把它与 Library 的详情主区配成一页，所以这里不接触动态的类型。导航给出的选择意图怎样落到当前视频、失败后由谁重试，以及播放页失败的文案与是否可重试，只在这里 | 同其他 Feature，但可 import AppKit 与 BiliCommentsUI；不依赖 AVKit/AVFoundation、网络与 adapter |
 | `BiliUI` | Feature 共享的 SwiftUI 呈现：卡片与网格几何、骨架、状态胶囊、页码条、失败视图与文案、登录门槛、格式化、B 站图片缩略地址、临时反馈的读屏通告（全仓唯一入口，App 的播放器浮层也用它）；自己的字符串目录。默认 `package`，App 直接使用的才 `public`；无 library product | 除 Foundation、SwiftUI、BiliApplication 外的任何模块（含 BiliModels、AppKit 与其他 Feature） |
-| `BiliVideoCollectionUI` | 网格与横排共用的 AppKit 卡片（视频卡片、关注列表的人物卡片）、按卡片种类泛型的原生网格及其状态（回顶、锚点、准备区域）、集合视图的悬停、键盘与通知观察、可点条目的悬停与按下外观（卡片与 UP 主空间投稿行共用）与网格卡片共用的交互状态、大会员名字配色 `NativeMemberNameColor`（评论、播放侧栏与空间页头部也用）、图片淡入、近尾分页、内容差异、卡片取图 port `NativeVideoImageLoading` 与网格从窗口拿到的依赖 `NativeVideoGridHostContext`。App 用到的为 `public`，只有 Feature 用到的为 `package` | 除 BiliUI 外的 Bili 模块（含 BiliNetworking、adapter 与 Feature）；图片下载与缓存只经 port 注入 |
-| App `BiliKitMac` | composition root（`Composition/` 的进程级与窗口级组装）、导航协调、来源描述、复核汇总与账户写入的协调和效果路由（`Navigation/`）、AVKit 宿主、图片管线、Settings、Now Playing、Sparkle | `App/` 与 `Navigation/` 不直接 import adapter 或平台框架，`Navigation/` 只依赖 Feature、Application 与 Models；具体实现只在 `Composition/`、`Platform/`、`Settings/`；`App/` 里 import Application 或 BiliVideoCollectionUI 的文件由脚本逐个登记 |
+| `BiliVideoCollectionUI` | 网格与横排共用的 AppKit 卡片（视频卡片、关注列表的人物卡片）、按卡片种类泛型的原生网格及其状态（回顶、锚点、准备区域）、集合视图的悬停、键盘与通知观察、可点条目的悬停与按下外观（卡片与 UP 主空间投稿行共用）与网格卡片共用的交互状态、大会员名字配色 `NativeMemberNameColor`（评论、播放侧栏与空间页头部也用）、图片淡入、近尾分页、内容差异、按内容测高的单列布局与它的分批精测（`NativeMeasuredColumnLayout`，播放侧栏与测高单列的网格共用；行高测量与缓存归调用方）、卡片取图 port `NativeVideoImageLoading` 与网格从窗口拿到的依赖 `NativeVideoGridHostContext`。App 用到的为 `public`，只有 Feature 用到的为 `package` | 除 BiliUI 外的 Bili 模块（含 BiliNetworking、adapter 与 Feature）；图片下载与缓存只经 port 注入 |
+| `BiliCommentsUI` | 评论界面：评论的 ViewModel 与写入状态（`PlaybackCommentsViewModel`、`PlaybackCommentWriteModel`）、原生评论行与评论区的标题、状态与分页 footer 条目、排版与正文渲染（含侧栏共用的只读文字与文字测量）、图片九宫格与评论图片预览（含保存原图）、评论用的取图 port `VideoDetailImageLoading`（播放页的 UP 主名片与空间也用）；自己的字符串目录。单独成 target 是为了让播放页之外显示评论的 Feature 也能用，Feature 之间不能互相 import：Library 的动态卡片用它的正文渲染与测量（`NativePlaybackCommentTextRenderer` 按行数上限测高、文本视图按同一上限截断）、底栏操作与图片预览。App 用到的为 `public`，只有 Feature 用到的为 `package` | Feature、adapter 与 BiliNetworking；可 import AppKit、CoreText（评论排版）与 ImageIO（动图逐帧解码）；下载、校验、首帧解码、动图门槛与缓存只在 App 管线，经 port 注入 |
+| App `BiliKitMac` | composition root（`Composition/` 的进程级与窗口级组装）、导航协调、来源描述、复核汇总与账户写入的协调和效果路由（`Navigation/`）、AVKit 宿主、图片管线、Settings、Now Playing、Sparkle | `App/` 与 `Navigation/` 不直接 import adapter 或平台框架，`Navigation/` 只依赖 Feature、Application 与 Models；具体实现只在 `Composition/`、`Platform/`、`Settings/`；`App/` 里 import Application、BiliVideoCollectionUI 或 BiliCommentsUI 的文件由脚本逐个登记 |
 
 补充规则：
 
@@ -84,7 +87,8 @@ BiliNetworking 不依赖任何 Bili 模块
   BiliUI 的组件只负责排版与措辞，标签、动作与“是否可重试”由调用方给出。B 站图片 CDN 上封面与头像的缩略参数
   只由 `BiliImageThumbnail` 追加；评论资源是不透明引用，其图片地址只由 BiliAPI 的 resolver 生成。
 - Feature 视图直接渲染自己的网格、横排与 loading／empty／failure，不经 App 填充的泛型内容插槽；App 只注入
-  窗口级依赖（取图 port、每个来源一个 `NativeVideoGridHostContext`、评论资源地址闭包、评论图片预览与保存图片的 owner）。
+  窗口级依赖（取图 port、每个来源一个 `NativeVideoGridHostContext`、评论资源地址闭包、评论图片预览与保存图片的 owner、
+  经动态会话交下去的动态卡片渲染资源 `DynamicCardRendering`）。
 - 图片只经 port 取：卡片与网格经 `NativeVideoImageLoading`（只分封面与头像、结果只带图与是否淡入），某个
   Feature 自己的图片用途另设该 Feature 的窄 port，不放宽卡片 port。实现都是 App 的 `NativeVideoImagePipeline`，
   无凭据 session、来源与响应校验、缓存上界只在那里（见 `SECURITY-MODEL.md` §4、§6）。App 自己的侧栏账号头像与
@@ -95,15 +99,16 @@ BiliNetworking 不依赖任何 Bili 模块
 ### 组装分层
 
 - 进程级 `ProcessComposition`（`BiliKitMacApp` 持有唯一一份，随进程存活、不关闭）：账户会话协调器、进程
-  唯一的观看进度 writer、窗口间的账户写入效果集线器 `AccountWriteEffectHub`、设置与线路测速、系统 Now Playing、
-  本机搜索历史与更新器。生产 `BiliAPIClient` 只由 `LiveAPIClients` 构造，各授权器的 allowlist 也只在那里声明。
+  唯一的观看进度 writer、窗口间的账户写入效果集线器 `AccountWriteEffectHub`、各窗口共用的新动态数
+  `DynamicUnreadCounter`（读取由各窗口的 `DynamicUnreadPolling` 用本窗口的 API 发出，计数器按时刻与在途标记合并成一份）、
+  设置与线路测速、系统 Now Playing、本机搜索历史与更新器。生产 `BiliAPIClient` 只由 `LiveAPIClients` 构造，各授权器的 allowlist 也只在那里声明。
 - 窗口级 `WindowComposition`（每个窗口一份，由 `AppRootView` 在视图身份首次出现时构造一次）：全部模型、
   账户写入的协调者与效果路由、导航协调、来源描述与复核参与者、播放器视图、窗口图片管线、来源网格的保活。它只引用进程级对象，不替它们创建或关闭。
   具体实现只经 `WindowAdapters` 进入，生产由 `WindowAdapters.live(process:)` 一处构造，测试换成替身后走同一条
   组装路径。
 - 窗口出现时先把当前账户范围同步为观看进度的上报权限，再 `open()`（同时把本窗口的写入效果路由登记进集线器）。窗口消失时 `close()`（不可逆）按序：
-  从进程级测速注销本窗口 → 关闭播放并恢复新窗口的来源 → 拆除常驻的播放器宿主 → 各来源丢弃内容 → 取消认证临时任务与评论 → 取消在途账户写入并从集线器注销 → 取消短链
-  解析 → 关闭评论图片预览（挂在上面的保存面板按取消结束）→ 取消图片保存 → 停止观看进度与 Now Playing → 丢弃保活的网格 → 关闭图片管线 → adapter 取消内存压力监听、停止偏好持久化、
+  从进程级测速注销本窗口 → 关闭播放并恢复新窗口的来源 → 拆除常驻的播放器宿主 → 各来源丢弃内容 → 取消认证临时任务与评论 → 取消在途账户写入并从集线器注销 → 取消短链与动态链接的
+  解析、停止新动态数轮询 → 关闭评论图片预览（挂在上面的保存面板按取消结束）→ 取消图片保存 → 停止观看进度与 Now Playing → 丢弃保活的网格 → 关闭图片管线 → adapter 取消内存压力监听、停止偏好持久化、
   注销会话并失效短链 session。adapter 这一步只在窗口打开过之后执行。
 
 ### 播放：DASH→HLS loopback bridge
@@ -254,15 +259,30 @@ layer 挂在时钟层下，由 item timebase 直接驱动；哪些弹幕在屏�
 - **播放侧栏**：上传者、简介、分 P、评论与分页 footer 由一个 `NSScrollView + NSCollectionView`
   拥有，全部是原生 item。真实长评论下 `ScrollView + LazyVStack` 产生不收敛的 SwiftUI
   transaction／AttributeGraph 工作；逐行 `NSHostingView` + `fittingSize` 会把全表重测放大到秒级。
-  `PlaybackCommentsViewModel` 仍唯一拥有 subject、排序、分页、并发上限与 generation。
+  `PlaybackCommentsViewModel` 仍唯一拥有 subject、排序、分页、并发上限与 generation。布局是 BiliVideoCollectionUI 的
+  `NativeMeasuredColumnLayout`：改宽度时先按比例估算全部行高，会被画出来的行当场精测并按语义锚点恢复，其余等宽度
+  停稳后分批精测；不用组合布局，它做不到只重测失效的行。
 - **浏览网格与 shelf**：各来源的网格和播放页横排使用 `NSCollectionView` + 复用的原生卡片。热门 50 卡 A/B
   表明 SwiftUI `LazyVGrid`/AttributeGraph 是主要滚动成本；卡片 overlay 与文字改为持久 `CALayer`／`CATextLayer`
   后，同样约 20 秒滚动 cycles 下降约 39%，0 hitch。网格只是已加载状态的呈现，loading／empty／failure 在同一个
   Feature 视图里。
 - 网格按卡片种类泛型（`NativeGridView<Kind>`；视频卡片是 `NativeVideoGridView`，关注列表的人物卡片是
-  `NativePersonCardKind`）。网格拥有保活、滚动位置与锚点恢复、近尾翻页与尾部状态、顶部附加视图、「返回顶部」、键盘
-  选择与卡片菜单的取用；卡片种类只给出展示值（`NativeGridCardPresentation`）、集合项（外观、读屏描述与取图，
-  `NativeGridCardItem`）与几何。不为人物卡片另写一份网格：保活、锚点与翻页的这些不变量只能有一份。
+  `NativePersonCardKind`，动态「全部」的卡片是 Library 的 `DynamicCardKind`）。网格拥有保活、滚动位置与锚点恢复、近尾翻页与
+  尾部状态、顶部附加视图、「返回顶部」、键盘选择与卡片菜单的取用；卡片种类只给出展示值（`NativeGridCardPresentation`）、
+  集合项（外观、读屏描述与取图，`NativeGridCardItem`）与几何。不为人物卡片另写一份网格：保活、锚点与翻页的这些不变量只能有一份。
+- 卡片种类可以带一份从窗口拿到的依赖（集合项的 `Context`，视频与人物卡片是 `Void`、构造网格时不传）：调用方经
+  `NativeGridView` 的 `context` 交给网格，网格每次更新换上最新的一份，原样交给集合项的 `configure` 与种类的
+  `measuredHeight(of:width:context:)`。动态卡片的 context 是窗口级的渲染资源（评论的正文渲染器与排版缓存）加上头像、视频、
+  链接与图片的去向；测高与卡片排版因此经同一个渲染器与同一份排版（`DynamicCardRendering.layout`）。不采用把依赖塞进展示值：
+  展示值要可比较、可跨线程，渲染器与闭包都不是；也不放宽取图 port：封面与头像仍经网格包过的 `imagePipeline`（保活摘下时
+  能留图），context 里的取图只给它分不出的用途（评论图片）。集合项的交互外观基类（`NativeInteractiveCardView`、
+  `NativeInteractiveCardItem`）为此是 `open`，跨模块继承只能这样。
+- 网格有两种排法（`NativeGridLayoutStyle`）：等高卡片的多列网格，与按内容测高、限宽居中的单列（动态信息流）。单列的
+  布局是与播放侧栏同一个 `NativeMeasuredColumnLayout`（不用组合布局：它做不到先估算、再分批精测并在批间恢复锚点），
+  行高由卡片种类测量并自己缓存；改宽度后会被画出来的卡片当场精测并按视口锚点恢复，其余等宽度停稳后分批精测，批间按
+  当时的锚点恢复（锚点在滚动落定时已更新，分批期间滚到别处不会被拉回）。保活、翻页、装饰与键盘选择两种排法共用，
+  与排法有关的判断（能否渲染、一行几张、建哪种布局、近尾）只在 `NativeGridLayoutStyle`。视口还没有宽度时单列不排，
+  否则按 1pt 宽测出的行高会成为下次估算的基准。
 - 网格几何是一个参数化的值 `CardGridGeometry`（在 BiliUI，加载骨架也要用）：内容边距、列距、行距、最小卡片宽度、
   列数范围与卡片高度。列数、卡片尺寸、内容高度、骨架占位数、布局的一节与近尾判断都只按它实现一份，各种卡片是它的
   实例；准备区域与近尾倍数不随种类变化，是网格共用的策略常量。
@@ -281,14 +301,14 @@ layer 挂在时钟层下，由 item timebase 直接驱动；哪些弹幕在屏�
   AppKit 会在网格按锚点恢复之前先按新宽度重排、夹取偏移，这段过渡里的偏移不可信，不捕获锚点、不判断翻页；
   宽度变化只吸收浮点误差，半点也算（`NativeViewportSize`），否则跨列数分界的那一步不恢复，视野跳一行。
   纯删除（例如稍后再看的乐观移除）删掉锚点卡片时，由旧顺序里它之后第一张仍在的卡片按同一距离接替，视野不跳。
-- 分页：推荐、热门、搜索、观看历史、稍后再看、关注列表与 UP 主空间投稿由 `PagedVideoList` 承担，来源只把远端页适配为
+- 分页：推荐、热门、搜索、动态、观看历史、稍后再看、关注列表与 UP 主空间投稿由 `PagedVideoList` 承担，来源只把远端页适配为
   “条目 + 下一页游标”，去重与条目上限只在那里（上限按列表给出：视频来源 1000 条，关注列表 2000 人）（集合层的 `NativeCardContents` 另按卡片 ID 兜底）；收藏夹按页整体替换，翻页
   状态是 `PageReplacementPaging`。
 - 已有内容、且条件与解析出的请求不变时，刷新原地进行：网格不卸载，成功后整体替换并回顶，失败保留已显示内容。
 - 来源网格由窗口保活：切换来源与压一层其他页面时 SwiftUI 会拆掉根页面，网格的 Coordinator（连同滚动视图、集合视图、
   滚动位置与锚点）由窗口的 `NativeVideoGridRetainer` 每个来源留住一个，同一来源、同一内容身份再次出现时交回同一个
   滚动视图，不重建、不重排位置。内容身份给按内容重建视图的来源用：收藏夹换夹时 Feature 整块重建，新夹不沿用旧夹的
-  位置、锚点与图。同一来源同时出现两个实例（过渡中）时留下新的，旧的拆除时照常 `reset()`。
+  位置、锚点与图；动态换「全部／视频／专栏」时列表都从空重新加载（「视频」与另两种的网格卡片种类也不同），内容身份是列表种类，同样整块重建。同一来源同时出现两个实例（过渡中）时留下新的，旧的拆除时照常 `reset()`。
 - 集合视图离开窗口会回收全部卡片，挂回后卡片要重新配置，而窗口图片缓存可能已被别的来源挤掉、又没有磁盘缓存，
   卡片会先闪占位再重新下载；所以保活的网格离开窗口之前收走视野内卡片正显示的封面与头像（`NativeVideoGridHeldImages`），
   挂回后先从这里取。卡片被回收时放掉正显示的图：回收的卡片视图在下次复用之前一直活着，图会留在图层上，而每张显示过的
@@ -331,7 +351,8 @@ layer 挂在时钟层下，由 item timebase 直接驱动；哪些弹幕在屏�
 - 评论图片预览的图片区是 AppKit `NSScrollView`：SwiftUI 没有现成的“触控板双指缩放 + 两指平移 + 回弹”容器。
 - 评论图片预览由铺满父窗口的子窗口面板承载，父窗口是被点开的格子所在的窗口（AVKit detached 全屏时仍是主窗口）。
   面板是自己的 key window，而播放器快捷键只截获播放窗口的事件，Esc、←→ 与 ⌘S 直接交给预览；导航、侧栏与工具栏
-  不必为预览守护，换视频、退出播放与关窗时由窗口级 owner 关闭。不采用主窗口里的全屏 overlay（要另行接管第一响应者、
+  不必为预览守护。每次预览属于一个页面（`NativeCommentImagePreviewOwner`：正在播放的视频、动态详情的这条动态，或「动态」来源的根页），窗口
+  显示的页面不再是它时（换视频、退出或开始播放、换来源、压一层页面）与关窗时由窗口级 owner 关闭。不采用主窗口里的全屏 overlay（要另行接管第一响应者、
   隐藏工具栏并拦截导航写入）、sheet（失去灯箱观感与点背景关闭），也不采用 Quick Look（要本地文件，违反
   `SECURITY-MODEL.md` §6 不落盘）。
 
@@ -339,7 +360,7 @@ layer 挂在时钟层下，由 item timebase 直接驱动；哪些弹幕在屏�
 
 - 骨架屏只给形态固定、能照原样画出的内容：各来源的视频卡片网格、相关推荐横排与播放页主区，用于首次加载与
   整块换掉内容（换来源、排序、夹内翻页）。骨架立即出现：它占住版面，延迟只会先露出空白。
-- 其余加载用系统转圈：形态不一的内容（评论、楼中楼、投稿列表、热搜、收藏夹列表、关注分组）不画占位行，免得误导条数与
+- 其余加载用系统转圈：形态不一的内容（评论、楼中楼、投稿列表、热搜、收藏夹列表、关注分组、动态「全部」的卡片）不画占位行，免得误导条数与
   长度；人物卡片矮、每屏条数多，关注页的第一批也用转圈；追加、刷新、缓冲与评论图片预览也用转圈，封面与头像只显示占位。占满一块区域时用大转圈居中，行内、
   页脚与胶囊里用小转圈。
 - 转圈（连同旁边的“正在加载…”文字）一律等 `LoadingIndicatorPolicy.presentationDelay` 后仍在加载才露出：
@@ -411,20 +432,20 @@ layer 挂在时钟层下，由 item timebase 直接驱动；哪些弹幕在屏�
 
 ### 动线与侧栏上下文层
 
-- 平级来源（搜索、首页、热门、稍后再看、观看历史、收藏夹）以 `AppTab` 为 id，各由一份 `AppSourceDescriptor`
+- 平级来源（搜索、首页、热门、动态、稍后再看、观看历史、关注、收藏夹）以 `AppTab` 为 id，各由一份 `AppSourceDescriptor`
   描述标题、侧栏分组、是否要求账户、整体替换代次、停用、账户变化通知、复核参与者与 reset。侧栏行、刷新回顶、
   离开停用、账户变化、关窗清理都遍历 `AppSources`；根视图构造与 Browse 激活仍是 `AppTab` 上的穷尽 switch。
 - 侧栏按 `AppSourceGroup` 分段；「收藏夹」组由一个来源为每个收藏夹提供一行，选择值 `AppSidebarSelection`
   让每行带不同的 tag。
 - 右侧是历史栈（`AppNavigationCoordinator.history`，空栈是来源根页）：同类页面原地替换（播放页里换视频、选集、连播），
-  异类页面压一层（播放页之上的整页空间页或搜索结果页、它们之上的播放页），层数不设上限，返回回到上一屏，不做前进。页面分两类：
-  浏览类（来源根页、空间页、压栈搜索页）侧栏是来源导航，内容类（播放页）侧栏是它的详情，侧栏随栈顶页面的类别。与首页、热门平级的
-  来源进导航侧栏；播放页上围绕当前视频的浏览（UP 主空间预览）是侧栏上下文层，压栈与返回时关闭，预览里的按钮在右侧
-  压一层整页空间页。点侧栏其他来源或另一个收藏夹、登出、换号、其他窗口复核与关窗都清空历史并停止播放；点已选中的那
+  异类页面压一层（播放页之上的整页空间页、搜索结果页或动态详情、它们之上的播放页），层数不设上限，返回回到上一屏，不做
+  前进。页面分两类：浏览类（来源根页、空间页、压栈搜索页）侧栏是来源导航，内容类（播放页、动态详情）侧栏是它的详情
+  （动态详情是作者与评论），侧栏随栈顶页面的类别，宽度也按类别记。与首页、热门平级的来源进导航侧栏；内容类页面上围绕
+  当前内容的浏览（UP 主空间预览）是侧栏上下文层，压栈与返回时关闭，预览里的按钮在右侧压一层整页空间页。点侧栏其他来源或另一个收藏夹、登出、换号、其他窗口复核与关窗都清空历史并停止播放；点已选中的那
   一行列表不发选择变化，所以在 AppKit 层识别（`SidebarReselectDetector`：前台 key 窗口里不带修饰键的单击，按下与抬起
   都在按下前已选中的行上），同样回到这个来源的根页；SwiftUI 手势只覆盖行里的文字，不采用。
 - 窗口只有一个播放器，所以只有最近一次播放是活的：“栈顶是哪一页”与“活视频在哪一项”分开记，历史项带 id，活视频按
-  id 绑定。活视频所在的播放页被浏览类历史页（空间页、搜索页）盖住时暂停，回到它时只恢复由盖住暂停的（用户自己暂停或已播完的不动；被盖住期间
+  id 绑定。活视频所在的播放页被非播放页（空间页、搜索页、动态详情）盖住时暂停，回到它时只恢复由盖住暂停的（用户自己暂停或已播完的不动；被盖住期间
   经媒体键或控制中心播放、拖动过的，位置已不是盖住时的，也不动）；还在加载、没有画面的直接停止（暂停拦不住加载完成后
   的自动起播），回来重新加载。被新视频取代时，把离开时的分 P 与秒数写回历史里
   同一视频最近的播放项，回到它时据此重建（秒数续播只对 DASH 生效）；换的是另一个视频时同时记进「刚才看过」，经「返回」离开活视频时也记
@@ -434,8 +455,10 @@ layer 挂在时钟层下，由 item timebase 直接驱动；哪些弹幕在屏�
 - 画中画中被盖住时不暂停，继续播放；播到结尾停在结尾，不循环、不连播（宿主被摘下时播完观察随之停止，换集还会换掉
   item、结束画中画）。画中画被关掉（不是还原）时已没有可见的播放器，按被盖住处理。「还原」弹掉上面的层回到活视频的
   播放页，等宿主随新页面回到窗口才回答 AVKit（`PlayerPictureInPicture`），太早回答时 AVKit 把画面还给不在窗口里的视图。
-- 每种浏览类历史页只有一个模型（每窗口一份，`HistoryPageSlot`），属于最上面的那一项：整页空间页的模型与预览的分开，
-  压栈搜索页的会话与 Browse 模型与侧栏「搜索」的分开（两份实例、同一套类型与 `SearchTabRoot`，不另写一份搜索页）。被
+- 每种非播放页只有一个模型（每窗口一份，`HistoryPageSlot`），属于最上面的那一项：整页空间页的模型与预览的分开，
+  压栈搜索页的会话与 Browse 模型与侧栏「搜索」的分开（两份实例、同一套类型与 `SearchTabRoot`，不另写一份搜索页），
+  动态详情带自己的一份评论 ViewModel（详情页可以盖在被暂停的播放页上，共用时回到播放页评论已换成这条动态的）。动态详情
+  按列表里的那一条显示，不另请求详情接口（列表条目已是全文）；专栏的正文不在条目里，打开时按动态 ID 读一次，换一条与关闭时取消。被
   另一项占用前把条件（空间页的排序与搜索词，搜索页的整份会话快照）写回原来那一项，回到更早的那一项时按它记下的条件
   从第一批重建并回顶，重建不写搜索历史。网格保活每种只占一个位置（内容身份是那一项），页面关闭时丢弃，层数增加时内存
   不随之增长。账户变化总会清空历史，压栈搜索页的模型随之关闭，所以它不接账户会话同步；整页空间模型另会在请求途中
@@ -446,10 +469,12 @@ layer 挂在时钟层下，由 item timebase 直接驱动；哪些弹幕在屏�
   的一层是空的）：用户打开时新层从右边推进来，用户关闭（返回按钮、⌘[、从上下文层以外换视频）时原来的侧栏从左边推回来，
   两层一起平移、不重叠（侧栏半透明，不能像主区那样叠着滑）。不用 SwiftUI 过渡：它会把底层 AppKit 集合视图的布局变化一起
   做成动画。换页的同时关闭（压一层、返回、回首页、换来源、登出、关窗）交给换页转场的侧栏淡入淡出，不再叠一次推。
-- 播放页被浏览类历史页盖住时侧栏换成来源导航，播放侧栏的原生视图随之拆除，返回时重建；评论数据一直在 ViewModel 里。
+- 播放页被别的页面盖住时侧栏换成来源导航或那一页的详情，播放侧栏的原生视图随之拆除，返回时重建；评论数据一直在
+  ViewModel 里。
   阅读位置由窗口外壳持有的一格（`NativePlaybackSidebarReadingPosition`）跨重建留住：拆除时写成语义锚点（最上面的条目
   与它到视口顶边的距离），同一历史项重新挂上、快照应用完且有了宽度时恢复；换了视频、条目已不在或用户开始拖动滚动时回到
-  顶部。只有一格，盖住的页面里又打开过别的视频时，回到更早那一项不恢复。
+  顶部。只有一格，盖住的页面里又打开过别的视频时，回到更早那一项不恢复；动态详情的侧栏另有一格，盖在播放页上挂上时
+  不取走播放页留下的位置。
 - 上下文层的打开与关闭都经 `AppNavigationCoordinator`，按“从哪里打开”判断是否关闭：在上下文层里选的视频保留
   它，其他入口换视频或关闭播放时关闭。播完后的自动连播与列表循环不是用户从别处换视频，同样保留它。不比较新视频的
   UP 主：联合投稿的 UP 主字段可能是另一位。
@@ -501,8 +526,8 @@ endpoint 扩展逐请求选择访问方式，Repository adapter 不自行构造 
 写入协调者作为窗口级参与者，凭据类失败只请求一次复核，同一账户与会话代次里直到下一次写入成功不再请求。
 
 内容域的认证失败分四态，由 `ContentApplicationError` 决定是否复核与是否给重试：无凭据是“需要登录”（不给重试）、
-凭据失效触发复核、本地凭据读不到可重试但不复核、风控按受限。观看历史、稍后再看与收藏夹只在窗口已登录时
-显示，所以读取时本地无凭据也复核；复核确认仍登录后，由凭据失效引发的自动重载在下一次加载成功前最多一次
+凭据失效触发复核、本地凭据读不到可重试但不复核、风控按受限。动态、观看历史、稍后再看与收藏夹的内容只在窗口
+已登录时显示（未登录是登录门槛；动态在顶部无标题的一组里，但同样只按账户读取），所以读取时本地无凭据也复核；复核确认仍登录后，由凭据失效引发的自动重载在下一次加载成功前最多一次
 （`AccountRevalidationProgress`），挡住“复核 → 重载 → 失效”的循环。首页推荐、热门、搜索与 UP 主空间能匿名读取，确认未登录
 同样重载一次停住的失败页：读取先于复核删掉损坏或过期的凭据时账户范围不变，不会经账户变化重启。
 
@@ -567,7 +592,7 @@ Keychain，并按新 generation 重启依赖账户的内容。账户变化由来
   看不到那一条。措辞取自结果胶囊的同一套文案。成功不产生跨视图效果。换视频与离开
   播放页时收起胶囊，草稿不会发到另一个视频上。样式选项是胶囊上方同一浮层里的一行，不用 popover：popover 是另一个窗口，会让输入框失去第一响应者，
   播放器快捷键随之接管按键。
-- 评论的发表与赞踩：写入状态在 BiliVideoDetailFeature 的 `PlaybackCommentWriteModel`（每窗口一个、关窗时 reset，持有草稿、回复对象、
+- 评论的发表与赞踩：写入状态在 BiliCommentsUI 的 `PlaybackCommentWriteModel`（每窗口一个、关窗时 reset，持有草稿、回复对象、
   展开状态与失败说明），请求交给同一个协调者（`AccountWriteCoordinator+Comments`）：窗口里同时只有一条评论在发、同一条评论同时
   只有一次表态在途（赞与踩互斥，两次请求到达服务端的先后不可知），关窗取消、凭据类失败按同一节流复核。表态先在
   `PlaybackCommentsViewModel` 里乐观改动同一条评论的每一处出现（根评论、预览、当前页、对话），失败或被取消时放回，换对象、换排序、

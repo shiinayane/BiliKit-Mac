@@ -124,12 +124,16 @@
   只在 `BiliAPI` 内部可见，adapter 不构造 `RequestAccess`；授权器不复制业务规则。
 - 业务码 -101 只在请求实际带凭据发出时映射为凭据失效；匿名发出的请求收到 -101 是“需要登录”，不触发
   复核。两种写请求自行把 -101／-111 视为凭据失效，见下文。
-- 只按账户读取的 endpoint（观看历史、稍后再看、收藏夹、关注列表与分组、单人关注关系、字幕目录、测速样本、播放页的点赞投币
-  收藏状态等）在本地无凭据时直接失败，不匿名回退；其余登录增强读取匿名请求同一 endpoint，主播放 playurl 改用带游客参数的
+- 只按账户读取的 endpoint（观看历史、稍后再看、收藏夹、关注列表与分组、单人关注关系、关注动态流与新动态数、按 ID 读单条动态、按 cv 号查专栏的动态 ID、专栏正文、字幕目录、测速样本、
+  播放页的点赞投币收藏状态等）在本地无凭据时直接失败，不匿名回退；其余登录增强读取匿名请求同一 endpoint，主播放 playurl 改用带游客参数的
   匿名请求。播放器信息（`/x/player/wbi/v2`）上有两种读取：字幕目录只按账户读取，分段章节是登录增强读取；两者各自
   发请求、各自决定无凭据时怎么办，不共用一次响应。
   登录增强读取的响应里属于观看者的字段（名片的 `following`）只在请求实际带凭据发出时采用，匿名回退时按未知：
   否则未登录或读不到凭据时会把“未知”显示成“未关注”。
+  评论读取（根评论、楼中楼与对话）只发视频与动态的评论区：`type` 只能是 1（视频）、11（图文）、12（专栏）或 17（纯文字与
+  转发动态），`oid` 是正整数；其他 `type` 在客户端拒绝，不发出请求（防动态数据里的评论区字段把读取引到没有实测过的对象）。
+  动态流的下一页游标取自上一页响应，只接受 1–20 位十进制数字后才拼回 query。按 ID 读单条动态的 ID 来自正文与评论里的链接，
+  只有通过 `DynamicID` 校验（纯十进制数字）才拼进 query；回来的条目 ID 必须与请求的相同，否则按失败处理。专栏的 cv 号同样来自链接，只收正整数；`article/view` 只读 `dyn_id_str`，它也要通过 `DynamicID` 校验后才用来读条目。
   以窗口账户 mid 为参数的读取（收藏夹列表，关注列表、分组与总人数的 `vmid`／`mid`），mid 只取自窗口账户范围，认证仍在
   确认、或其他窗口换号而本窗口还没复核到时不读取，否则会用新账户的 Cookie 读旧账户的 mid。关注内搜索
   （`/x/relation/followings/search`，签 WBI）只在用户回车提交时发出按 `SearchText` 规范化后的关键词，不发未提交的输入。
@@ -190,8 +194,9 @@
   以及发送普通视频弹幕（`POST /x/v2/dm/post`：`type` 固定为视频、`pool` 固定为普通池，`mode` 只收滚动、底部与顶部，颜色与字号
   只收输入胶囊的候选，正文按发送前同一规则校验为单行、非空、不超过 100 字；高级、代码与 BAS 弹幕一律拒绝。正文由用户提交，
   只在发送时出现在请求里，不记录、不持久化；本地上屏的那一条随弹幕会话清空），以及评论的赞与踩（`POST /x/v2/reply/action`
-  与 `.../reply/hate`：`type` 固定为视频，`oid` 与单条评论 `rpid` 都是正整数，`action` 只能是 1（打开）或 0（取消））。发评论不在这里，
-  走下面的 App 端写入。
+  与 `.../reply/hate`：`type` 固定为视频，`oid` 与单条评论 `rpid` 都是正整数，`action` 只能是 1（打开）或 0（取消）），以及动态点赞（`POST /x/dynamic/feed/dyn/thumb`：JSON 正文只有字符串的
+  `dyn_id_str`（动态 ID 形状）与整数的 `up`，`up` 只能是 1（赞）或 2（取消），不收 0（切换），网页附带的 `spmid` 不发送也不
+  接受）。发评论不在这里，走下面的 App 端写入。
   `toview/del` 的 `aid` 在接口文档里
   可选、带 `viewed=true` 会删除全部已看完的视频；schema 强制要求 `aid` 并拒绝 `viewed`，所以发不出“一次清空”，不得把 `aid`
   改成可选。`batch-del` 接受逗号分隔的多个条目，schema 只收单个 `<aid>:2`；`deal` 只收单个视频、固定 `type=2`，两侧夹 id
@@ -201,13 +206,19 @@
   观看进度 client 没有写能力。新增写操作需要 ROADMAP 里的产品决定，并在授权器的 schema 表里逐条登记 path、表单字段与
   取值形状、固定 Referer 与 Cookie 白名单，不得放宽为通用写入。
 - 每个请求必须精确命中：`https://api.bilibili.com`、端口缺省或 443、POST、无 query／userinfo／fragment、path 同时在
-  allowlist 与 schema 表里；header 集合固定（`Accept`、urlencoded `Content-Type`、`Origin: https://www.bilibili.com`、该 path
-  规定的固定 `Referer`、`User-Agent`）；表单有大小上限，字段名恰为 schema 的必需字段加可选字段的子集，同名字段重复、调用方
-  自带 `csrf` 或凭据类 header 一律拒绝。
+  allowlist 与 schema 表里；header 集合固定（`Accept`、该 path 正文格式的 `Content-Type`、该 path 规定的固定 `Origin` 与
+  `Referer`、`User-Agent`；`Origin` 缺省是 `https://www.bilibili.com`，动态点赞是动态页 `https://t.bilibili.com`）；正文有大小
+  上限，字段名恰为 schema 的必需字段加可选字段的子集，同名字段重复、调用方自带 `csrf` 或凭据类 header 一律拒绝。正文格式按
+  path 固定：urlencoded 表单，或扁平 JSON 对象（目前只有动态点赞）——JSON 的每个字段类型固定（字符串或整数，布尔与小数不算
+  整数），正文必须与 BiliNetworking 的 `HTTPJSONBody` 对解出的字段重新编码的结果逐字节相同，挡住重复键、键序与空白变化等
+  “同一组字段的另一种写法”。
 - 账户绑定：写请求带窗口账户的 mid（`RequestAccess.accountWrite(expectedAccountID:)`），授权器每次读 Keychain，凭据的
   `DedeUserID` 不等于它时按凭据失效拒绝，但不删除凭据（多半是本窗口范围过期、Keychain 里已是另一窗口登录的账户）。损坏或
   过期的凭据照常删除；Keychain 不可用一律失败关闭，不读“已确认未登录”。
-- 只发送该 path 白名单里的 Cookie（目前只有 `SESSDATA`），`bili_jct` 只作为表单 `csrf` 由授权器拼在末尾；不附加设备 Cookie。
+- 只发送该 path 白名单里的 Cookie（目前只有 `SESSDATA`），`bili_jct` 只由授权器注入：表单 path 拼在正文末尾，JSON path
+  作为 URL 上唯一的 query `csrf`（请求本身仍不得带 query，接口只认 query 里的 csrf）；不附加设备 Cookie。csrf 因此会出现在
+  JSON 写请求的完整 URL 里：这个 URL 只存在于授权后发出的那一个请求，产品代码不记录网络日志、错误不带 URL（§8），session
+  没有 URL cache。
 - 只在窗口账户已确认登录且 mid 已知、不在复核、没有其他窗口换号待复核时发出（与收藏夹列表同一规则）；认证 epoch 推进时
   在途写入按取消结束、结果不写回。
 - 响应先判定状态 envelope（有大小上限、须像 JSON，不回显 message），`code` 为 0 但 `data` 只有 `v_voucher` 是风控挑战、
@@ -267,10 +278,10 @@ Sparkle 更新网络，以及任何 redirect 后的主机。只认精确主机�
 | --- | --- | --- |
 | 媒体（DASH、progressive） | `BiliMediaCDNURLPolicy`：`bilivideo.com`／`bilivideo.cn`／`szbdyd.com` 及子域、`upos-*.akamaized.net` | DTO 映射时、bridge 读取 SIDX 前与 loopback 媒体资源构造时各检查一次；Range client 本身只执行 `PublicHTTPSURLPolicy`。响应须为精确 206 与起止一致的 `Content-Range`，正文逐字节计数、长度必须精确；媒体分段另核对 `Content-Range` 完整长度、不要求 `Content-Length`（部分 CDN 省略），progressive 另要求 `Content-Length` 与 `Content-Type`；SIDX 与 init（音频格式、HDR 档的动态范围）区间有上限，超限时不发请求。读取都先验证响应头再接收正文，超出区间立即取消。构造每个 Range 请求时统一去除调用方 headers 里的 `Cookie`／`Authorization` |
 | 字幕正文 | `SubtitleURLPolicy`：`https://aisubtitle.hdslb.com/bfs/...` | 正文 ≤ 2 MiB；新主机先失败关闭 |
-| 评论头像、表情、正文图片、链接前置图标，热搜图标 | `BiliBFSImageURLPolicy`：`i0`／`i1`／`i2.hdslb.com` 与相册域名 `album.biliimg.com` 的 `/bfs/` 路径（`http:` 与协议相对地址先升级为 HTTPS） | 拒绝 query、fragment、点段、编码分隔符；缩略参数写在 path 上，加参数后的地址再过一次同一规则；热搜图标不合规时只丢图标、保留文字 |
-| 视频封面与分段章节封面，卡片、侧栏账号、关注列表、UP 主名片与空间头部的头像 | 接口返回的 HTTPS URL（`http:`、协议相对地址升级为 HTTPS），映射时与图片管线请求前各过一次 `PublicHTTPSURLPolicy` | 由图片管线限制；加缩略参数后再过一次同一基线 |
-| 评论与简介外链 | 视频链接只回送合法 BVID（av 号在本地换算，不发请求），分 P 序号与起播秒数只取正整数；@ 成员与空间链接只允许正整数 MID，在应用内打开空间；搜索词链接的关键词是正文里显示的那段文字（按搜索规则规范化，为空或超过长度上限时不生成链接），不取 `pc_url` 里的参数，也不用接口给的标题与图标，在应用内压一层搜索结果页；纯文字里识别出的网址只认 `https`（`http` 仅在指向站内目标时升级），外链须先通过公开 HTTPS 复核才显示为链接；其余外链（含短链解析失败时回退的原短链）打开前都经公开 HTTPS 形状复核 | 仅用户点击后交给系统 `OpenURLAction`；不预取、不解析 DNS、不附加凭据 |
-| 评论与简介短链 | 只认 `https://b23.tv/{1–16 位 ASCII 字母数字}`，请求时去掉 query 与 fragment；其他短链域名按评论外链处理 | 仅用户点击后发一次无凭据 `HEAD`（拒绝 redirect、短超时、不读正文），只读一次 3xx 的绝对或协议相对 `Location`，目标按评论外链同一规则分类；目标仍在 b23.tv（不论形状）、不是跳转或失败时，把原短链交给系统浏览器，不连续跟随；同一窗口同时只解析一个，新点击、换视频或关窗取消，关窗时释放 session；不记录短码与目标地址 |
+| 评论头像、表情、正文图片、链接前置图标，动态的作者头像、表情与图片（含专栏正文里的图），热搜图标 | `BiliBFSImageURLPolicy`：`i0`／`i1`／`i2.hdslb.com` 与相册域名 `album.biliimg.com` 的 `/bfs/` 路径（`http:` 与协议相对地址先升级为 HTTPS） | 拒绝 query、fragment、点段、编码分隔符；缩略参数写在 path 上，加参数后的地址再过一次同一规则；热搜图标不合规时只丢图标、保留文字 |
+| 视频封面（含动态里内嵌的视频）与分段章节封面，卡片、侧栏账号、关注列表、UP 主名片与空间头部的头像 | 接口返回的 HTTPS URL（`http:`、协议相对地址升级为 HTTPS），映射时与图片管线请求前各过一次 `PublicHTTPSURLPolicy` | 由图片管线限制；加缩略参数后再过一次同一基线 |
+| 评论、简介与动态正文（含专栏正文）的外链 | 动态正文与专栏正文的链接只取 B 站标出的节点（专栏的链接卡片不取跳转地址，只显示标题）（视频节点的 BV 号、@ 的 MID，其余节点的 `jump_url` 按本行同一分类），不对纯文字另做识别；视频链接只回送合法 BVID（av 号在本地换算，不发请求），分 P 序号与起播秒数只取正整数；@ 成员与空间链接只允许正整数 MID，在应用内打开空间；动态链接只认 `t.bilibili.com/<id>`、视频页主机上的 `/opus/<id>` 与手机版 `/dynamic/<id>`，只回送通过 `DynamicID` 校验的 ID（query 与 fragment 不读），点击后按 ID 账户读取这条动态再进详情，未登录、读不到或回来的条目不是请求的那条时，打开在本地用这个 ID 拼出的 `https://t.bilibili.com/<id>`；专栏的旧式链接只认视频页主机上的 `/read/cv<正整数>`，点击后先按 cv 号账户读取动态 ID 再同上读条目，查不到时打开在本地用 cv 号拼出的 `https://www.bilibili.com/read/cv<号>`；搜索词链接的关键词是正文里显示的那段文字（按搜索规则规范化，为空或超过长度上限时不生成链接），不取 `pc_url` 里的参数，也不用接口给的标题与图标，在应用内压一层搜索结果页；纯文字里识别出的网址只认 `https`（`http` 仅在指向站内目标时升级），外链须先通过公开 HTTPS 复核才显示为链接；其余外链（含短链解析失败时回退的原短链）打开前都经公开 HTTPS 形状复核；动态卡片与详情的「在浏览器中打开」「拷贝链接」、旧版格式的专栏与没有评论区的动态，地址是在本地只用校验过的动态 ID（纯十进制数字，`DynamicID.webPageURL`）拼出的 `https://t.bilibili.com/<id>`，不取接口给的跳转地址 | 仅用户点击后交给系统 `OpenURLAction`；不预取、不解析 DNS、不附加凭据 |
+| 评论与简介短链 | 只认 `https://b23.tv/{1–16 位 ASCII 字母数字}`，请求时去掉 query 与 fragment；其他短链域名按评论外链处理 | 仅用户点击后发一次无凭据 `HEAD`（拒绝 redirect、短超时、不读正文），只读一次 3xx 的绝对或协议相对 `Location`，目标按评论外链同一规则分类；目标仍在 b23.tv（不论形状）、不是跳转或失败时，把原短链交给系统浏览器，不连续跟随；同一窗口同时只解析一个短链或动态链接，新点击、换视频或关窗取消，解析期间用户离开了点击时所在的页面则丢弃结果，关窗时释放 session；不记录短码与目标地址 |
 
 - 弹幕分段与评论页须通过状态、Content-Type 与 2 MiB 上限，再交给解码器；JSON、protobuf、HTML 错误页和
   空响应不能互相降级解析。未知接口状态失败关闭。互动弹幕（`dm/web/view`）走同一套 protobuf 校验，上限 512 KiB；
@@ -321,7 +332,8 @@ Sparkle 更新网络，以及任何 redirect 后的主机。只认精确主机�
 防：观看内容、账号关联数据与远端响应留在磁盘上。
 
 - UserDefaults 保存非内容偏好：播放音量、静音、首选倍速、「播放结束后」；弹幕速度、透明度、显示区域、密度、是否合并重复弹幕；
-  版本化播放线路 route identifier；“HDR 视频”与“无损音频”开关；浏览态与播放态的侧栏宽度。未知或损坏值回退默认；已移除功能的偏好键
+  版本化播放线路 route identifier；“HDR 视频”与“无损音频”开关；浏览态与播放态的侧栏宽度；专栏阅读栏的正文字号（只存一个数，
+  越界时按默认）。未知或损坏值回退默认；已移除功能的偏好键
   （响度均一化开关）在读取时删除。
 - 本机搜索历史（`SearchHistoryStore`，schema 1）是 UserDefaults 中唯一的内容数据：保存用户提交的
   搜索词原文（点评论里的搜索词进入的那一次不写：那个词不是用户输入的），只做搜索规则的规范化（去首尾空白、≤ 100 字），因此可能包含用户自己输入的 BV 号或链接；

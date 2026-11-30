@@ -4,6 +4,7 @@ import AppKit
 extension NativeGridView.Coordinator {
     func update(
         items: [Presentation],
+        context: Kind.Item.Context,
         accessibilityLabel: String,
         tailState: NativeVideoGridTailState,
         bottomInset: CGFloat,
@@ -15,6 +16,7 @@ extension NativeGridView.Coordinator {
         actions: NativeGridActions<Presentation>
     ) {
         guard !isReset else { return }
+        self.context = context
         self.onScroll = onScroll
         self.onAcknowledgeScrollReset = onAcknowledgeScrollReset
         self.actions = actions
@@ -22,7 +24,7 @@ extension NativeGridView.Coordinator {
         let topInsetChanged = decorationHost.update(decorations)
         if self.bottomInset != bottomInset || topInsetChanged {
             self.bottomInset = bottomInset
-            layout.invalidateLayout()
+            layoutInsetsDidChange()
             documentNeedsLayout = true
             resizeDocument()
         }
@@ -76,6 +78,7 @@ extension NativeGridView.Coordinator {
             // 里做完，不等约 250ms 后的完成回调，否则其间是“新内容、旧偏移”的中间态，会误判翻页。动画中由此移动
             // 视野时，`NativeVideoGridClipView` 补建新视野的卡片。
             applySnapshot(
+                invalidating: updatePlan.changedExistingIDs,
                 animatingDifferences: updatePlan.animatesDifferences(
                     isLaidOut: lastViewportSize != nil && collectionView.window != nil,
                     reducesMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
@@ -96,6 +99,12 @@ extension NativeGridView.Coordinator {
             viewportDidChange()
         } else if !updatePlan.changedExistingIDs.isEmpty {
             reconfigureVisibleItems(updatePlan.changedExistingIDs)
+            // 测高单列里内容变了的卡片可能换了高度：重测它们，再按锚点重排。
+            if measuredLayout != nil {
+                synchronizeMeasuredEntries(invalidating: updatePlan.changedExistingIDs)
+                documentNeedsLayout = true
+                resizeDocument()
+            }
         }
 
         if !updatePlan.identityChanged {
@@ -105,8 +114,11 @@ extension NativeGridView.Coordinator {
     }
 
     /// 带动画时先让 clip view 记一次进行中的动画，在这次 `apply` 的完成回调里撤销。
-    func applySnapshot(animatingDifferences: Bool = false) {
+    ///
+    /// 测高单列先把新顺序交给布局（`invalidating` 是内容变了、要重测的卡片）：`apply` 中排版时条目数要与快照一致。
+    func applySnapshot(invalidating: Set<String> = [], animatingDifferences: Bool = false) {
         guard let dataSource else { return }
+        synchronizeMeasuredEntries(invalidating: invalidating)
         guard animatingDifferences else {
             dataSource.apply(contents.makeSnapshot(), animatingDifferences: false)
             return
@@ -131,6 +143,7 @@ extension NativeGridView.Coordinator {
     ) {
         item.configure(
             presentation: presentation,
+            context: context,
             imagePipeline: images,
             hoverChanged: { [weak self] item, isHovered in
                 self?.item(item, didChangeHover: isHovered)

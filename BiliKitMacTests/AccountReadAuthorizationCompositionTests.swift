@@ -55,6 +55,11 @@ struct AccountReadAuthorizationCompositionTests {
             LiveAPIClients.mainAccountReadAllowedPaths == [
                 "/x/player/wbi/playurl",
                 "/x/player/wbi/v2",
+                "/x/polymer/web-dynamic/v1/feed/all",
+                "/x/polymer/web-dynamic/v1/feed/all/update",
+                "/x/polymer/web-dynamic/v1/detail",
+                "/x/article/view",
+                "/x/polymer/web-dynamic/v1/opus/detail",
                 "/x/relation",
                 "/x/relation/followings",
                 "/x/relation/followings/search",
@@ -175,7 +180,8 @@ struct AccountWriteAuthorizationCompositionTests {
                 "/x/relation/tags/addUsers",
                 "/x/v2/dm/post",
                 "/x/v2/reply/action",
-                "/x/v2/reply/hate"
+                "/x/v2/reply/hate",
+                "/x/dynamic/feed/dyn/thumb"
             ]
         )
         #expect(
@@ -241,7 +247,39 @@ struct AccountWriteAuthorizationCompositionTests {
                 "https://www.bilibili.com/", "type=1&oid=170001&rpid=11&action=0"
             )
         ]
-        #expect(Set(requests.keys) == LiveAPIClients.mainAccountWriteAllowedPaths)
+        // JSON 正文的写入（动态点赞）：正文按 `HTTPJSONBody` 编码，csrf 由授权器作为唯一 query 加上。
+        let jsonRequests: [String: (origin: String, referer: String, body: Data)] = [
+            BiliAccountWritePath.dynamicLike: (
+                "https://t.bilibili.com", "https://t.bilibili.com/",
+                try HTTPJSONBody.data([
+                    "dyn_id_str": .string("900000000000000001"), "up": .integer(1)
+                ])
+            )
+        ]
+        #expect(
+            Set(requests.keys).union(jsonRequests.keys)
+                == LiveAPIClients.mainAccountWriteAllowedPaths
+        )
+        for (path, (origin, referer, body)) in jsonRequests {
+            let request = HTTPRequest(
+                url: try #require(URL(string: "https://api.bilibili.com\(path)")),
+                method: .post,
+                headers: [
+                    "Accept": "application/json",
+                    "Content-Type": "application/json",
+                    "Origin": origin,
+                    "Referer": referer,
+                    "User-Agent": HTTPUserAgent.browserCompatible
+                ],
+                body: body
+            )
+
+            let authorized = try await authorizer.authorize(request, boundTo: "42")
+
+            #expect(authorized.headers["Cookie"] == "SESSDATA=FIXTURE_SESSDATA_VALUE")
+            #expect(authorized.url.query == "csrf=FIXTURE_bili_jct_VALUE")
+            #expect(authorized.body == body)
+        }
 
         for (path, (referer, body)) in requests {
             let request = HTTPRequest(

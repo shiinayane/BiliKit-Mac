@@ -5,7 +5,7 @@ import Testing
 
 @testable import BiliAPI
 
-/// 固定评论链接分类：站内视频（含 av 号、分 P 与起播秒数）与空间投稿页在应用内打开，合规 b23.tv 短链
+/// 固定评论链接分类：站内视频（含 av 号、分 P 与起播秒数）、空间投稿页、动态与专栏在应用内打开，合规 b23.tv 短链
 /// 点击时只用短码解析，其余地址保持公开 HTTPS 外链；jump_url 的搜索词与无网页地址的条目不成链接，
 /// 标题、图标与 `match_once` 跟随链接，形状异常时按缺省处理。
 @Suite("Comment remote links")
@@ -63,9 +63,37 @@ struct CommentRemoteLinkTests {
         #expect(CommentRemoteLink.target(value) == .space(memberID: memberID))
     }
 
+    /// 动态页、图文与专栏的 opus 页、手机版动态页在应用内打开，只带动态 ID；评论定位的 fragment 与分享参数不读。
+    @Test(
+        arguments: [
+            "https://www.bilibili.com/opus/900000000000000001#reply321612199265",
+            "https://t.bilibili.com/900000000000000001?share_source=copy",
+            "//m.bilibili.com/opus/900000000000000001",
+            "https://m.bilibili.com/dynamic/900000000000000001",
+            "https://bilibili.com/opus/900000000000000001/"
+        ]
+    )
+    func dynamicAddressesOpenTheDynamicInApp(value: String) throws {
+        let id = try #require(DynamicID(rawValue: "900000000000000001"))
+        #expect(CommentRemoteLink.target(value) == .dynamic(id))
+    }
+
+    /// 专栏的旧式地址 `read/cv<号>` 在应用内打开，只带 cv 号。
+    @Test(
+        arguments: [
+            "https://www.bilibili.com/read/cv12345678",
+            "https://m.bilibili.com/read/cv12345678?from=share#reply1",
+            "//bilibili.com/read/cv12345678/"
+        ]
+    )
+    func articleAddressesOpenTheArticleInApp(value: String) {
+        #expect(CommentRemoteLink.target(value) == .article(cv: 12_345_678))
+    }
+
     /// 不能确定站内目标的地址都按公开 HTTPS 外链处理。
     ///
-    /// 包括形状不合法的视频号或 MID、编码过的分隔符、带端口或多余路径段的地址，以及空间里投稿列表
+    /// 包括形状不合法的视频号、MID、动态 ID 或 cv 号、编码过的分隔符、带端口或多余路径段的地址，
+    /// 以及空间里投稿列表
     /// 以外、应用内没有对应页面的子页面（合集、收藏夹、动态）。
     @Test(arguments: [
         "https://www.bilibili.com/video/av0",
@@ -86,7 +114,14 @@ struct CommentRemoteLinkTests {
         "https://www.bilibili.com/video/av12x",
         "https://space.bilibili.com/0",
         "https://space.bilibili.com/abc",
-        "https://search.bilibili.com/all?keyword=BV1FixtureA1"
+        "https://search.bilibili.com/all?keyword=BV1FixtureA1",
+        "https://www.bilibili.com/opus/abc",
+        "https://www.bilibili.com/opus/0",
+        "https://t.bilibili.com/900000000000000001/extra",
+        "https://www.bilibili.com/read/cv0",
+        "https://www.bilibili.com/read/cvabc",
+        "https://www.bilibili.com/read/cv123/extra",
+        "https://www.bilibili.com/read/mobile?id=123"
     ])
     func malformedInternalAddressesStayExternal(value: String) {
         guard case .external(let reference) = CommentRemoteLink.target(value) else {

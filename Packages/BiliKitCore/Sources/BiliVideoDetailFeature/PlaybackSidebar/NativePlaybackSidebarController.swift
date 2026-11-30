@@ -1,5 +1,6 @@
 import AppKit
 import BiliApplication
+import BiliCommentsUI
 import BiliModels
 import BiliVideoCollectionUI
 
@@ -78,7 +79,7 @@ final class NativePlaybackSidebarController: NSObject, NSCollectionViewDelegate 
     /// 快照的代次与在途数（含义见 `NativePlaybackSidebarSnapshotTracker`）。
     let snapshots = NativePlaybackSidebarSnapshotTracker()
     /// 分批精测行高；本控制器拥有，`cancelRefinement` 与 `tearDown` 取消。
-    let refinement = NativePlaybackSidebarRefinementScheduler()
+    let refinement = NativeMeasuredColumnRefinementScheduler()
     /// 评论分页判断；快照更新、条目原地变化与 `tearDown` 时取消。
     let pagination = NativePlaybackSidebarPaginationScheduler()
     /// 评论近尾分页的布防状态：同一尾部只请求一次，离开阈值后才重新布防（阈值比一页评论矮，见
@@ -153,18 +154,18 @@ final class NativePlaybackSidebarController: NSObject, NSCollectionViewDelegate 
         guard !isTornDown else { return }
         self.actions = actions
         let previousPresentation = self.presentation
-        let previousBVID = previousPresentation.content?.bvid
-        let nextBVID = presentation.content?.bvid
+        let previousContextID = previousPresentation.content?.contextID
+        let nextContextID = presentation.content?.contextID
         var changesIdentity = NativePlaybackSidebarIdentityPolicy.resetsToTop(
-            previousBVID: previousBVID,
-            nextBVID: nextBVID
+            previous: previousContextID,
+            next: nextContextID
         )
-        if let pending = pendingReadingPosition, let nextBVID {
-            if pending.bvid != nextBVID {
+        if let pending = pendingReadingPosition, let nextContextID {
+            if pending.contextID != nextContextID {
                 pendingReadingPosition = nil
             } else {
-                // 重新挂上同一个视频：按留下的阅读位置恢复（快照完成、有了尺寸后执行），不回到顶部。挂上后到给出尺寸前
-                // SwiftUI 还会用同一视频再 update 几次，这期间要一直保留。
+                // 重新挂上同一份内容：按留下的阅读位置恢复（快照完成、有了尺寸后执行），不回到顶部。挂上后到给出尺寸前
+                // SwiftUI 还会用同一内容再 update 几次，这期间要一直保留。
                 changesIdentity = false
             }
         }
@@ -303,7 +304,8 @@ final class NativePlaybackSidebarController: NSObject, NSCollectionViewDelegate 
     }
 
     func toggleSummary() {
-        mutateItem(.summary(bvid: presentation.content?.bvid ?? "")) {
+        guard let contextID = presentation.content?.contextID else { return }
+        mutateItem(.summary(context: contextID)) {
             summaryExpanded.toggle()
         }
     }

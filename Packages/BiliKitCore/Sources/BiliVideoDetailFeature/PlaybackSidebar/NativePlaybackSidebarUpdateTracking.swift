@@ -26,38 +26,6 @@ final class NativePlaybackSidebarSnapshotTracker {
     }
 }
 
-/// 侧栏行高的分批精测：私有持有精测 Task 与它的代次，只暴露开始与取消。
-///
-/// 每次 `start` 或 `cancel` 都递增代次并让旧循环在下一批之前停下（含仍在 `delay` 里等待的循环）；循环每批调用
-/// 一次 `step`（返回 false 即停止），批间让出 main actor。只有代次仍相等时结束的循环才清空 Task。由侧栏控制器
-/// 持有，控制器在更新、改宽度与拆除时取消。
-@MainActor
-final class NativePlaybackSidebarRefinementScheduler {
-    private var generation: UInt64 = 0
-    private var task: Task<Void, Never>?
-
-    func cancel() {
-        generation &+= 1
-        task?.cancel()
-        task = nil
-    }
-
-    func start(after delay: Duration = .zero, step: @escaping @MainActor () -> Bool) {
-        generation &+= 1
-        let currentGeneration = generation
-        task = Task { @MainActor [weak self] in
-            if delay > .zero {
-                try? await Task.sleep(for: delay)
-            }
-            while !Task.isCancelled, self?.generation == currentGeneration, step() {
-                await Task.yield()
-            }
-            guard let self, self.generation == currentGeneration else { return }
-            self.task = nil
-        }
-    }
-}
-
 /// 侧栏列表近尾分页判断的调度（评论侧栏与 UP 主空间列表）：私有持有那个等一轮 main actor 再判断的 Task，同时只有一个。
 ///
 /// 持有者决定何时取消（评论侧栏在快照更新、条目原地变化与拆除时，空间列表在拆除时）；判断本身（代次、在途数、

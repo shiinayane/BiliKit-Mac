@@ -8,7 +8,7 @@ import Observation
 /// 一个窗口里用户发起的账户写入的 owner：卡片菜单（含首页推荐的「不感兴趣」与关注页卡片的「已关注」菜单）、读屏操作、⌘⌫、
 /// 「收藏到…」与「设置分组…」面板、播放页的点赞、投币、三连按钮与快捷键、播放侧栏与整页空间页的关注按钮、播放器输入胶囊发出的
 /// 弹幕，以及评论区的发评论与赞踩（`AccountWriteCoordinator+Comments`）都交给它；特别关注、设置分组与关注页的取消关注在
-/// `AccountWriteCoordinator+Follow`。
+/// `AccountWriteCoordinator+Follow`，动态的赞在 `AccountWriteCoordinator+Dynamic`。
 ///
 /// 拥有每个在途写入的 Task（同一改动同时只有一个）、正在显示的「收藏到…」面板（`favoritePicker`，同时只有一个；归属的
 /// 读取 Task 归面板模型）与「设置分组…」面板（`followGroupPicker`，底的读取归关系存储）、写入结果胶囊显示的最新结果与它的
@@ -17,7 +17,7 @@ import Observation
 /// `DanmakuPostUseCase`、`CommentWriteUseCase`、`FollowRelationWriteUseCase`）、
 /// 列表与互动状态（乐观改动与回滚在 `WatchLaterViewModel`、`FavoriteFolderViewModel`、`VideoEngagementModel`、`BrowseViewModel`、
 /// 整页空间页的 `UploaderSpaceViewModel`、关注页的 `FollowListSession` 与窗口的 `FollowRelationStore`，
-/// 评论的在 `PlaybackCommentsViewModel`，由评论写入模型把回滚交来），也不直接刷新其他视图（效果交给本窗口的
+/// 评论的在 `PlaybackCommentsViewModel`，由评论写入模型把回滚交来；动态的赞在 `DynamicLikeStore`），也不直接刷新其他视图（效果交给本窗口的
 /// `AccountWriteEffectRouter`，并经进程级集线器转给其他窗口）。
 ///
 /// 每次执行都重新核对：卡片 ID 必须是合法 BVID、窗口此刻满足写入门槛，否则不发请求（菜单项可能是在门槛变化前构造的）。
@@ -66,6 +66,10 @@ final class AccountWriteCoordinator: AccountRevalidationParticipant {
     @ObservationIgnored let followSession: FollowListSession
     /// 侧栏的关注分组：「设置分组…」面板按它列出分组名字。
     @ObservationIgnored let followGroupList: FollowGroupListModel
+    /// 动态点赞的写入；入口在 `AccountWriteCoordinator+Dynamic`。
+    @ObservationIgnored let dynamicLikeWrite: DynamicLikeUseCase
+    /// 列表与详情页共用的动态点赞显示状态（`DynamicFeedSession.likes`）：乐观改动与回滚在这里。
+    @ObservationIgnored let dynamicLikes: DynamicLikeStore
     /// 「设置分组…」面板与打开它时的窗口账户，只由 `+Follow` 打开与关闭；面板不持有读取（底的读取归关系存储），关闭时
     /// 没有要取消的。
     var followGroupPickerPanel = AccountBoundPanel<FollowGroupPickerModel> { _ in }
@@ -102,6 +106,8 @@ final class AccountWriteCoordinator: AccountRevalidationParticipant {
         followRelations: FollowRelationStore,
         followSession: FollowListSession,
         followGroupList: FollowGroupListModel,
+        dynamicLikeWrite: DynamicLikeUseCase,
+        dynamicLikes: DynamicLikeStore,
         browseModel: BrowseViewModel,
         writableAccount: @escaping @MainActor () -> WritableAccount?,
         publish: @escaping @MainActor (AccountWriteEffectDelivery, _ appliedLocally: Bool) -> Void
@@ -120,6 +126,8 @@ final class AccountWriteCoordinator: AccountRevalidationParticipant {
         self.followRelations = followRelations
         self.followSession = followSession
         self.followGroupList = followGroupList
+        self.dynamicLikeWrite = dynamicLikeWrite
+        self.dynamicLikes = dynamicLikes
         self.browseModel = browseModel
         self.writableAccount = writableAccount
         self.publish = publish
@@ -327,7 +335,7 @@ final class AccountWriteCoordinator: AccountRevalidationParticipant {
             case .watchLaterAdded, .watchLaterRemoved, .favoriteMembershipChanged,
                 .removedFromFavoriteFolder, .recommendationDisliked,
                 .recommendationDislikeCancelled, .followSpecialChanged, .followGroupsChanged,
-                .danmakuPosted, .commentReactionChanged, .commentPosted:
+                .danmakuPosted, .commentReactionChanged, .commentPosted, .dynamicLikeChanged:
                 false
             }
         }
@@ -341,7 +349,7 @@ final class AccountWriteCoordinator: AccountRevalidationParticipant {
         case .watchLaterAdded, .watchLaterRemoved, .favoriteMembershipChanged,
             .removedFromFavoriteFolder, .recommendationDisliked, .recommendationDislikeCancelled,
             .followSpecialChanged, .followGroupsChanged, .danmakuPosted, .commentReactionChanged,
-            .commentPosted:
+            .commentPosted, .dynamicLikeChanged:
             false
         }
     }
@@ -399,7 +407,7 @@ final class AccountWriteCoordinator: AccountRevalidationParticipant {
                 .removedFromFavoriteFolder, .likeChanged, .coinsAdded, .tripled, .followChanged,
                 .followSpecialChanged, .followGroupsChanged, .danmakuPosted,
                 .commentReactionChanged,
-                .commentPosted:
+                .commentPosted, .dynamicLikeChanged:
                 false
             }
         }
@@ -537,11 +545,13 @@ final class AccountWriteCoordinator: AccountRevalidationParticipant {
 
     /// `appliedLocally` 在写入成功时求值：本窗口的视图此刻是否已经是写入后的样子。
     ///
-    /// 结果进写入结果胶囊，成功的效果交给效果路由与其他窗口；写入没有成功（失败或被取消）时先 `rollback`。只由本类型与
-    /// 它在其他文件里的扩展（`+Follow`）调用，调用方先用 `currentAccount()` 拿到账户。
+    /// 结果进写入结果胶囊（`reportsSuccess` 为 false 时只说明失败：界面本身已显示结果的写入，如动态的赞），成功的效果交给
+    /// 效果路由与其他窗口；写入没有成功（失败或被取消）时先 `rollback`。只由本类型与它在其他文件里的扩展（`+Follow`、
+    /// `+Dynamic`）调用，调用方先用 `currentAccount()` 拿到账户。
     func start(
         _ change: AccountWriteChange,
         account: WritableAccount,
+        reportsSuccess: Bool = true,
         appliedLocally: @escaping @MainActor () -> Bool = { false },
         rollback: @escaping @MainActor () -> Void = {},
         write: @escaping @MainActor () async throws -> AccountWriteEffect
@@ -550,7 +560,9 @@ final class AccountWriteCoordinator: AccountRevalidationParticipant {
             switch outcome {
             case .succeeded(let effect):
                 // 按服务端确认的改动说明结果：投币附带的点赞没有成立时不说“并点赞”。
-                self?.show(AccountWriteReport(change: effect.change, failure: nil))
+                if reportsSuccess {
+                    self?.show(AccountWriteReport(change: effect.change, failure: nil))
+                }
                 self?.publish(
                     AccountWriteEffectDelivery(
                         effect: effect,

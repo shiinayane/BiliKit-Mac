@@ -222,6 +222,7 @@ struct NativeVideoGridRetentionTests {
     private static func makeCoordinator() -> NativeVideoGridView.Coordinator {
         NativeVideoGridView.Coordinator(
             items: GridHarness.presentations(for: ["BV1", "BV2"]),
+            context: (),
             initialScrollOffsetY: 0,
             accessibilityLabel: "网格",
             tailState: GridHarness.tailState(1),

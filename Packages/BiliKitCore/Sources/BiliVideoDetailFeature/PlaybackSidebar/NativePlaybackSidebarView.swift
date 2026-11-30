@@ -1,7 +1,9 @@
 import AppKit
 import BiliApplication
+import BiliCommentsUI
 import BiliModels
 import BiliUI
+import BiliVideoCollectionUI
 import SwiftUI
 
 /// 播放态侧栏：把视频、互动状态与评论 ViewModel 投影成原生集合视图的呈现，用户操作转回 ViewModel 或 App 给的回调。
@@ -174,7 +176,7 @@ public struct NativePlaybackSidebarView: View {
     private var presentation: NativePlaybackSidebarPresentation {
         let content = model.presentedContext.map { context in
             NativePlaybackSidebarContent(
-                bvid: context.detail.bvid,
+                contextID: .video(bvid: context.detail.bvid),
                 uploader: VideoUploaderHeaderContent(
                     owner: context.detail.owner,
                     profileState: model.uploaderProfileState,
@@ -314,9 +316,10 @@ struct NativePlaybackSidebarActions {
 }
 
 /// 把侧栏控制器挂进 SwiftUI：控制器作为 coordinator 随视图创建，挂上时取出阅读位置，`dismantleNSView` 时
-/// `tearDown`（其中写回阅读位置）；
-/// 被空间层盖住时直接隐藏 AppKit 根视图（理由见 `NativePlaybackSidebarView.isObscured`）。
-private struct NativePlaybackSidebarRepresentable: NSViewRepresentable {
+/// `tearDown`（其中写回阅读位置）；被空间层盖住时直接隐藏 AppKit 根视图（理由见 `NativePlaybackSidebarView.isObscured`）。
+///
+/// 播放页与其他内容类页面（`ContentCommentsSidebarView`）共用。
+struct NativePlaybackSidebarRepresentable: NSViewRepresentable {
     let presentation: NativePlaybackSidebarPresentation
     let commentAssetURLResolver: CommentAssetURLResolver
     let commentImagePipeline: any VideoDetailImageLoading

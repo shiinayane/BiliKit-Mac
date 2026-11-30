@@ -154,6 +154,45 @@ struct FeedRepositoryStub: FeedRepository {
     }
 }
 
+/// 动态流 port 的唯一测试替身：给了 `error` 时每次读取都失败，否则返回到底的空页；未读数恒为 0。
+struct DynamicFeedRepositoryStub: DynamicFeedRepository {
+    var error: ContentApplicationError?
+
+    func page(_ cursor: DynamicFeedCursor) async throws -> DynamicFeedRemotePage {
+        if let error { throw error }
+        return DynamicFeedRemotePage(items: [], rowCount: 0, nextOffset: nil)
+    }
+
+    func unreadCount() async throws -> Int {
+        if let error { throw error }
+        return 0
+    }
+}
+
+/// 按 ID 读单条动态 port 的唯一测试替身：`items` 里有的返回那条，`articles` 给出 cv 号对应的动态 ID，其余按未登录失败
+/// （链接据此回到浏览器）。
+struct DynamicItemRepositoryStub: DynamicItemRepository {
+    var items: [DynamicID: DynamicItem] = [:]
+    var articles: [Int64: DynamicID] = [:]
+
+    func item(id: DynamicID) async throws -> DynamicItem {
+        guard let item = items[id] else { throw ContentApplicationError.authenticationRequired }
+        return item
+    }
+
+    func dynamicID(forArticle cv: Int64) async throws -> DynamicID {
+        guard let id = articles[cv] else { throw ContentApplicationError.authenticationRequired }
+        return id
+    }
+}
+
+/// 专栏正文 port 的唯一测试替身：恒为旧格式（App 测试不经过阅读栏的排版）。
+struct DynamicArticleRepositoryStub: DynamicArticleRepository {
+    func article(id: DynamicID) async throws -> DynamicArticleReading {
+        .legacyFormat
+    }
+}
+
 /// 观看历史 port 的唯一测试替身：给了 `error` 时每次读取都失败，否则返回空页。
 struct WatchHistoryRepositoryStub: WatchHistoryRepository {
     var error: ContentApplicationError?
@@ -193,11 +232,11 @@ struct WatchLaterRepositoryStub: WatchLaterRepository {
     }
 }
 
-/// 稍后再看、收藏、互动、首页推荐反馈、弹幕、评论与关注关系七个写入 port 的唯一测试替身：记录每次写入，按顺序取 `outcomes`（用完后
+/// 稍后再看、收藏、互动、首页推荐反馈、弹幕、评论、关注关系与动态点赞八个写入 port 的唯一测试替身：记录每次写入，按顺序取 `outcomes`（用完后
 /// 一律成功）；`holdsWrites` 时每次写入挂起到 `releaseWrites()` 或任务取消。互动读取返回 `engagement`，不计入写入。
 actor AccountWriteRepositoryStub: WatchLaterWriteRepository, FavoritesWriteRepository,
     VideoEngagementRepository, RecommendationFeedbackRepository, DanmakuPostRepository,
-    CommentWriteRepository
+    CommentWriteRepository, DynamicLikeRepository
 {
     private var outcomes: [AccountWriteError?]
     private let holdsWrites: Bool
@@ -235,6 +274,10 @@ actor AccountWriteRepositoryStub: WatchLaterWriteRepository, FavoritesWriteRepos
 
     func setLiked(_ isLiked: Bool, target: VideoWriteTarget, accountID: Int64) async throws {
         try await record("\(isLiked ? "like" : "unlike") \(target.bvid) \(accountID)")
+    }
+
+    func setLiked(_ isLiked: Bool, id: DynamicID, accountID: Int64) async throws {
+        try await record("\(isLiked ? "like" : "unlike") dynamic \(id.rawValue) \(accountID)")
     }
 
     func addCoins(

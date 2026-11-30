@@ -1,6 +1,7 @@
 import AppKit
 import BiliApplication
 import BiliAuthFeature
+import BiliCommentsUI
 import BiliModels
 import BiliVideoDetailFeature
 import CoreGraphics
@@ -208,6 +209,16 @@ struct EmptyQRCodeProvider: AuthenticationQRCodeProviding {
     func makeQRCodeImage(scale: Int) async throws -> CGImage? { nil }
 }
 
+/// 评论与动态卡片取图 port 的唯一测试替身：不命中缓存、加载都返回 nil。
+struct EmptyVideoDetailImageLoader: VideoDetailImageLoading {
+    func cachedImage(for url: URL, purpose: VideoDetailImagePurpose) -> CGImage? { nil }
+    func cachedAnimation(for url: URL, purpose: VideoDetailImagePurpose) -> NativeAnimatedImage? {
+        nil
+    }
+    func image(for url: URL, purpose: VideoDetailImagePurpose) async -> VideoDetailImage? { nil }
+    func originalData(for url: URL, purpose: VideoDetailImagePurpose) async -> Data? { nil }
+}
+
 /// 热搜 port 的唯一测试替身：恒为空。
 struct EmptyTrendingSearchRepository: TrendingSearchRepository {
     func trendingSearchKeywords(limit: Int) async throws -> [TrendingSearchKeyword] { [] }
@@ -261,6 +272,7 @@ func makeTestAdapters(
     recommendationFeedback: any RecommendationFeedbackRepository = AccountWriteRepositoryStub(),
     danmakuPost: any DanmakuPostRepository = AccountWriteRepositoryStub(),
     commentWrite: any CommentWriteRepository = AccountWriteRepositoryStub(),
+    dynamicLike: any DynamicLikeRepository = AccountWriteRepositoryStub(),
     timeline: PlaybackTimelineSnapshot = .idle,
     authentication: any AuthenticationServicing = AuthenticationServiceStub(
         restoreState: .signedOut
@@ -285,6 +297,8 @@ func makeTestAdapters(
         uploaderProfileRepository: uploaderProfile,
         uploaderVideoRepository: UnavailableUploaderVideoRepository(),
         commentRepository: comments,
+        dynamicFeedRepository: DynamicFeedRepositoryStub(),
+        dynamicArticleRepository: DynamicArticleRepositoryStub(),
         historyRepository: WatchHistoryRepositoryStub(),
         watchLaterRepository: watchLater,
         watchLaterWriteRepository: watchLaterWrite,
@@ -295,6 +309,7 @@ func makeTestAdapters(
         followRelationWriteRepository: followRelationWrite,
         recommendationFeedbackRepository: recommendationFeedback,
         danmakuPostRepository: danmakuPost,
+        dynamicLikeRepository: dynamicLike,
         commentWriteRepository: commentWrite,
         commentAssetURLResolver: { _, _ in nil },
         commentLinkRouter: { _ in nil },
@@ -343,6 +358,7 @@ func signedInWindow(
             followRelationWrite: writes,
             danmakuPost: writes,
             commentWrite: writes,
+            dynamicLike: writes,
             authentication: AuthenticationServiceStub(
                 restoreState: .signedIn(
                     AccountIdentity(id: 7, displayName: "账号", avatarURL: nil)

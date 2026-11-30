@@ -12,7 +12,8 @@ import SwiftUI
 /// `.item(.favorites, id:)`）渲染，折叠状态由 `AppShellView` 持有；侧栏出现与窗口账户范围变化时让这两组按账户范围对齐
 /// （未解析到已登录不算账户变化，首次读取只能由这里触发）。
 ///
-/// 底部账号行的头像经窗口图片管线加载（`AccountAvatarImage`），不拥有管线。
+/// 底部账号行的头像经窗口图片管线加载（`AccountAvatarImage`），不拥有管线。「动态」行尾是新动态数的系统角标，数值与读取归
+/// `DynamicUnreadPolling`；侧栏出现与账户范围变化时让它对齐一次。
 struct AppNavigationSidebar: View {
     let sections: [AppSourceSection]
     @Binding var selection: AppSidebarSelection
@@ -25,6 +26,7 @@ struct AppNavigationSidebar: View {
     let accountScope: AccountSessionScope
     let accountState: AccountPresentationState
     let imagePipeline: NativeVideoImagePipeline
+    let dynamicUnread: DynamicUnreadPolling
     let onPresentAuthentication: () -> Void
 
     var body: some View {
@@ -32,6 +34,7 @@ struct AppNavigationSidebar: View {
             .task(id: accountScope) {
                 favoriteFolderList.synchronize()
                 followGroupList.synchronize()
+                await dynamicUnread.refreshForAccountChange()
             }
     }
 
@@ -111,6 +114,7 @@ struct AppNavigationSidebar: View {
             } icon: {
                 Image(systemName: source.systemImage)
             }
+            .badge(source.id == .dynamic ? dynamicUnread.badgeText.map { Text($0) } : nil)
             .tag(AppSidebarSelection.source(source.id))
         }
     }

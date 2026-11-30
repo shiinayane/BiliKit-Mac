@@ -1,3 +1,4 @@
+import BiliCommentsUI
 import BiliVideoDetailFeature
 import CoreGraphics
 import Foundation

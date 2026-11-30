@@ -1,3 +1,5 @@
+import BiliLibraryFeature
+import BiliModels
 import BiliVideoDetailFeature
 import Observation
 
@@ -115,6 +117,21 @@ extension UploaderSpaceViewModel: HistoryPageModel {
         destination.order = order
         destination.searchKeyword = searchKeyword
     }
+
+    func closePage() {
+        close()
+    }
+}
+
+extension DynamicDetailModel: HistoryPageModel {
+    var isPageClosed: Bool { item == nil }
+
+    func openPage(_ destination: DynamicItem) {
+        open(destination)
+    }
+
+    /// 这一页没有可改的条件；回去时按记下的条目重建。
+    func capturePage(into destination: inout DynamicItem) {}
 
     func closePage() {
         close()

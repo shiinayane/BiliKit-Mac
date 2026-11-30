@@ -19,6 +19,7 @@
 		A1000000000000000000000C /* BiliDanmaku in Frameworks */ = {isa = PBXBuildFile; productRef = A1000000000000000000001A /* BiliDanmaku */; };
 		A1000000000000000000000D /* BiliVideoCollectionUI in Frameworks */ = {isa = PBXBuildFile; productRef = A1000000000000000000001B /* BiliVideoCollectionUI */; };
 		A1000000000000000000000E /* BiliVideoDetailFeature in Frameworks */ = {isa = PBXBuildFile; productRef = A1000000000000000000001C /* BiliVideoDetailFeature */; };
+		A1000000000000000000000F /* BiliCommentsUI in Frameworks */ = {isa = PBXBuildFile; productRef = A1000000000000000000001D /* BiliCommentsUI */; };
 		A20000000000000000000001 /* Sparkle in Frameworks */ = {isa = PBXBuildFile; productRef = A20000000000000000000002 /* Sparkle */; };
 /* End PBXBuildFile section */
 
@@ -89,6 +90,7 @@
 				A1000000000000000000000C /* BiliDanmaku in Frameworks */,
 				A1000000000000000000000D /* BiliVideoCollectionUI in Frameworks */,
 				A1000000000000000000000E /* BiliVideoDetailFeature in Frameworks */,
+				A1000000000000000000000F /* BiliCommentsUI in Frameworks */,
 				A20000000000000000000001 /* Sparkle in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -165,6 +167,7 @@
 				A1000000000000000000001A /* BiliDanmaku */,
 				A1000000000000000000001B /* BiliVideoCollectionUI */,
 				A1000000000000000000001C /* BiliVideoDetailFeature */,
+				A1000000000000000000001D /* BiliCommentsUI */,
 				A20000000000000000000002 /* Sparkle */,
 			);
 			productName = BiliKitMac;
@@ -631,6 +634,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = A10000000000000000000020 /* XCLocalSwiftPackageReference "Packages/BiliKitCore" */;
 			productName = BiliVideoDetailFeature;
+		};
+		A1000000000000000000001D /* BiliCommentsUI */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A10000000000000000000020 /* XCLocalSwiftPackageReference "Packages/BiliKitCore" */;
+			productName = BiliCommentsUI;
 		};
 		A20000000000000000000002 /* Sparkle */ = {
 			isa = XCSwiftPackageProductDependency;

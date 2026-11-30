@@ -132,7 +132,7 @@ package final class NativeVideoCollectionItem: NativeInteractiveCardItem, Native
     private var activation: ((String) -> Void)?
     private var hoverChanged: ((NativeVideoCollectionItem, Bool) -> Void)?
 
-    override var interactiveCard: NativeInteractiveCardView { card }
+    package override var interactiveCard: NativeInteractiveCardView { card }
 
     package var representedCardID: String? { currentPresentation?.id }
 
@@ -149,6 +149,7 @@ package final class NativeVideoCollectionItem: NativeInteractiveCardItem, Native
     /// 内容相同时只补发缺失的取图；换视频或换图片地址时先取消旧请求、清掉旧图再配置。
     package func configure(
         presentation: NativeVideoCardPresentation,
+        context: Void = (),
         imagePipeline: any NativeVideoImageLoading,
         hoverChanged: @escaping (NativeVideoCollectionItem, Bool) -> Void,
         activation: @escaping (String) -> Void

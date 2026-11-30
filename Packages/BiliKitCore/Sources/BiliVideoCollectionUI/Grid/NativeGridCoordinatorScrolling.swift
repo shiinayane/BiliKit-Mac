@@ -35,7 +35,7 @@ extension NativeGridView.Coordinator {
     /// 按当前视口排一遍 document 并按锚点恢复；视口不可渲染或无需重排时返回 false。
     private func layoutDocumentForCurrentViewport(restoringViewport: Bool) -> Bool {
         let viewportSize = scrollView.contentSize
-        guard Kind.geometry.isRenderableViewport(width: viewportSize.width)
+        guard Kind.layoutStyle.isRenderableViewport(width: viewportSize.width)
         else {
             lastViewportSize = nil
             documentNeedsLayout = true
@@ -47,9 +47,12 @@ extension NativeGridView.Coordinator {
         lastViewportSize = viewportSize
         documentNeedsLayout = false
         // 卡片尺寸由组合布局随宽度自己失效；这里只让集合视图按当前视口排好，document 尺寸也由它按布局的
-        // 内容尺寸设定，随后按锚点恢复读到的就是新排版。
+        // 内容尺寸设定，随后按锚点恢复读到的就是新排版。测高单列另外主动失效一次：AppKit 按 bounds 变化让它失效时，
+        // `prepare` 读到的集合视图宽度还是旧值（实测），列宽不变、只需重新居中的那次变化就会漏掉。
+        measuredLayout?.invalidateLayout()
         collectionView.layoutSubtreeIfNeeded()
         if restoringViewport { restore(viewportAnchor) }
+        refineMeasuredColumn(restoringViewport: restoringViewport)
         return true
     }
 
@@ -87,7 +90,7 @@ extension NativeGridView.Coordinator {
         guard
             !isReset,
             !isDetached,
-            Kind.geometry.isRenderableViewport(
+            Kind.layoutStyle.isRenderableViewport(
                 width: scrollView.contentSize.width
             )
         else { return }
@@ -108,7 +111,7 @@ extension NativeGridView.Coordinator {
             !isApplyingRestoration,
             pendingRestoreOffsetY == nil,
             !requireAttachedWindow || scrollView.window != nil,
-            Kind.geometry.isRenderableViewport(
+            Kind.layoutStyle.isRenderableViewport(
                 width: scrollView.contentSize.width
             )
         else { return false }
@@ -163,7 +166,7 @@ extension NativeGridView.Coordinator {
         guard
             !contents.orderedIDs.isEmpty,
             !pendingViewportChange.any,
-            Kind.geometry.isRenderableViewport(
+            Kind.layoutStyle.isRenderableViewport(
                 width: collectionView.bounds.width
             ),
             let first = collectionView.firstVisibleItem(),
@@ -176,7 +179,7 @@ extension NativeGridView.Coordinator {
         )
     }
 
-    private func restore(_ anchor: NativeVideoGridViewportAnchor?) {
+    func restore(_ anchor: NativeVideoGridViewportAnchor?) {
         guard
             let anchor,
             let index = contents.orderedIDs.firstIndex(of: anchor.id),
@@ -191,7 +194,7 @@ extension NativeGridView.Coordinator {
         guard
             !isReset,
             lastViewportSize != nil,
-            Kind.geometry.isRenderableViewport(
+            Kind.layoutStyle.isRenderableViewport(
                 width: scrollView.contentSize.width
             ),
             let pendingRestoreOffsetY
@@ -249,13 +252,14 @@ extension NativeGridView.Coordinator {
             !isResizingDocument,
             pendingRestoreOffsetY == nil,
             lastViewportSize != nil,
-            Kind.geometry.isRenderableViewport(
+            Kind.layoutStyle.isRenderableViewport(
                 width: collectionView.bounds.width
             )
         else { return }
         let isInside =
             tailState.canLoadMore && tailState.tailIdentity != nil
-            && Kind.geometry.isNearEnd(
+            && Kind.layoutStyle.isNearEnd(
+                layout: layout,
                 itemCount: contents.orderedIDs.count,
                 width: collectionView.bounds.width,
                 visibleMaximumY: collectionView.visibleRect.maxY,

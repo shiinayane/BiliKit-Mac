@@ -24,6 +24,7 @@ struct BiliKitMacApp: App {
         .commands {
             AppUpdateCommands(updater: process.updater)
             AppNavigationCommands()
+            ArticleReaderCommands(fontSize: process.articleReaderFontSize)
         }
 
         Settings {

@@ -2,11 +2,17 @@ import Foundation
 
 /// 评论区所属对象（评论接口的 `type` 与 `oid`），是评论读取 port 的请求键。
 ///
-/// 目前只用视频（`type` 1，`oid` 为 aid）；`BiliAPIClient` 请求前拒绝其他 `type` 与非正 `oid`，
-/// 映射时 `oid`／`type` 与之不符的评论按解码失败处理。
+/// 读取只接受 `readableTypes` 里的 `type`：视频（1，`oid` 为 aid）、图文动态（11，相簿 id）、专栏（12，cv 号）与
+/// 纯文字和转发动态（17，动态 id）；`BiliAPIClient` 请求前拒绝其他 `type` 与非正 `oid`，映射时 `oid`／`type` 与之不符的
+/// 评论按解码失败处理。评论写入只接受视频（见 SECURITY-MODEL §3）。
 public struct CommentSubjectIdentity: Sendable, Equatable, Hashable {
     public let type: Int
     public let oid: Int64
+
+    /// 评论读取支持的 `type`；动态的 `basic.comment_type` 不在其中时，动态不带评论区。
+    ///
+    /// 四种都已用真实账号实测读取与映射；加入新的 `type` 前同样要先实测。
+    public static let readableTypes: Set<Int> = [1, 11, 12, 17]
 
     public static func video(aid: Int64) -> Self {
         Self(type: 1, oid: aid)
@@ -207,6 +213,10 @@ public enum CommentLinkTarget: Sendable, Equatable, Hashable {
     case member(CommentAuthor)
     /// 指向 UP 主空间的链接；只有 MID，名字与头像由空间层另行取得。
     case space(memberID: Int64)
+    /// 指向一条动态（含图文与专栏）的链接；只有动态 ID，点击后按 ID 读出这条动态再打开详情页。
+    case dynamic(DynamicID)
+    /// 指向一篇专栏的旧式链接（`read/cv…`）；只有 cv 号，点击后先查它的动态 ID，再与动态链接一样打开详情页。
+    case article(cv: Int64)
     /// b23.tv 短链；点击后才解析出真正的去向，解析失败时按外链打开原短链。
     case shortLink(CommentExternalLinkReference)
     /// 其他 HTTPS 外链；只在用户点击后经公开 HTTPS 复核交给系统打开。

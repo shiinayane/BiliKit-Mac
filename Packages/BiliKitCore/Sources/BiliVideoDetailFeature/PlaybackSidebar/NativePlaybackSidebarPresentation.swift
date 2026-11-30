@@ -1,21 +1,32 @@
 import BiliApplication
+import BiliCommentsUI
 import BiliModels
 import CoreGraphics
 import Foundation
 
 /// 侧栏一次呈现的全部内容：UP 主名片、简介、选集与评论的投影。
 ///
-/// 由 `NativePlaybackSidebarView` 从 `VideoViewModel` 与 `PlaybackCommentsViewModel` 读出；只是值，不拥有任何状态。
+/// 播放页由 `NativePlaybackSidebarView` 从 `VideoViewModel` 与 `PlaybackCommentsViewModel` 读出；其他内容类页面由
+/// `ContentCommentsSidebarView` 给出作者与评论，简介为空、没有选集。只是值，不拥有任何状态。
 struct NativePlaybackSidebarContent: Equatable {
-    let bvid: String
+    let contextID: NativePlaybackSidebarContextID
     let uploader: VideoUploaderHeaderContent
     let summary: String
     let summaryLinks: [CommentLink]
-    let selection: PlaybackSelectionProjection
+    /// 视频的选集；视频以外的内容没有。
+    let selection: PlaybackSelectionProjection?
     let comments: NativePlaybackCommentsPresentation
     /// 简介与评论正文里时间戳能跳到哪里（`VideoContext.timestampSeekLimits`）：只在播放器就绪时有值；
     /// 加载中为 nil，时间戳都按普通文字显示。
     let timestampLimits: TimestampSeekLimits?
+}
+
+/// 侧栏所呈现内容的身份：换到另一份内容时侧栏回到顶部、条目整项替换，阅读位置也按它对应。
+///
+/// 视频按 BVID 区分；动态详情按动态 ID 区分。两类不会相等，所以同一侧栏从视频换到动态也回到顶部。
+public enum NativePlaybackSidebarContextID: Hashable, Sendable {
+    case video(bvid: String)
+    case dynamic(id: String)
 }
 
 /// 盖在侧栏内容上的状态层：加载中、可重试的失败或不可用。
@@ -87,26 +98,16 @@ enum NativePlaybackSidebarSectionID: Hashable {
 
 /// diffable 数据源的条目身份。
 ///
-/// 视频相关的条目按 BVID 区分，评论按评论对象（subject）与根评论 ID 区分：换视频或换评论对象时身份变化、整项
-/// 替换，同一对象内追加的评论保持原有身份，行高缓存与阅读锚点据此延续。
+/// 名片、简介与选集按内容身份（`NativePlaybackSidebarContextID`）区分，评论按评论对象（subject）与根评论 ID 区分：
+/// 换内容或换评论对象时身份变化、整项替换，同一对象内追加的评论保持原有身份，行高缓存与阅读锚点据此延续。
 enum NativePlaybackSidebarItemID: Hashable {
-    case uploader(bvid: String)
-    case summary(bvid: String)
-    case selection(bvid: String)
+    case uploader(context: NativePlaybackSidebarContextID)
+    case summary(context: NativePlaybackSidebarContextID)
+    case selection(context: NativePlaybackSidebarContextID)
     case commentsHeader(subject: CommentSubjectIdentity?)
     case commentsState(subject: CommentSubjectIdentity?, kind: NativePlaybackCommentsStateKind)
     case commentThread(subject: CommentSubjectIdentity, rootID: CommentID)
     case commentsFooter(subject: CommentSubjectIdentity)
-}
-
-/// 评论区没有评论列表时显示的状态行。
-enum NativePlaybackCommentsStateKind: Hashable {
-    case idle
-    case loading
-    case empty
-    case closed
-    /// 是否给重试只由 `CommentReadError.isRetryable` 决定。
-    case failed(CommentReadError)
 }
 
 /// 一个分区及其条目，供更新策略比较当前快照与下一快照。
@@ -183,13 +184,13 @@ extension NativePlaybackSidebarPresentation {
     var sections: [(id: NativePlaybackSidebarSectionID, items: [NativePlaybackSidebarItemID])] {
         guard let content else { return [] }
         var result: [(id: NativePlaybackSidebarSectionID, items: [NativePlaybackSidebarItemID])] = [
-            (.uploader, [.uploader(bvid: content.bvid)])
+            (.uploader, [.uploader(context: content.contextID)])
         ]
         if !content.summary.isEmpty {
-            result.append((.summary, [.summary(bvid: content.bvid)]))
+            result.append((.summary, [.summary(context: content.contextID)]))
         }
-        if content.selection.showsPageRow {
-            result.append((.selection, [.selection(bvid: content.bvid)]))
+        if content.selection?.showsPageRow == true {
+            result.append((.selection, [.selection(context: content.contextID)]))
         }
         result.append((.comments, commentItems(content.comments)))
         return result
@@ -242,12 +243,12 @@ extension NativePlaybackSidebarPresentation {
     ) -> Set<NativePlaybackSidebarItemID> {
         guard let previousContent = previous.content,
             let content,
-            previousContent.bvid == content.bvid
+            previousContent.contextID == content.contextID
         else { return [] }
 
         var changed: Set<NativePlaybackSidebarItemID> = []
         if previousContent.uploader != content.uploader {
-            changed.insert(.uploader(bvid: content.bvid))
+            changed.insert(.uploader(context: content.contextID))
         }
         // 分 P 时长变化只影响时间戳是否显示为链接，不改变行高；只重新配置含时间戳的简介与评论。
         let timestampLimitChanged =
@@ -257,10 +258,10 @@ extension NativePlaybackSidebarPresentation {
             || (timestampLimitChanged
                 && NativePlaybackTextLinks.containsTimestamp(content.summaryLinks))
         {
-            changed.insert(.summary(bvid: content.bvid))
+            changed.insert(.summary(context: content.contextID))
         }
         if previousContent.selection != content.selection {
-            changed.insert(.selection(bvid: content.bvid))
+            changed.insert(.selection(context: content.contextID))
         }
         if previousContent.comments.sort != content.comments.sort
             || previousContent.comments.totalCount != content.comments.totalCount
@@ -292,13 +293,13 @@ extension NativePlaybackSidebarPresentation {
     }
 }
 
-/// 换到另一个视频（BVID 变化且新值非空）时侧栏回到顶部；同一视频内的更新保持阅读位置。
+/// 换到另一份内容（内容身份变化且新值非空）时侧栏回到顶部；同一内容里的更新保持阅读位置。
 enum NativePlaybackSidebarIdentityPolicy {
     static func resetsToTop(
-        previousBVID: String?,
-        nextBVID: String?
+        previous: NativePlaybackSidebarContextID?,
+        next: NativePlaybackSidebarContextID?
     ) -> Bool {
-        nextBVID != nil && previousBVID != nextBVID
+        next != nil && previous != next
     }
 }
 

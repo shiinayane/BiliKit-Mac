@@ -38,7 +38,7 @@ public struct BiliShortLinkResolver: Sendable {
     ///
     /// 依赖 transport 拒绝跟随跳转：3xx 原样返回，才能读到 `Location`，也不会请求跳转目标（见
     /// SECURITY-MODEL §4）。调用方负责同一窗口同时只解析一个并在新点击、换视频与关窗时取消（App 的
-    /// `CommentShortLinkResolution`）。
+    /// `CommentLinkResolution`）。
     public func resolve(_ target: CommentLinkTarget) async -> CommentLinkTarget? {
         guard case .shortLink(let reference) = target,
             let url = CommentRemoteLink.shortLinkRequestURL(reference.remoteURL),
@@ -53,7 +53,7 @@ public struct BiliShortLinkResolver: Sendable {
             return nil
         case .external(let reference) where CommentRemoteLink.isOnShortLinkHost(reference.remoteURL):
             return nil
-        case .video, .member, .space, .external:
+        case .video, .member, .space, .dynamic, .article, .external:
             return resolved
         }
     }

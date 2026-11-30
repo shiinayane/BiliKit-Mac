@@ -53,6 +53,10 @@ extension CommentContentPayload {
             "1:\(user.id.rawValue)"
         case .space(let memberID):
             "2:\(memberID)"
+        case .dynamic(let id):
+            "2d:\(id.rawValue)"
+        case .article(let cv):
+            "2c:\(cv)"
         case .shortLink(let reference), .external(let reference):
             "3:\(reference.remoteURL.absoluteString)"
         case .search(let keyword):

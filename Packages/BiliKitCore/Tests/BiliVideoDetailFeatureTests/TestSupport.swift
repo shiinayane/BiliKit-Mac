@@ -1,5 +1,6 @@
 import AppKit
 import BiliApplication
+import BiliCommentsUI
 import BiliModels
 import BiliUI
 import Foundation
@@ -537,11 +538,6 @@ func makeVideoViewModel(
 /// 评论资源的引用；每次调用指向不同的 `example.invalid` 地址，因此彼此不相等。
 func fixtureAssetReference() -> CommentAssetReference {
     CommentAssetReference(remoteURL: fixtureReferenceURL())
-}
-
-/// 评论外链或短链的引用；每次调用指向不同的 `example.invalid` 地址。
-func fixtureLinkReference() -> CommentExternalLinkReference {
-    CommentExternalLinkReference(remoteURL: fixtureReferenceURL())
 }
 
 private func fixtureReferenceURL() -> URL {

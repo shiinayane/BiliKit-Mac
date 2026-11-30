@@ -119,6 +119,7 @@ struct NativePersonGridTests {
                     subtitle: "签名"
                 )
             },
+            context: (),
             width: width,
             scrollerStyle: .overlay
         )
