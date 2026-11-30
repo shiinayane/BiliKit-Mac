@@ -170,8 +170,9 @@ final class DynamicCardView: NativeInteractiveCardView {
         }
     }
 
-    /// 点按落在自己接收点按的子视图上（`DynamicCardPressableView.ownsClicks`）时交给它，其余都落在卡片上：列表里标题、
-    /// 正文的非链接处、转发框与「在浏览器中打开」卡片都是打开这条动态；详情页里标题与正文可选择，点按归文字本身。
+    /// 点按落在自己接收点按的子视图上（`DynamicCardPressableView.ownsClicks`）时交给它（转发框打开原动态），其余都落在
+    /// 卡片上：列表里标题、正文的非链接处、原动态失效的转发框与「在浏览器中打开」卡片都是打开这条动态；详情页里标题与
+    /// 正文可选择，点按归文字本身。
     override func hitTest(_ point: NSPoint) -> NSView? {
         guard let hit = super.hitTest(point) else { return nil }
         var view: NSView? = hit

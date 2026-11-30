@@ -73,9 +73,14 @@ struct DynamicCardVideo: Equatable, Sendable {
     let accessibilityLabel: String
 }
 
-/// 被转发的原动态。
+/// 被转发的原动态；`originalID` 是原动态的 ID（接口没给时为 nil，转发框点了与点卡片相同）。
 enum DynamicCardForward: Equatable, Sendable {
-    case available(authorMemberID: Int64?, authorName: String, content: DynamicCardContent)
+    case available(
+        originalID: DynamicID?,
+        authorMemberID: Int64?,
+        authorName: String,
+        content: DynamicCardContent
+    )
     /// 原动态已失效；`message` 是接口给的说明，没有时用本地的缺省文案。
     case unavailable(message: String)
 }
@@ -251,8 +256,9 @@ extension DynamicCardVideo {
 extension DynamicCardForward {
     init(_ forward: DynamicForward, locale: Locale) {
         switch forward {
-        case .available(_, let content, _):
+        case .available(let originalID, let content, _):
             self = .available(
+                originalID: originalID,
                 authorMemberID: content.author.memberID,
                 authorName: content.author.name,
                 content: DynamicCardContent(content, locale: locale)
@@ -267,7 +273,7 @@ extension DynamicCardForward {
 
     fileprivate func spokenParts(locale: Locale) -> [String] {
         switch self {
-        case .available(_, let authorName, let content):
+        case .available(_, _, let authorName, let content):
             [LibraryFeatureStrings.localized("转发了 \(authorName) 的动态", locale: locale)]
                 + content.spokenParts(locale: locale)
         case .unavailable(let message):

@@ -7,7 +7,8 @@ import Testing
 @testable import BiliLibraryFeature
 
 /// 动态卡片的点按去向与集合项的生命周期：正文的非链接处与「在浏览器中打开」卡片落在卡片上（打开这条动态），链接、图片、
-/// 内嵌视频与底栏交给它们自己；被回收放掉图片与正文后，同一展示值再次配置时正文回来，复位后集合项不再代表任何卡片。
+/// 内嵌视频与底栏交给它们自己，转发框（含它的「全文」）打开原动态；被回收放掉图片与正文后，同一展示值再次配置时正文
+/// 回来，复位后集合项不再代表任何卡片。
 @Suite
 @MainActor
 struct DynamicCardInteractionTests {
@@ -55,17 +56,41 @@ struct DynamicCardInteractionTests {
         #expect(card.hitTest(Self.center(of: comment, in: container)) === comment)
     }
 
+    /// 转发框里的内嵌视频接收自己的点按；框里其余位置（原动态正文的非链接处）与原动态的「全文」打开原动态，经正文链接
+    /// 的同一入口按 ID 打开。
     @Test
-    func embeddedVideoInAForwardReceivesItsOwnClick() throws {
+    func aForwardOpensItsOriginalWhileItsVideoKeepsItsOwnClick() throws {
+        var openedLinks: [CommentLinkTarget] = []
         let (container, card) = Self.host(
             DynamicCardPresentation(item: try DynamicCardFixture.forwardWithVideo.item()),
-            rendering: makeDynamicCardRendering()
+            rendering: makeDynamicCardRendering(),
+            openLink: { openedLinks.append($0) }
         )
-        let video = try #require(
-            Self.visibleDescendants(of: card).first { $0 is DynamicCardVideoView }
+        let views = Self.visibleDescendants(of: card)
+        let video = try #require(views.first { $0 is DynamicCardVideoView })
+        let forward = try #require(views.compactMap { $0 as? DynamicCardForwardView }.first)
+        let originalText = try #require(
+            Self.visibleDescendants(of: forward).compactMap { $0 as? NativePlaybackCommentTextView }
+                .first
+        )
+        let more = try #require(
+            Self.visibleDescendants(of: forward).compactMap {
+                $0 as? NativePlaybackCommentFooterAction
+            }
+            .last
         )
 
         #expect(card.hitTest(Self.center(of: video, in: container)) === video)
+        let textPoint = try Self.center(
+            ofCharacters: CommentTextRange(location: 0, length: 2),
+            in: originalText,
+            container: container
+        )
+        #expect(card.hitTest(textPoint) === forward)
+        forward.onPress?()
+        more.onPress?()
+        let original = try #require(DynamicID(rawValue: "77"))
+        #expect(openedLinks == [.dynamic(original), .dynamic(original)])
     }
 
     @Test
@@ -133,7 +158,8 @@ struct DynamicCardInteractionTests {
     /// 不从容器本身判定：没有窗口的根视图把传入的点当成窗口坐标，翻转坐标下会上下颠倒。
     private static func host(
         _ presentation: DynamicCardPresentation,
-        rendering: DynamicCardRendering
+        rendering: DynamicCardRendering,
+        openLink: @escaping (CommentLinkTarget) -> Void = { _ in }
     ) -> (NSView, DynamicCardView) {
         let width: CGFloat = 640
         let height = rendering.layout(of: presentation, width: width).height
@@ -146,7 +172,7 @@ struct DynamicCardInteractionTests {
             actions: DynamicCardActions(
                 openSpace: { _ in },
                 openPlayback: { _ in },
-                openLink: { _ in },
+                openLink: openLink,
                 openPictures: { _ in }
             ),
             hoverDidChange: { _ in },

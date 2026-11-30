@@ -241,7 +241,7 @@ indirect enum DynamicForwardLayout: Equatable {
         let padding = Geometry.forwardPadding
         let innerWidth = max(1, width - padding * 2)
         switch forward {
-        case .available(_, _, let content):
+        case .available(_, _, _, let content):
             let header = CGRect(
                 x: padding,
                 y: padding,

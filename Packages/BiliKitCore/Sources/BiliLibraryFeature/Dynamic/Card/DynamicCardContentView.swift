@@ -272,9 +272,12 @@ private final class DynamicCardEmbedViews {
 }
 
 /// 被转发的原动态：灰底圆角框里是「@作者」一行（可点进空间）与原动态的内容区，或原动态失效的说明。
+///
+/// 整个框可点，打开原动态（按 ID 经正文链接的同一入口 `openLink(.dynamic)` 读出再进详情，原动态不带计数，不在本地拼
+/// 条目）；框里自己接收点按的部分（「@作者」、图片、内嵌视频、链接，详情页里可选的文字）先于框本身，「全文」也打开原动态。
+/// 原动态失效或接口没给 ID 时框不可点，点按落到卡片上。读屏把框读作「某人的原动态」按钮，里面的按钮照常可达。
 @MainActor
-final class DynamicCardForwardView: NSView {
-    nonisolated override var isFlipped: Bool { true }
+final class DynamicCardForwardView: DynamicCardPressableView {
     private let authorButton = NativePlaybackCommentFooterAction(
         font: DynamicCardGeometry.forwardAuthorFont
     )
@@ -317,7 +320,15 @@ final class DynamicCardForwardView: NSView {
     ) {
         messageView.isSelectable = selectsText
         switch forward {
-        case .available(let memberID, let name, let original):
+        case .available(let originalID, let memberID, let name, let original):
+            let openOriginal: (() -> Void)? = originalID.map { id in
+                { actions.openLink(.dynamic(id)) }
+            }
+            onPress = openOriginal
+            setAccessibilityElement(openOriginal != nil)
+            setAccessibilityLabel(
+                LibraryFeatureStrings.localized("\(name) 的原动态", locale: locale)
+            )
             authorButton.isHidden = false
             messageView.isHidden = true
             content.isHidden = false
@@ -339,9 +350,18 @@ final class DynamicCardForwardView: NSView {
                 selectsText: selectsText,
                 rendering: rendering,
                 locale: locale,
-                actions: actions
+                actions: DynamicCardContentActions(
+                    openSpace: actions.openSpace,
+                    openPlayback: actions.openPlayback,
+                    openLink: actions.openLink,
+                    openPictures: actions.openPictures,
+                    activateCard: openOriginal ?? actions.activateCard
+                )
             )
         case .unavailable(let message):
+            onPress = nil
+            setAccessibilityElement(false)
+            setAccessibilityLabel(nil)
             authorButton.isHidden = true
             authorButton.onPress = nil
             content.isHidden = true
@@ -373,6 +393,7 @@ final class DynamicCardForwardView: NSView {
     }
 
     func reset() {
+        onPress = nil
         authorButton.onPress = nil
         content.reset()
     }
