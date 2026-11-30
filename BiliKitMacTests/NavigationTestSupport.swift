@@ -68,7 +68,8 @@ func makeDynamicDetailPage() -> DynamicDetailModel {
             imagePipeline: EmptyVideoDetailImageLoader(),
             resolveURL: { _, _ in nil }
         ),
-        articleUseCase: DynamicArticleUseCase(repository: DynamicArticleRepositoryStub())
+        articleUseCase: DynamicArticleUseCase(repository: DynamicArticleRepositoryStub()),
+        reportArticleRead: { _ in }
     )
 }
 

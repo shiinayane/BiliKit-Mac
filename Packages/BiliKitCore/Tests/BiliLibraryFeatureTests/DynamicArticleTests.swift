@@ -8,7 +8,8 @@ import Testing
 
 /// 固定专栏阅读栏的契约。
 ///
-/// 打开专栏按动态 ID 读一次正文；换成另一篇后前一篇迟到的结果不显示，同一篇重开不重读，关闭后回到空闲。排出的整篇里，
+/// 打开专栏按动态 ID 读一次正文；换成另一篇后前一篇迟到的结果不显示，同一篇重开不重读，关闭后回到空闲；读到正文的那一篇
+/// 按 cv 号记入观看历史一次。排出的整篇里，
 /// 每段的链接都指向自己那一段的目标（拼接时序号顺延），作者的样式落在对应文字上，图片按序号打开、不超过栏宽，极端的
 /// 像素尺寸也排出有限的大小。
 @Suite
@@ -21,12 +22,14 @@ struct DynamicArticleTests {
             results: ["1": .article(try Self.article(id: "1", blocks: [])), "2": .article(second)],
             suspendedIDs: ["1"]
         )
+        var reported: [Int64] = []
         let model = DynamicDetailModel(
             comments: PlaybackCommentsViewModel(
                 useCase: CommentUseCase(repository: CommentRepositoryStub())
             ),
             rendering: makeDynamicCardRendering(),
-            articleUseCase: DynamicArticleUseCase(repository: repository)
+            articleUseCase: DynamicArticleUseCase(repository: repository),
+            reportArticleRead: { reported.append($0) }
         )
 
         model.open(try Self.item(id: "1"))
@@ -41,6 +44,8 @@ struct DynamicArticleTests {
         model.open(try Self.item(id: "2"))
         await Self.settle()
         #expect(await repository.requestedIDs == ["1", "2"])
+        // 读到正文的那一篇按 cv 号记入观看历史一次；被丢弃的旧结果与重开同一篇都不记。
+        #expect(reported == [2])
 
         model.close()
         #expect(model.article == .idle)
@@ -174,7 +179,7 @@ struct DynamicArticleTests {
                 body: .article(covers: [])
             ),
             stats: DynamicStats(forwardCount: 0, commentCount: 0, likeCount: 0, viewerLiked: false),
-            commentSubject: CommentSubjectIdentity(type: 12, oid: 1)
+            commentSubject: CommentSubjectIdentity(type: 12, oid: try #require(Int64(id)))
         )
     }
 

@@ -9,7 +9,8 @@ import Observation
 /// 评论数据、请求与它们的取消归注入的 `comments`。`comments` 是这一页专用的，不与播放页共用：详情页可以盖在被暂停的播放页
 /// 上，共用时返回播放页评论已换成这条动态的，阅读位置也对不上。图文与转发打开时不另请求：列表条目已是全文，与详情接口
 /// 逐字相同（只差摘要尾部的换行），评论区也取自条目。专栏的正文不在条目里，打开时按动态 ID 读一次（`article`）：读取归
-/// `articleTask`（只保留最新一次，换一条、关闭时取消，迟到的结果按 `isCurrent` 与动态 ID 丢弃）。
+/// `articleTask`（只保留最新一次，换一条、关闭时取消，迟到的结果按 `isCurrent` 与动态 ID 丢弃）。正文读到后把专栏的 cv 号
+/// 交给 `reportArticleRead` 记入观看历史，每次读到只交一次；写入与它的账户、取消归 App。
 @MainActor
 @Observable
 public final class DynamicDetailModel {
@@ -22,15 +23,19 @@ public final class DynamicDetailModel {
     @ObservationIgnored let rendering: DynamicCardRendering
     @ObservationIgnored private let articleUseCase: DynamicArticleUseCase
     @ObservationIgnored private let articleTask = LatestTask()
+    @ObservationIgnored private let reportArticleRead: @MainActor (Int64) -> Void
 
+    /// `reportArticleRead` 收到读到正文的专栏的 cv 号（评论区 type 12 的 oid）；旧版专栏与读取失败不交。
     public init(
         comments: PlaybackCommentsViewModel,
         rendering: DynamicCardRendering,
-        articleUseCase: DynamicArticleUseCase
+        articleUseCase: DynamicArticleUseCase,
+        reportArticleRead: @escaping @MainActor (Int64) -> Void
     ) {
         self.comments = comments
         self.rendering = rendering
         self.articleUseCase = articleUseCase
+        self.reportArticleRead = reportArticleRead
     }
 
     /// 显示这一条并把评论对到它的评论区；同一评论区已加载时不重新请求。
@@ -85,6 +90,9 @@ public final class DynamicDetailModel {
             }
             guard let self, isCurrent(), self.item?.id == id else { return }
             self.article = result
+            if case .loaded = result, let cv = self.item?.commentSubject?.articleCV {
+                self.reportArticleRead(cv)
+            }
         }
     }
 

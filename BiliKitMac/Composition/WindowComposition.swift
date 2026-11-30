@@ -73,6 +73,8 @@ final class WindowComposition {
     let seekPlayback: @MainActor (_ bvid: String, _ seconds: Int) -> Void
     /// 评论短链与动态链接的在途解析；换视频与关窗时取消。
     let commentLinkResolution = CommentLinkResolution()
+    /// 读过的专栏记入观看历史；关窗时取消在途写入。
+    let articleReadHistory: ArticleReadHistoryReporter
     /// 本窗口的新动态数轮询，数值在进程级的计数器里；窗口打开时开始、关窗时停止。
     let dynamicUnread: DynamicUnreadPolling
     /// 评论图片的保存；预览关闭后已确认的保存照常完成，关窗时取消。
@@ -136,6 +138,11 @@ final class WindowComposition {
                 accountSession: accountSession
             )
         }
+        let articleReadHistory = ArticleReadHistoryReporter(
+            repository: adapters.articleReadHistoryRepository,
+            accountID: { writableAccount()?.accountID }
+        )
+        self.articleReadHistory = articleReadHistory
         let uploaderSpace = UploaderSpaceViewModel(
             useCase: UploaderVideoUseCase(repository: adapters.uploaderVideoRepository),
             profileUseCase: UploaderProfileUseCase(repository: adapters.uploaderProfileRepository),
@@ -191,7 +198,8 @@ final class WindowComposition {
                 rendering: dynamicCardRendering,
                 articleUseCase: DynamicArticleUseCase(
                     repository: adapters.dynamicArticleRepository
-                )
+                ),
+                reportArticleRead: articleReadHistory.report(cv:)
             )
         )
         playerHostOwner.pictureInPicture.onRestore = { [weak navigationCoordinator] in
@@ -487,6 +495,7 @@ final class WindowComposition {
         authenticationModel.cancelTransientWork()
         commentsModel.reset()
         accountWrites.close()
+        articleReadHistory.cancel()
         followRelations.reset()
         engagementModel.reset()
         danmakuComposer.reset()

@@ -273,6 +273,7 @@ func makeTestAdapters(
     danmakuPost: any DanmakuPostRepository = AccountWriteRepositoryStub(),
     commentWrite: any CommentWriteRepository = AccountWriteRepositoryStub(),
     dynamicLike: any DynamicLikeRepository = AccountWriteRepositoryStub(),
+    articleReadHistory: any ArticleReadHistoryRepository = AccountWriteRepositoryStub(),
     timeline: PlaybackTimelineSnapshot = .idle,
     authentication: any AuthenticationServicing = AuthenticationServiceStub(
         restoreState: .signedOut
@@ -310,6 +311,7 @@ func makeTestAdapters(
         recommendationFeedbackRepository: recommendationFeedback,
         danmakuPostRepository: danmakuPost,
         dynamicLikeRepository: dynamicLike,
+        articleReadHistoryRepository: articleReadHistory,
         commentWriteRepository: commentWrite,
         commentAssetURLResolver: { _, _ in nil },
         commentLinkRouter: { _ in nil },
@@ -359,6 +361,7 @@ func signedInWindow(
             danmakuPost: writes,
             commentWrite: writes,
             dynamicLike: writes,
+            articleReadHistory: writes,
             authentication: AuthenticationServiceStub(
                 restoreState: .signedIn(
                     AccountIdentity(id: 7, displayName: "账号", avatarURL: nil)
