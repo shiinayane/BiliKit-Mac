@@ -65,6 +65,18 @@ struct CommentLinkRouting: Sendable {
                 },
                 webFallback: id.webPageURL
             )
+        case .article(let cv):
+            let dynamicItems = dynamicItems
+            return .resolving(
+                resolve: {
+                    // 先按 cv 号查动态 ID 再读条目；查不到（未登录、旧版专栏没有动态 ID、失败）时回到浏览器。
+                    (try? await dynamicItems.item(forArticle: cv)).map(
+                        CommentLinkRoute.dynamicDetail
+                    )
+                },
+                // 只用校验过的正整数 cv 号在本地拼出，见 SECURITY-MODEL §4。
+                webFallback: URL(string: "https://www.bilibili.com/read/cv\(cv)")
+            )
         case .shortLink(let reference):
             let routing = self
             return .resolving(

@@ -169,13 +169,20 @@ struct DynamicFeedRepositoryStub: DynamicFeedRepository {
     }
 }
 
-/// 按 ID 读单条动态 port 的唯一测试替身：`items` 里有的返回那条，其余按未登录失败（链接据此回到浏览器）。
+/// 按 ID 读单条动态 port 的唯一测试替身：`items` 里有的返回那条，`articles` 给出 cv 号对应的动态 ID，其余按未登录失败
+/// （链接据此回到浏览器）。
 struct DynamicItemRepositoryStub: DynamicItemRepository {
     var items: [DynamicID: DynamicItem] = [:]
+    var articles: [Int64: DynamicID] = [:]
 
     func item(id: DynamicID) async throws -> DynamicItem {
         guard let item = items[id] else { throw ContentApplicationError.authenticationRequired }
         return item
+    }
+
+    func dynamicID(forArticle cv: Int64) async throws -> DynamicID {
+        guard let id = articles[cv] else { throw ContentApplicationError.authenticationRequired }
+        return id
     }
 }
 

@@ -80,6 +80,28 @@ extension BiliAPIClient {
         return item
     }
 
+    /// 按专栏 cv 号查它的动态 ID：只取 `dyn_id_str`，没有或形状不合规时按解码失败（调用方回到浏览器打开）。
+    ///
+    /// 不签 WBI：实测不签也能读，与关注动态里那篇专栏的动态 ID 逐字相同。响应带正文，只解这一个字段。
+    func dynamicID(forArticle cv: Int64) async throws -> DynamicID {
+        guard cv > 0 else { throw BiliAPIError.invalidRequest }
+        let payload: ArticleViewIdentityPayload = try await get(
+            url: try endpoint(
+                path: BiliAccountReadPath.articleView,
+                queryItems: [
+                    URLQueryItem(name: "id", value: String(cv)),
+                    URLQueryItem(name: "gaia_source", value: "main_web")
+                ]
+            ),
+            referer: "https://www.bilibili.com/",
+            access: .accountRead(missingCredential: .fail)
+        )
+        guard let id = payload.dynamicID.flatMap(DynamicID.init(rawValue:)) else {
+            throw BiliAPIError.decodingFailed
+        }
+        return id
+    }
+
     private static func dynamicFeedType(_ filter: DynamicFeedFilter) -> String {
         switch filter {
         case .all: "all"

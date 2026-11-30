@@ -484,12 +484,12 @@ package final class NativePlaybackCommentTextRenderer {
         }
     }
 
-    /// 站内链接前的系统符号：视频是播放符号，空间、动态与短链是链接符号；@、时间戳、搜索词与站外链接不加（站外链接悬停时
+    /// 站内链接前的系统符号：视频是播放符号，空间、动态、专栏与短链是链接符号；@、时间戳、搜索词与站外链接不加（站外链接悬停时
     /// 显示地址，与站内的区分开）。
     private static func inAppSymbol(for target: CommentLinkTarget) -> String? {
         switch target {
         case .video: return "play.rectangle"
-        case .space, .dynamic, .shortLink: return "link"
+        case .space, .dynamic, .article, .shortLink: return "link"
         case .timestamp, .member, .external, .search: return nil
         }
     }

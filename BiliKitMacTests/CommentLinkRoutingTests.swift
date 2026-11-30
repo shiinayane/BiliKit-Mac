@@ -16,7 +16,9 @@ struct CommentLinkRoutingTests {
         linkResolver: BiliCommentLinkResolver(),
         shortLinkResolver: BiliShortLinkResolver(),
         dynamicItems: DynamicItemUseCase(
-            repository: DynamicItemRepositoryStub(items: [dynamicItem(id: 7).id: dynamicItem(id: 7)]
+            repository: DynamicItemRepositoryStub(
+                items: [dynamicItem(id: 7).id: dynamicItem(id: 7)],
+                articles: [12_345_678: dynamicItem(id: 7).id]
             )
         )
     )
@@ -69,6 +71,23 @@ struct CommentLinkRoutingTests {
         }
         #expect(webFallback == url)
         #expect(await resolve() == nil)
+    }
+
+    /// 专栏的 cv 链接先查出动态 ID 再读条目；查不到时回退到本地用 cv 号拼出的 `read/cv` 网页地址。
+    @Test(arguments: [(Int64(12_345_678), true), (87_654_321, false)])
+    func articleLinksLookUpTheDynamicOrFallBackToTheReadPage(cv: Int64, isReadable: Bool) async {
+        guard case .resolving(let resolve, let webFallback) = routing.route(for: .article(cv: cv))
+        else {
+            Issue.record("专栏链接应先查出动态再打开")
+            return
+        }
+        #expect(webFallback?.absoluteString == "https://www.bilibili.com/read/cv\(cv)")
+        let resolved = await resolve()
+        if case .dynamicDetail(let item) = resolved {
+            #expect(isReadable && item.id == dynamicItem(id: 7).id)
+        } else {
+            #expect(!isReadable && resolved == nil)
+        }
     }
 
     /// 动态链接按 ID 读出条目再打开详情；读不到（未登录、失败）时解析为空，回退到 `t.bilibili.com` 上的网页地址。

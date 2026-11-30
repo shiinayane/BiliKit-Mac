@@ -53,7 +53,7 @@ public struct BiliShortLinkResolver: Sendable {
             return nil
         case .external(let reference) where CommentRemoteLink.isOnShortLinkHost(reference.remoteURL):
             return nil
-        case .video, .member, .space, .dynamic, .external:
+        case .video, .member, .space, .dynamic, .article, .external:
             return resolved
         }
     }

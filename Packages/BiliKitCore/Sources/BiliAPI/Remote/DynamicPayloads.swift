@@ -57,6 +57,20 @@ struct DynamicFeedUpdatePayload: Decodable, Sendable {
 /// 动态流里的一条动态：类型、评论区、模块与转发的原动态。
 ///
 /// 折叠项（`visible=false`，多是联合投稿的重复条目）、ID 不合规与主体已失效的动态不展示。
+/// 专栏 `article/view` 的 data 里只读动态 ID；其余字段（含正文）不解。
+struct ArticleViewIdentityPayload: Decodable, Sendable {
+    let dynamicID: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case dynamicID = "dyn_id_str"
+    }
+
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        dynamicID = container.decodeLossyIfPresent(String.self, forKey: .dynamicID)
+    }
+}
+
 /// 单条动态（`detail` 的 data）：条目与动态流里的同形。
 struct DynamicDetailPayload: Decodable, Sendable {
     let item: DynamicItemPayload

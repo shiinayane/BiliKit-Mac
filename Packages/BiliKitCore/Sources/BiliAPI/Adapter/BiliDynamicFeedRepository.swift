@@ -24,6 +24,10 @@ public struct BiliDynamicFeedRepository: DynamicFeedRepository, DynamicItemRepos
         try await mapped { try await client.dynamicItem(id: id) }
     }
 
+    public func dynamicID(forArticle cv: Int64) async throws -> DynamicID {
+        try await mapped { try await client.dynamicID(forArticle: cv) }
+    }
+
     private func mapped<Value>(_ read: () async throws -> Value) async throws -> Value {
         do {
             return try await read()

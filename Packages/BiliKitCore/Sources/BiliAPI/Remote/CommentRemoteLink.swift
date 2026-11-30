@@ -78,10 +78,10 @@ struct CommentJumpURLPayload: Decodable, Sendable {
     }
 }
 
-/// 把评论与简介里的链接地址分成站内视频、UP 主空间、动态、b23.tv 短链与其他 HTTPS 外链。
+/// 把评论与简介里的链接地址分成站内视频、UP 主空间、动态、专栏、b23.tv 短链与其他 HTTPS 外链。
 ///
 /// 只接受 HTTPS 且不带 userinfo 的地址（协议相对地址补 `https:`）。站内目标按未解码的 host 与 path
-/// 精确匹配，不带端口；BVID 原样校验或由 av 号本地换算，空间只认正整数 MID，动态只认校验过的动态 ID；形状不符时不猜测，
+/// 精确匹配，不带端口；BVID 原样校验或由 av 号本地换算，空间只认正整数 MID，动态只认校验过的动态 ID，专栏只认正整数 cv 号；形状不符时不猜测，
 /// 按外链处理（见 SECURITY-MODEL §4）。
 enum CommentRemoteLink {
     /// 搜索词链接的关键词：正文里这段文字按搜索规则规范化；为空或超过长度上限时不生成链接。
@@ -165,6 +165,12 @@ enum CommentRemoteLink {
         if let dynamicID = dynamicID(host: host, parts: parts) {
             return .dynamic(dynamicID)
         }
+        // 专栏的旧式地址 `read/cv<号>`：只认视频页主机上恰好两段的形状，query 与 fragment 不读。
+        if videoHosts.contains(host), parts.count == 2, parts[0] == "read",
+            parts[1].hasPrefix("cv"), let cv = Int64(positiveDecimal: parts[1].dropFirst(2))
+        {
+            return .article(cv: cv)
+        }
         let memberID: Int64?
         if host == spaceHost, let first = parts.first,
             spaceVideoListPaths.contains(Array(parts.dropFirst()))
@@ -181,7 +187,7 @@ enum CommentRemoteLink {
     /// 动态地址里的动态 ID：只认 `t.bilibili.com/<id>`、视频页主机上的 `/opus/<id>` 与手机版的 `/dynamic/<id>`。
     ///
     /// ID 须通过 `DynamicID` 校验；query 与 fragment（如评论定位 `#reply…`）不读。专栏的 `read/cv…` 编号不是动态 ID，
-    /// 按外链处理。
+    /// 另作专栏目标（见 `internalTarget`）。
     private static func dynamicID(host: String, parts: [String]) -> DynamicID? {
         let id: String?
         if host == dynamicHost, parts.count == 1 {

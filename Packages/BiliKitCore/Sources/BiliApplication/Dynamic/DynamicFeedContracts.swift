@@ -69,9 +69,11 @@ public struct DynamicFeedUseCase: Sendable {
 /// 取消原样传播。
 public protocol DynamicItemRepository: Sendable {
     func item(id: DynamicID) async throws -> DynamicItem
+    /// 专栏 cv 号对应的动态 ID；查不到时失败。
+    func dynamicID(forArticle cv: Int64) async throws -> DynamicID
 }
 
-/// 按动态 ID 读一条动态的入口：正文与评论里的动态链接在应用内打开时用。
+/// 按动态 ID（或专栏 cv 号）读一条动态的入口：正文与评论里的动态与专栏链接在应用内打开时用。
 public struct DynamicItemUseCase: Sendable {
     private let repository: any DynamicItemRepository
 
@@ -81,5 +83,10 @@ public struct DynamicItemUseCase: Sendable {
 
     public func item(id: DynamicID) async throws -> DynamicItem {
         try await repository.item(id: id)
+    }
+
+    /// 按专栏 cv 号读出这篇专栏的动态：先查动态 ID，再按 ID 读条目。
+    public func item(forArticle cv: Int64) async throws -> DynamicItem {
+        try await repository.item(id: try await repository.dynamicID(forArticle: cv))
     }
 }

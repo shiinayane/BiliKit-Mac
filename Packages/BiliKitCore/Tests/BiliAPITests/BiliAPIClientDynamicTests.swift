@@ -317,6 +317,29 @@ struct BiliAPIClientDynamicTests {
         }
     }
 
+    /// 按 cv 号查专栏的动态 ID：不签 WBI 的账户读取，只认合规的 `dyn_id_str`，没有时失败（链接回到浏览器）。
+    @Test
+    func articleLookupIsUnsignedAccountReadAndNeedsADynamicID() async throws {
+        let transport = StubTransport(
+            responses: [
+                jsonResponse(#"{"code":0,"data":{"type":4,"dyn_id_str":"900000000000000004"}}"#)
+            ]
+        )
+        let client = BiliAPIClient(transport: transport, requestAuthorizer: StubAuthorizer())
+
+        #expect(try await client.dynamicID(forArticle: 12_345_678).rawValue == "900000000000000004")
+        let request = try #require(transport.capturedRequests().first)
+        #expect(request.url.path == "/x/article/view")
+        #expect(queryFields(request)["id"] == "12345678")
+        #expect(queryFields(request)["w_rid"] == nil)
+        #expect(request.headers["Cookie"] == StubAuthorizer.cookie)
+        for body in [#"{"code":0,"data":{"type":0}}"#, #"{"code":0,"data":{"dyn_id_str":"0"}}"#] {
+            await #expect(throws: BiliAPIError.decodingFailed) {
+                try await Self.client(body).dynamicID(forArticle: 1)
+            }
+        }
+    }
+
     private static func client(_ body: String) -> BiliAPIClient {
         BiliAPIClient(
             transport: StubTransport(responses: [jsonResponse(body)]),

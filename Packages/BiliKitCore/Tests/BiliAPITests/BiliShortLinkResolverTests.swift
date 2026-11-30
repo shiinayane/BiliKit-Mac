@@ -65,7 +65,7 @@ struct BiliShortLinkResolverTests {
     @Test
     func keepsOtherTargetsAsExternalLinks() async throws {
         let transport = StubTransport(
-            responses: [redirect(to: "https://www.bilibili.com/read/cv42")]
+            responses: [redirect(to: "https://www.bilibili.com/blackboard/activity-fixture.html")]
         )
 
         let resolved = await BiliShortLinkResolver(transport: transport).resolve(try shortLink())
@@ -74,7 +74,10 @@ struct BiliShortLinkResolverTests {
             Issue.record("站外目标应分类为外链")
             return
         }
-        #expect(reference.remoteURL.absoluteString == "https://www.bilibili.com/read/cv42")
+        #expect(
+            reference.remoteURL.absoluteString
+                == "https://www.bilibili.com/blackboard/activity-fixture.html"
+        )
     }
 
     /// 不是跳转、没有或不合规的 Location、目标又是短链时都解析不出，由调用方打开原短链。
@@ -128,7 +131,7 @@ struct BiliShortLinkResolverTests {
         let resolved = await BiliShortLinkResolver(transport: transport).resolve(try shortLink())
 
         switch resolved {
-        case .video, .member, .space, .dynamic, .shortLink, .timestamp, .search:
+        case .video, .member, .space, .dynamic, .article, .shortLink, .timestamp, .search:
             Issue.record("不安全或仍在短链主机的 Location 不应得到站内目标")
         case .external(let reference):
             #expect(BiliCommentLinkResolver().externalURL(for: reference) == nil)
