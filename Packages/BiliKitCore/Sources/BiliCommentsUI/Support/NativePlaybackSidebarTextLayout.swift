@@ -55,6 +55,44 @@ package enum NativePlaybackSidebarTextLayout {
         style.lineBreakMode = maximumLines == nil ? .byCharWrapping : .byTruncatingTail
         return style
     }
+
+    /// 纯文字的侧栏富文本：文本视图显示（`NativePlaybackSidebarReadOnlyTextView.setText`）与按字符串测高共用，
+    /// 两边的换行一致。
+    static func attributedText(
+        _ text: String,
+        font: NSFont,
+        color: NSColor,
+        maximumLines: Int?
+    ) -> NSMutableAttributedString {
+        let attributed = NSMutableAttributedString(
+            string: text,
+            attributes: [
+                .font: font,
+                .foregroundColor: color,
+                .paragraphStyle: paragraphStyle(maximumLines: maximumLines)
+            ]
+        )
+        keepOpeningBracketsWhole(in: attributed)
+        return attributed
+    }
+
+    /// 给开括号单独设 `kern` 为 0，系统就不在行首裁掉它前半个字宽。
+    ///
+    /// 依赖的系统行为（本机 macOS 27 实测，文档没写）：TextKit 1 会自动裁掉行首开括号前面的空白，而我们的文本容器
+    /// 没有行片段内边距，被裁的字形画出去一截、盖住下一个字（「《上」叠在一起）。显式的 `kern` 让这个字形退出自动
+    /// 调整；只设在括号上，中文与西文之间系统自动加的间距照常。显示文字的文本视图与测量都要经过这里（侧栏纯文字经
+    /// `attributedText`，评论、动态与专栏正文经 `NativePlaybackCommentTextRenderer.render`），换行位置才一致。已经带
+    /// `kern` 的字不动。
+    package static func keepOpeningBracketsWhole(in text: NSMutableAttributedString) {
+        let string = text.string as NSString
+        for index in 0..<string.length where openingBrackets.contains(string.character(at: index)) {
+            guard text.attribute(.kern, at: index, effectiveRange: nil) == nil else { continue }
+            text.addAttribute(.kern, value: 0, range: NSRange(location: index, length: 1))
+        }
+    }
+
+    /// 会被系统在行首裁掉前半宽的开括号与开引号。
+    private static let openingBrackets = Set("《〈「『【〔〖〘〚（［｛“‘".utf16)
 }
 
 /// 复用同一套 TextKit 对象测量文字高度，不为每次测量新建；只在主线程使用。
@@ -84,14 +122,11 @@ private final class NativePlaybackSidebarTextMeasurer {
         container.maximumNumberOfLines = maximumLines ?? 0
         container.lineBreakMode = maximumLines == nil ? .byCharWrapping : .byTruncatingTail
         storage.setAttributedString(
-            NSAttributedString(
-                string: text,
-                attributes: [
-                    .font: font,
-                    .paragraphStyle: NativePlaybackSidebarTextLayout.paragraphStyle(
-                        maximumLines: maximumLines
-                    )
-                ]
+            NativePlaybackSidebarTextLayout.attributedText(
+                text,
+                font: font,
+                color: .labelColor,
+                maximumLines: maximumLines
             )
         )
         manager.ensureLayout(for: container)

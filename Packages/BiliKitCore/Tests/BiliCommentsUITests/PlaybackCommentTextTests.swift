@@ -686,4 +686,50 @@ struct PlaybackCommentTextTests: PlaybackSidebarFixtures {
         #expect(emoteHeight == textHeight)
         #expect(textHeight == NativePlaybackCommentRowGeometry.bodyLineHeight * 2)
     }
+
+    /// 行首的开括号保留整个字宽，不被系统裁掉半宽后盖住下一个字（「《上」叠在一起）；依赖的系统行为见
+    /// `NativePlaybackSidebarTextLayout.keepOpeningBracketsWhole`。
+    @Test
+    @MainActor
+    func anOpeningBracketAtTheStartOfALineKeepsItsFullWidth() throws {
+        let message = "《上古》据韩媒MTN报道，由于《上古世纪编年史》销量远低于预期，开发商陷入经营困境"
+        let rendered = makeCommentTextRenderer(resolveURL: { _, _ in nil }).render(
+            CommentContent(message: message),
+            scope: NativePlaybackCommentTextScope(
+                subject: .video(aid: 1),
+                rootID: CommentID(rawValue: 14),
+                revision: 1
+            )
+        )
+        let source = message as NSString
+        let midLine = source.range(of: "《").location
+        let lineStart = source.range(of: "《", options: .backwards).location
+        let storage = NSTextStorage(attributedString: rendered.attributedString)
+        let manager = NSLayoutManager()
+        let container = NSTextContainer()
+        container.lineFragmentPadding = 0
+        storage.addLayoutManager(manager)
+        manager.addTextContainer(container)
+        func advance(at character: Int) -> CGFloat {
+            let glyph = manager.glyphIndexForCharacter(at: character)
+            return manager.location(forGlyphAt: glyph + 1).x - manager.location(forGlyphAt: glyph).x
+        }
+        // 找一个让第二个「《」正好落在行首的宽度。
+        let width = try #require(
+            stride(from: 100.0, through: 300.0, by: 0.5).first { width in
+                container.size = NSSize(width: width, height: .greatestFiniteMagnitude)
+                manager.ensureLayout(for: container)
+                var line = NSRange()
+                _ = manager.lineFragmentRect(
+                    forGlyphAt: manager.glyphIndexForCharacter(at: lineStart),
+                    effectiveRange: &line
+                )
+                return manager.characterIndexForGlyph(at: line.location) == lineStart
+            }
+        )
+        container.size = NSSize(width: width, height: .greatestFiniteMagnitude)
+        manager.ensureLayout(for: container)
+
+        #expect(abs(advance(at: lineStart) - advance(at: midLine)) < 0.5)
+    }
 }

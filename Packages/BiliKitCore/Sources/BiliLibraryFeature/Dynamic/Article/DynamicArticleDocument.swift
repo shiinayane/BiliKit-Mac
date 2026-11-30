@@ -63,6 +63,8 @@ extension DynamicArticleDocument {
         for (index, block) in article.blocks.enumerated() {
             builder.append(block, index: index)
         }
+        // 标题、作者行与列表序号不经评论渲染器，整篇再过一遍；已处理过的括号不变。
+        NativePlaybackSidebarTextLayout.keepOpeningBracketsWhole(in: builder.output)
         attributedString = builder.output
         linkTargets = builder.linkTargets
         emoteLoads = builder.emoteLoads

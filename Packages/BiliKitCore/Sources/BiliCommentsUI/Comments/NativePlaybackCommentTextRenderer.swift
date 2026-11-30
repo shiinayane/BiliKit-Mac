@@ -218,6 +218,7 @@ package final class NativePlaybackCommentTextRenderer {
                 range: NSRange(location: 0, length: attributed.length)
             )
         }
+        NativePlaybackSidebarTextLayout.keepOpeningBracketsWhole(in: attributed)
 
         return RenderedText(
             attributedString: attributed,
