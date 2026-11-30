@@ -36,7 +36,7 @@ public protocol DynamicFeedRepository: Sendable {
     func unreadCount() async throws -> Int
 }
 
-/// 动态流的读取规则：到底判断与条目上限只写在这里，去重由调用方的 `PagedVideoList` 按动态 ID 承担。
+/// 动态流的读取规则：到底判断只写在这里，去重与条目上限由调用方的 `PagedVideoList` 承担。
 public struct DynamicFeedUseCase: Sendable {
     private let repository: any DynamicFeedRepository
 
