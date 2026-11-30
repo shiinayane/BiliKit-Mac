@@ -62,3 +62,24 @@ public struct DynamicFeedUseCase: Sendable {
         try await repository.unreadCount()
     }
 }
+
+/// 按动态 ID 读一条动态的 port：只按账户读取，本地无凭据时失败、不匿名回退（调用方回到浏览器打开）。
+///
+/// 实现是 BiliAPI 的 `BiliDynamicFeedRepository`；失败（含条目被隐藏、内容认不出）抛出 `ContentApplicationError`，
+/// 取消原样传播。
+public protocol DynamicItemRepository: Sendable {
+    func item(id: DynamicID) async throws -> DynamicItem
+}
+
+/// 按动态 ID 读一条动态的入口：正文与评论里的动态链接在应用内打开时用。
+public struct DynamicItemUseCase: Sendable {
+    private let repository: any DynamicItemRepository
+
+    public init(repository: any DynamicItemRepository) {
+        self.repository = repository
+    }
+
+    public func item(id: DynamicID) async throws -> DynamicItem {
+        try await repository.item(id: id)
+    }
+}

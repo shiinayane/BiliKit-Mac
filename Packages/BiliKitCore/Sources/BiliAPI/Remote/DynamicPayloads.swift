@@ -57,6 +57,11 @@ struct DynamicFeedUpdatePayload: Decodable, Sendable {
 /// 动态流里的一条动态：类型、评论区、模块与转发的原动态。
 ///
 /// 折叠项（`visible=false`，多是联合投稿的重复条目）、ID 不合规与主体已失效的动态不展示。
+/// 单条动态（`detail` 的 data）：条目与动态流里的同形。
+struct DynamicDetailPayload: Decodable, Sendable {
+    let item: DynamicItemPayload
+}
+
 struct DynamicItemPayload: Decodable, Sendable {
     let id: String?
     let type: String

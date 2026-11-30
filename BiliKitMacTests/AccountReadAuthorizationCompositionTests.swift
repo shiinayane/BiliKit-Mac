@@ -57,6 +57,7 @@ struct AccountReadAuthorizationCompositionTests {
                 "/x/player/wbi/v2",
                 "/x/polymer/web-dynamic/v1/feed/all",
                 "/x/polymer/web-dynamic/v1/feed/all/update",
+                "/x/polymer/web-dynamic/v1/detail",
                 "/x/polymer/web-dynamic/v1/opus/detail",
                 "/x/relation",
                 "/x/relation/followings",

@@ -285,6 +285,38 @@ struct BiliAPIClientDynamicTests {
         }
     }
 
+    /// 按 ID 读单条动态：不签 WBI 的账户读取，条目映射与动态流相同；回来的条目不是请求的那条、或被隐藏时按失败处理
+    /// （链接据此回到浏览器打开）。
+    @Test
+    func itemByIDIsUnsignedAccountReadAndOnlyTheRequestedVisibleItemCounts() async throws {
+        func detail(_ item: String) -> String { #"{"code":0,"data":{"item":\#(item)}}"# }
+        let id = try #require(DynamicID(rawValue: "900000000000000002"))
+        let major = Self.opus(pictures: 1)
+        let transport = StubTransport(
+            responses: [jsonResponse(detail(Self.item(id: id.rawValue, major: major)))]
+        )
+        let client = BiliAPIClient(transport: transport, requestAuthorizer: StubAuthorizer())
+
+        let item = try await client.dynamicItem(id: id)
+
+        #expect(item.id == id)
+        let request = try #require(transport.capturedRequests().first)
+        #expect(request.url.path == "/x/polymer/web-dynamic/v1/detail")
+        let fields = queryFields(request)
+        #expect(fields["id"] == id.rawValue)
+        #expect(fields["features"]?.contains("itemOpusStyle") == true)
+        #expect(fields["w_rid"] == nil)
+        #expect(request.headers["Cookie"] == StubAuthorizer.cookie)
+        for other in [
+            Self.item(id: "900000000000000003", major: major),
+            Self.item(id: id.rawValue, visible: false, major: major)
+        ] {
+            await #expect(throws: BiliAPIError.decodingFailed) {
+                try await Self.client(detail(other)).dynamicItem(id: id)
+            }
+        }
+    }
+
     private static func client(_ body: String) -> BiliAPIClient {
         BiliAPIClient(
             transport: StubTransport(responses: [jsonResponse(body)]),

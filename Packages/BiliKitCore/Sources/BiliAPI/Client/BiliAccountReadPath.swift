@@ -53,6 +53,8 @@ public enum BiliAccountReadPath {
     public static let dynamicFeed = "/x/polymer/web-dynamic/v1/feed/all"
     /// 上次读取动态流之后的新动态数（只按账户读取）。
     public static let dynamicFeedUpdate = "/x/polymer/web-dynamic/v1/feed/all/update"
+    /// 单条动态（按动态 ID，只按账户读取）。
+    public static let dynamicDetail = "/x/polymer/web-dynamic/v1/detail"
     /// 专栏正文（按动态 ID，只按账户读取）。
     public static let dynamicArticle = "/x/polymer/web-dynamic/v1/opus/detail"
 }

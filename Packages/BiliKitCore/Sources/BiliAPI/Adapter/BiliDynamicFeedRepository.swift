@@ -1,10 +1,11 @@
 import BiliApplication
 import BiliModels
 
-/// `DynamicFeedRepository` 的 B 站实现：只按账户读取动态流与新动态数，错误经内容域映射。
+/// `DynamicFeedRepository` 与 `DynamicItemRepository` 的 B 站实现：只按账户读取动态流、新动态数与单条动态，
+/// 错误经内容域映射。
 ///
 /// 无状态。
-public struct BiliDynamicFeedRepository: DynamicFeedRepository {
+public struct BiliDynamicFeedRepository: DynamicFeedRepository, DynamicItemRepository {
     private let client: BiliAPIClient
 
     public init(client: BiliAPIClient) {
@@ -17,6 +18,10 @@ public struct BiliDynamicFeedRepository: DynamicFeedRepository {
 
     public func unreadCount() async throws -> Int {
         try await mapped { try await client.dynamicUnreadCount() }
+    }
+
+    public func item(id: DynamicID) async throws -> DynamicItem {
+        try await mapped { try await client.dynamicItem(id: id) }
     }
 
     private func mapped<Value>(_ read: () async throws -> Value) async throws -> Value {

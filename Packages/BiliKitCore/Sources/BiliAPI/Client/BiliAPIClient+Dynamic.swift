@@ -2,10 +2,10 @@ import BiliApplication
 import BiliModels
 import Foundation
 
-/// 关注动态流与新动态数：都只属于当前账户，只按账户读取，本地无凭据时直接失败（匿名请求一律 -101，见
+/// 关注动态流、新动态数与按 ID 读单条动态：都只按账户读取，本地无凭据时直接失败（动态流匿名请求一律 -101，见
 /// SECURITY-MODEL §3）。
 ///
-/// 两者都不签 WBI：网页端如此，实测不签也能读。
+/// 都不签 WBI：网页端如此，实测不签也能读。
 extension BiliAPIClient {
     /// 列表的 `features`：照抄网页端新版。
     ///
@@ -55,6 +55,29 @@ extension BiliAPIClient {
         )
         guard payload.updateNumber >= 0 else { throw BiliAPIError.decodingFailed }
         return payload.updateNumber
+    }
+
+    /// 按动态 ID 读一条动态，映射与动态流的条目相同；条目被隐藏或认不出内容时按解码失败。
+    ///
+    /// `features` 用动态流的那一份：映射只认带 `itemOpusStyle` 的形状，详情与列表条目的内容实测一致。
+    func dynamicItem(id: DynamicID) async throws -> DynamicItem {
+        let payload: DynamicDetailPayload = try await get(
+            url: try endpoint(
+                path: BiliAccountReadPath.dynamicDetail,
+                queryItems: [
+                    URLQueryItem(name: "id", value: id.rawValue),
+                    URLQueryItem(name: "timezone_offset", value: "-480"),
+                    URLQueryItem(name: "platform", value: "web"),
+                    URLQueryItem(name: "features", value: Self.dynamicFeedFeatures)
+                ]
+            ),
+            referer: Self.dynamicReferer,
+            access: .accountRead(missingCredential: .fail)
+        )
+        guard let item = payload.item.model(), item.id == id else {
+            throw BiliAPIError.decodingFailed
+        }
+        return item
     }
 
     private static func dynamicFeedType(_ filter: DynamicFeedFilter) -> String {
