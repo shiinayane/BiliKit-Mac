@@ -732,4 +732,55 @@ struct PlaybackCommentTextTests: PlaybackSidebarFixtures {
 
         #expect(abs(advance(at: lineStart) - advance(at: midLine)) < 0.5)
     }
+
+    /// 动态与专栏正文里的站内链接前有一个符号附件，站外链接与 @ 没有；评论的同一条站内链接不加（评论的图标由接口给）。
+    @Test
+    @MainActor
+    func inAppLinksInDynamicTextGetASymbolAndCommentsDoNot() throws {
+        let message = "看BV17x411w7KC和网页链接，@作者"
+        let source = message as NSString
+        func link(_ text: String, _ target: CommentLinkTarget) -> CommentLink {
+            let range = source.range(of: text)
+            return CommentLink(
+                range: CommentTextRange(location: range.location, length: range.length),
+                target: target
+            )
+        }
+        let content = CommentContent(
+            message: message,
+            links: [
+                link("BV17x411w7KC", .video(bvid: "BV17x411w7KC", page: nil, startSeconds: nil)),
+                link("网页链接", .external(fixtureLinkReference())),
+                link("@作者", .member(CommentAuthor(id: CommentAuthorID(rawValue: "1"), name: "作者")))
+            ]
+        )
+        let renderer = makeCommentTextRenderer(resolveURL: { _, _ in nil })
+        func attachmentsBefore(_ text: String, in rendered: NSAttributedString) -> Bool {
+            let location = (rendered.string as NSString).range(of: text).location
+            let before = NSRange(location: 0, length: location)
+            var found = false
+            rendered.enumerateAttribute(.attachment, in: before) { value, range, _ in
+                if value != nil, NSMaxRange(range) >= location - 1 { found = true }
+            }
+            return found
+        }
+
+        let dynamic = renderer.render(
+            content,
+            scope: .dynamic(id: "1", isForwardedOriginal: false, revision: 0)
+        ).attributedString
+        let comment = renderer.render(
+            content,
+            scope: NativePlaybackCommentTextScope(
+                subject: .video(aid: 1),
+                rootID: CommentID(rawValue: 15),
+                revision: 1
+            )
+        ).attributedString
+
+        #expect(attachmentsBefore("BV17x411w7KC", in: dynamic))
+        #expect(!attachmentsBefore("网页链接", in: dynamic))
+        #expect(!attachmentsBefore("@作者", in: dynamic))
+        #expect(!attachmentsBefore("BV17x411w7KC", in: comment))
+    }
 }

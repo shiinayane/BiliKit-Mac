@@ -110,12 +110,19 @@ struct DynamicArticleTests {
         )
 
         #expect(document.pictures.map(\.size.width) == [608])
-        let pictureLink = string.attribute(
-            .link,
-            at: text.range(of: "\u{FFFC}").location,
-            effectiveRange: nil
-        )
-        #expect(pictureLink.flatMap(DynamicArticleDocument.pictureIndex(for:)) == 0)
+        var pictureIndexes: [Int] = []
+        string.enumerateAttribute(
+            .attachment,
+            in: NSRange(location: 0, length: string.length)
+        ) { value, range, _ in
+            guard value != nil,
+                let link = string.attribute(.link, at: range.location, effectiveRange: nil)
+            else { return }
+            if let index = DynamicArticleDocument.pictureIndex(for: link) {
+                pictureIndexes.append(index)
+            }
+        }
+        #expect(pictureIndexes == [0])
     }
 
     private static func text(

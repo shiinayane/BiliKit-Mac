@@ -42,6 +42,14 @@ package struct NativePlaybackCommentTextScope: Hashable {
         self.owner = owner
         self.revision = revision
     }
+
+    /// 站内链接前是否加系统符号：动态与专栏正文的链接接口不给图标；评论的链接由接口给图标，不加。
+    var marksInAppLinks: Bool {
+        switch owner {
+        case .comments: false
+        case .dynamic, .article: true
+        }
+    }
 }
 
 /// 一段正文在某个宽度与行数上限下的排版结果：高度，以及是否因行数上限被截断。
@@ -217,6 +225,9 @@ package final class NativePlaybackCommentTextRenderer {
                 value: paragraphStyle,
                 range: NSRange(location: 0, length: attributed.length)
             )
+        }
+        if scope.marksInAppLinks {
+            Self.insertInAppSymbols(into: attributed, linkTargets: linkTargets, font: font)
         }
         NativePlaybackSidebarTextLayout.keepOpeningBracketsWhole(in: attributed)
 
@@ -424,23 +435,75 @@ package final class NativePlaybackCommentTextRenderer {
             text.append(NSAttributedString(attachment: attachment))
         }
         text.append(NSAttributedString(string: link.title ?? original.string))
-        if link.target.isSearch, let symbol = Self.searchSymbolAttachment(font: font) {
-            text.append(NSAttributedString(string: Self.searchSymbolSpacing))
+        if link.target.isSearch,
+            let symbol = Self.symbolAttachment(named: "magnifyingglass", font: font)
+        {
+            text.append(NSAttributedString(string: Self.symbolSpacing))
             text.append(NSAttributedString(attachment: symbol))
         }
         text.addAttributes(attributes, range: NSRange(location: 0, length: text.length))
         return text
     }
 
-    /// 搜索词后面的放大镜：按正文字号缩小一档、链接色，与关键词之间隔一个细空格（`searchSymbolSpacing`）。
-    private static func searchSymbolAttachment(font: NSFont) -> NSTextAttachment? {
+    /// 动态与专栏正文里的站内链接前插入系统符号（`inAppSymbol`）。
+    ///
+    /// 插在链接文字前、不替换文字，作者给链接文字加的样式（专栏的粗体、颜色）保留；符号沿用链接首字的属性，点符号
+    /// 也打开链接，不朗读（读屏读到的仍是链接文字）。链接以附件开头（表情、接口图标）时不加。
+    private static func insertInAppSymbols(
+        into attributed: NSMutableAttributedString,
+        linkTargets: [CommentLinkTarget],
+        font: NSFont
+    ) {
+        var insertions:
+            [(location: Int, symbol: String, attributes: [NSAttributedString.Key: Any])] =
+                []
+        attributed.enumerateAttribute(
+            .link,
+            in: NSRange(location: 0, length: attributed.length)
+        ) { value, range, _ in
+            guard let value,
+                let target = NativePlaybackTextLinks.target(for: value, in: linkTargets),
+                let symbol = inAppSymbol(for: target),
+                attributed.attribute(.attachment, at: range.location, effectiveRange: nil) == nil
+            else { return }
+            let attributes = attributed.attributes(at: range.location, effectiveRange: nil)
+            insertions.append((range.location, symbol, attributes))
+        }
+        // 从后往前插，前面的位置不受影响。
+        for insertion in insertions.reversed() {
+            guard let attachment = symbolAttachment(named: insertion.symbol, font: font) else {
+                continue
+            }
+            let symbol = NSMutableAttributedString(attachment: attachment)
+            symbol.append(NSAttributedString(string: symbolSpacing))
+            symbol.addAttributes(
+                insertion.attributes,
+                range: NSRange(location: 0, length: symbol.length)
+            )
+            attributed.insert(symbol, at: insertion.location)
+        }
+    }
+
+    /// 站内链接前的系统符号：视频是播放符号，空间与短链是链接符号；@、时间戳、搜索词与站外链接不加（站外链接悬停时
+    /// 显示地址，与站内的区分开）。
+    private static func inAppSymbol(for target: CommentLinkTarget) -> String? {
+        switch target {
+        case .video: return "play.rectangle"
+        case .space, .shortLink: return "link"
+        case .timestamp, .member, .external, .search: return nil
+        }
+    }
+
+    /// 链接旁的系统符号（搜索词后的放大镜、站内链接前的符号）：按正文字号缩小一档、链接色，与文字之间隔一个细空格
+    /// （`symbolSpacing`）。
+    private static func symbolAttachment(named name: String, font: NSFont) -> NSTextAttachment? {
         let configuration = NSImage.SymbolConfiguration(
-            pointSize: font.pointSize * searchSymbolScale,
+            pointSize: font.pointSize * symbolScale,
             weight: .regular
         )
         .applying(NSImage.SymbolConfiguration(paletteColors: [.linkColor]))
         guard
-            let image = NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: nil)?
+            let image = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
                 .withSymbolConfiguration(configuration)
         else { return nil }
         let attachment = NSTextAttachment()
@@ -456,10 +519,10 @@ package final class NativePlaybackCommentTextRenderer {
         return attachment
     }
 
-    /// 放大镜相对正文字号的比例；大了会比汉字还显眼，小了在高分屏上看不出是放大镜。
-    private static let searchSymbolScale: CGFloat = 0.85
-    /// 关键词与放大镜之间的细空格（U+2009）：普通空格在中文里太宽，不留又贴在最后一个字上。
-    private static let searchSymbolSpacing = "\u{2009}"
+    /// 链接符号相对正文字号的比例；大了会比汉字还显眼，小了在高分屏上看不出是什么符号。
+    private static let symbolScale: CGFloat = 0.85
+    /// 符号与文字之间的细空格（U+2009）：普通空格在中文里太宽，不留又贴在字上。
+    private static let symbolSpacing = "\u{2009}"
 
     /// 小图片附件：已缓存时直接显示，否则先放占位并登记待加载；本作用域内已标记不可用时为 nil。
     private func assetAttachment(
