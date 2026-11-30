@@ -292,6 +292,7 @@ final class WindowComposition {
             accountID: { writableAccount()?.accountID }
         )
         self.engagementModel = engagementModel
+        let dynamicLikes = DynamicLikeStore()
         let accountWriteEffectRouter = AccountWriteEffectRouter(
             watchLaterModel: watchLaterModel,
             favoriteFolderList: favoriteFolderList,
@@ -301,6 +302,7 @@ final class WindowComposition {
             followRelations: followRelations,
             followGroupList: followGroupList,
             followSession: followSession,
+            dynamicLikes: dynamicLikes,
             writableAccount: writableAccount
         )
         let accountWriteEffects = process.accountWriteEffects
@@ -324,6 +326,8 @@ final class WindowComposition {
             followRelations: followRelations,
             followSession: followSession,
             followGroupList: followGroupList,
+            dynamicLikeWrite: DynamicLikeUseCase(repository: adapters.dynamicLikeRepository),
+            dynamicLikes: dynamicLikes,
             browseModel: browseModel,
             writableAccount: writableAccount,
             publish: { delivery, appliedLocally in
@@ -380,7 +384,8 @@ final class WindowComposition {
         self.searchSession = searchSession
         let dynamicSession = DynamicFeedSession(
             model: dynamicModel,
-            cardRendering: dynamicCardRendering
+            cardRendering: dynamicCardRendering,
+            likes: dynamicLikes
         )
         self.dynamicSession = dynamicSession
         let sources = AppSources(

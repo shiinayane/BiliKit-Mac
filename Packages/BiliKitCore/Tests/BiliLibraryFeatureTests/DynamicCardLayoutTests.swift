@@ -106,7 +106,8 @@ struct DynamicCardLayoutTests {
                 openSpace: { _ in },
                 openPlayback: { _ in },
                 openLink: { _ in },
-                openPictures: { _ in }
+                openPictures: { _ in },
+                setLiked: { _, _ in }
             )
         )
     }

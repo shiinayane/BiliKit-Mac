@@ -25,7 +25,7 @@ extension AccountWriteCoordinator {
             .removedFromFavoriteFolder, .likeChanged, .coinsAdded, .tripled,
             .recommendationDisliked,
             .recommendationDislikeCancelled, .danmakuPosted, .commentReactionChanged,
-            .commentPosted:
+            .commentPosted, .dynamicLikeChanged:
             false
         }
     }

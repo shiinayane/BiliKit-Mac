@@ -1,3 +1,4 @@
+import BiliApplication
 import BiliCommentsUI
 import BiliModels
 import BiliVideoCollectionUI
@@ -44,4 +45,6 @@ struct DynamicCardActions {
     let openLink: (CommentLinkTarget) -> Void
     /// 点图片：评论图片预览。
     let openPictures: (NativePlaybackCommentPictureGallery) -> Void
+    /// 点底栏的赞：要的结果是卡片此刻显示的反面（已赞时取消、未赞时赞上）。
+    let setLiked: (DynamicLikeTarget, Bool) -> Void
 }

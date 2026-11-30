@@ -2,7 +2,7 @@ import BiliApplication
 import BiliModels
 import Observation
 
-/// 动态来源的会话：工具栏「全部／视频」选中的列表种类，以及「全部」卡片的窗口级渲染资源。
+/// 动态来源的会话：工具栏「全部／视频」选中的列表种类，「全部」卡片的窗口级渲染资源，以及列表与详情页共用的点赞显示状态。
 ///
 /// 每个窗口一份，由 App 的窗口组装构造。拥有列表种类（只在窗口内存里）与渲染资源（`DynamicCardRendering`）；不拥有请求、
 /// 分页、generation 与复核（`DynamicFeedViewModel`）。构造时把第一页游标的求值交给列表（`firstPageCursor`），每次开始新的
@@ -16,10 +16,19 @@ public final class DynamicFeedSession {
     public private(set) var filter = DynamicFeedFilter.all
     public let model: DynamicFeedViewModel
     @ObservationIgnored let cardRendering: DynamicCardRendering
+    /// 列表与详情页共用的本地点赞状态；与渲染缓存一样含账户数据，换号、登出与关窗时清空。
+    ///
+    /// 窗口组装先构造它交给写入协调者与效果路由，再交给会话。
+    public let likes: DynamicLikeStore
 
-    public init(model: DynamicFeedViewModel, cardRendering: DynamicCardRendering) {
+    public init(
+        model: DynamicFeedViewModel,
+        cardRendering: DynamicCardRendering,
+        likes: DynamicLikeStore
+    ) {
         self.model = model
         self.cardRendering = cardRendering
+        self.likes = likes
         model.firstPageCursor = { [weak self] in
             DynamicFeedCursor(filter: self?.filter ?? .all)
         }
@@ -35,6 +44,7 @@ public final class DynamicFeedSession {
     /// 关窗、登出与换号：丢弃列表内容与卡片的渲染缓存（不发请求）。
     public func reset() {
         cardRendering.reset()
+        likes.reset()
         model.reset()
     }
 
@@ -44,6 +54,7 @@ public final class DynamicFeedSession {
         isCurrentRoute: Bool
     ) {
         cardRendering.reset()
+        likes.reset()
         model.synchronizeAuthenticationSession(scope: scope, isCurrentRoute: isCurrentRoute)
     }
 }

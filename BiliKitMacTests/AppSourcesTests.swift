@@ -348,7 +348,8 @@ struct AppSourcesTests {
                 cardRendering: DynamicCardRendering(
                     imagePipeline: EmptyVideoDetailImageLoader(),
                     resolveURL: { _, _ in nil }
-                )
+                ),
+                likes: DynamicLikeStore()
             ),
             watchLaterModel: watchLaterModel,
             watchLaterSession: watchLaterSession ?? WatchLaterSession(model: watchLaterModel),

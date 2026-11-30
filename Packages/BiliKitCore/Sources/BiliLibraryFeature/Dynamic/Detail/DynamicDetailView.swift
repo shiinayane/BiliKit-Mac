@@ -15,28 +15,34 @@ public struct DynamicDetailView: View {
     @Environment(\.locale) private var locale
     @Environment(\.openURL) private var openURL
     private let model: DynamicDetailModel
+    private let likes: DynamicLikeStore
     private let gridHost: NativeVideoGridHostContext
     private let actions: DynamicCardActions
     private let articleBodyFontSize: CGFloat
 
-    /// 回调的含义同 `DynamicFeedView`；`articleBodyFontSize` 是专栏正文字号（用户偏好，App 给出）。
+    /// 回调的含义同 `DynamicFeedView`；`likes` 是与列表共用的本地点赞状态（`DynamicFeedSession.likes`），`articleBodyFontSize`
+    /// 是专栏正文字号（用户偏好，App 给出）。
     public init(
         model: DynamicDetailModel,
+        likes: DynamicLikeStore,
         gridHost: NativeVideoGridHostContext,
         articleBodyFontSize: CGFloat,
         onSelectVideo: @escaping (String) -> Void,
         onOpenSpace: @escaping DynamicFeedView.OpenSpace,
         onOpenLink: @escaping DynamicFeedView.OpenLink,
-        onOpenPictures: @escaping DynamicFeedView.OpenPictures
+        onOpenPictures: @escaping DynamicFeedView.OpenPictures,
+        onSetLiked: @escaping DynamicFeedView.SetLiked
     ) {
         self.model = model
+        self.likes = likes
         self.gridHost = gridHost
         self.articleBodyFontSize = articleBodyFontSize
         actions = DynamicCardActions(
             openSpace: onOpenSpace,
             openPlayback: onSelectVideo,
             openLink: onOpenLink,
-            openPictures: onOpenPictures
+            openPictures: onOpenPictures,
+            setLiked: onSetLiked
         )
     }
 
@@ -51,7 +57,13 @@ public struct DynamicDetailView: View {
             )
         } else if let item = model.item {
             NativeGridView<DynamicCardKind>(
-                items: [DynamicCardPresentation(item: item, isDetail: true, locale: locale)],
+                items: [
+                    DynamicCardPresentation(
+                        item: likes.displayed(item),
+                        isDetail: true,
+                        locale: locale
+                    )
+                ],
                 context: DynamicCardContext(rendering: model.rendering, actions: actions),
                 accessibilityLabel: LibraryFeatureStrings.localized("动态详情", locale: locale),
                 tailState: .end,

@@ -17,6 +17,8 @@ struct DynamicCardGrid: View {
     let accessibilityLabel: String
     let gridHost: NativeVideoGridHostContext
     let rendering: DynamicCardRendering
+    /// 本地点赞状态：卡片按它显示赞与计数（`DynamicLikeStore.displayed`）。
+    let likes: DynamicLikeStore
     let actions: DynamicCardActions
     let onOpenDetail: (DynamicItem) -> Void
     let onNearEnd: () -> Void
@@ -24,7 +26,9 @@ struct DynamicCardGrid: View {
 
     var body: some View {
         NativeGridView<DynamicCardKind>(
-            items: cards.cards(for: items) { DynamicCardPresentation(item: $0, locale: locale) },
+            items: cards.cards(for: items.map(likes.displayed)) {
+                DynamicCardPresentation(item: $0, locale: locale)
+            },
             context: DynamicCardContext(rendering: rendering, actions: actions),
             accessibilityLabel: accessibilityLabel,
             tailState: tailState,

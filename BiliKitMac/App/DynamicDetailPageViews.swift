@@ -16,16 +16,21 @@ struct DynamicDetailDestinationView: View {
     let onOpenSpace: DynamicFeedView.OpenSpace
     let onOpenLink: DynamicFeedView.OpenLink
     let onOpenPictures: DynamicFeedView.OpenPictures
+    /// 与列表共用的本地点赞状态（`DynamicFeedSession.likes`）与点赞入口（写入协调者）。
+    let likes: DynamicLikeStore
+    let onSetLiked: DynamicFeedView.SetLiked
 
     var body: some View {
         DynamicDetailView(
             model: model,
+            likes: likes,
             gridHost: gridHost,
             articleBodyFontSize: articleFontSize.bodyFontSize,
             onSelectVideo: onSelectVideo,
             onOpenSpace: onOpenSpace,
             onOpenLink: onOpenLink,
-            onOpenPictures: onOpenPictures
+            onOpenPictures: onOpenPictures,
+            onSetLiked: onSetLiked
         )
         .historyPageBackground()
         .navigationTitle("动态")

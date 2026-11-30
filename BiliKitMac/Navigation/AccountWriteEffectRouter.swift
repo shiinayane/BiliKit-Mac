@@ -26,7 +26,8 @@ struct AccountWriteEffectDelivery: Equatable {
 /// 状态。关注、取消关注、特别关注与设置分组都让关系存储取确认的关系、侧栏「关注」组按写前与写后的关系在本地改人数（写前
 /// 分组未知时宽限期后重读），关注页去掉已不属于正在显示的列表的卡片（刚加入的人不插入，宽限期后重读那一页）；取消关注的
 /// 写前分组取自本窗口的关系存储，效果里没有。「不感兴趣」
-/// 与撤销不落到任何视图：标记只在发起窗口的推荐网格里（由写入协调者乐观改动），各窗口的推荐流本来就各不相同。
+/// 与撤销不落到任何视图：标记只在发起窗口的推荐网格里（由写入协调者乐观改动），各窗口的推荐流本来就各不相同。动态的赞
+/// 让其他窗口的动态按确认的状态显示（发起窗口已乐观改过），视频动态另让各窗口播放同一视频的播放页重读互动状态。
 ///
 /// 每个窗口一个，由 `WindowComposition` 构造；本窗口的写入协调者直接交给它，其他窗口的效果经进程级 `AccountWriteEffectHub`
 /// 转来（窗口打开时登记、关闭时注销）。只处理与本窗口当前账户、会话代次都一致的效果，其余丢弃：换号或登出之后迟到的
@@ -41,6 +42,7 @@ final class AccountWriteEffectRouter {
     private let followRelations: FollowRelationStore
     private let followGroupList: FollowGroupListModel
     private let followSession: FollowListSession
+    private let dynamicLikes: DynamicLikeStore
     private let writableAccount: @MainActor () -> WritableAccount?
 
     init(
@@ -52,6 +54,7 @@ final class AccountWriteEffectRouter {
         followRelations: FollowRelationStore,
         followGroupList: FollowGroupListModel,
         followSession: FollowListSession,
+        dynamicLikes: DynamicLikeStore,
         writableAccount: @escaping @MainActor () -> WritableAccount?
     ) {
         self.watchLaterModel = watchLaterModel
@@ -62,6 +65,7 @@ final class AccountWriteEffectRouter {
         self.followRelations = followRelations
         self.followGroupList = followGroupList
         self.followSession = followSession
+        self.dynamicLikes = dynamicLikes
         self.writableAccount = writableAccount
     }
 
@@ -135,6 +139,14 @@ final class AccountWriteEffectRouter {
             )
         case .followGroupsChanged(let uploader, let before, let after):
             applyRelation(from: .following(before), to: .following(after), mid: uploader.mid)
+        case .dynamicLikeChanged(let target, let isLiked):
+            if !appliedLocally {
+                dynamicLikes.confirm(isLiked, for: target.id)
+            }
+            // 给视频动态点赞是否也给视频点了赞没有实测：本窗口的播放页也重读，免得两边显示不一致。
+            if let bvid = target.videoBVID {
+                engagementModel.markNeedsReload(bvid: bvid)
+            }
         case .recommendationDisliked, .recommendationDislikeCancelled, .danmakuPosted,
             .commentReactionChanged, .commentPosted:
             break

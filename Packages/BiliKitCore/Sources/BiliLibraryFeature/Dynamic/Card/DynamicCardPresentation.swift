@@ -1,3 +1,4 @@
+import BiliApplication
 import BiliModels
 import BiliUI
 import BiliVideoCollectionUI
@@ -14,6 +15,8 @@ struct DynamicCardPresentation: NativeGridCardPresentation {
     let author: DynamicCardAuthor
     let layoutInput: DynamicCardLayoutInput
     let footer: DynamicCardFooter
+    /// 点赞写入的目标：动态 ID，视频动态另带 BVID。
+    let likeTarget: DynamicLikeTarget
     let accessibilityLabel: String
     /// 列表里的卡片都能激活（进入详情页，或在浏览器里打开）；详情页里的卡片就是打开的那条，不能再激活。
     let isActivatable: Bool
@@ -129,6 +132,9 @@ extension DynamicCardPresentation {
         )
         isActivatable = !isDetail
         self.footer = footer
+        let videoBVID: String? =
+            if case .video(let video) = item.content.body { video.bvid } else { nil }
+        likeTarget = DynamicLikeTarget(id: item.id, videoBVID: videoBVID)
         accessibilityLabel = ListFormatter.localizedString(
             byJoining: [author.name, published, author.action].compactMap(\.self)
                 + content.spokenParts(locale: locale)

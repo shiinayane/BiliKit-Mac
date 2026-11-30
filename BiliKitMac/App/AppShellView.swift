@@ -422,7 +422,9 @@ struct AppShellView: View {
             onSelectVideo: navigationCoordinator.openPlayback,
             onOpenSpace: { navigationCoordinator.openUploaderSpace(owner: $0) },
             onOpenLink: { commentLinkOpener.open(commentLinkRouter($0)) },
-            onOpenPictures: openDynamicDetailPictures
+            onOpenPictures: openDynamicDetailPictures,
+            likes: dynamicSession.likes,
+            onSetLiked: { accountWrites.setDynamicLiked($1, target: $0) }
         )
     }
 
@@ -656,6 +658,7 @@ struct AppShellView: View {
                 onOpenLink: { commentLinkOpener.open(commentLinkRouter($0)) },
                 onOpenPictures: openDynamicPictures,
                 onOpenDetail: navigationCoordinator.openDynamicDetail,
+                onSetLiked: { accountWrites.setDynamicLiked($1, target: $0) },
                 onPresentAuthentication: {
                     isAuthenticationPresented = true
                 }

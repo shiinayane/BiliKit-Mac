@@ -109,7 +109,11 @@ struct DynamicFeedViewModelTests {
             unread: DynamicUnreadCounter(),
             accountScope: { .unresolved }
         )
-        let session = DynamicFeedSession(model: model, cardRendering: makeDynamicCardRendering())
+        let session = DynamicFeedSession(
+            model: model,
+            cardRendering: makeDynamicCardRendering(),
+            likes: DynamicLikeStore()
+        )
 
         model.loadIfNeeded()
         try await repository.waitUntilCallCount(1)

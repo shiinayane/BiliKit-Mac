@@ -104,7 +104,8 @@ struct DynamicCardInteractionTests {
                 openSpace: { _ in },
                 openPlayback: { _ in },
                 openLink: { _ in },
-                openPictures: { _ in }
+                openPictures: { _ in },
+                setLiked: { _, _ in }
             )
         )
         func configure() {
@@ -173,7 +174,8 @@ struct DynamicCardInteractionTests {
                 openSpace: { _ in },
                 openPlayback: { _ in },
                 openLink: openLink,
-                openPictures: { _ in }
+                openPictures: { _ in },
+                setLiked: { _, _ in }
             ),
             hoverDidChange: { _ in },
             activation: {}

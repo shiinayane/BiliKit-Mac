@@ -40,9 +40,8 @@ final class DynamicCardView: NativeInteractiveCardView {
         subtitleLabel.lineBreakMode = .byTruncatingTail
         subtitleLabel.maximumNumberOfLines = 1
         subtitleLabel.setAccessibilityElement(false)
-        // 转发在发动态与转发上线前一直禁用；赞的写入在后续一层接入，这一层只显示计数与是否已赞，不可点。
+        // 转发在发动态与转发上线前一直禁用。
         forwardAction.isEnabled = false
-        likeAction.isEnabled = false
         for view in [
             avatarButton, nameButton, subtitleLabel, content, forwardAction, commentAction,
             likeAction
@@ -109,6 +108,9 @@ final class DynamicCardView: NativeInteractiveCardView {
             symbolName: footer.isLiked ? "hand.thumbsup.fill" : "hand.thumbsup",
             title: footer.likeTitle
         )
+        // 已赞时实心并用强调色，与评论和播放页的点赞一致。
+        likeAction.isActive = footer.isLiked
+        likeAction.onPress = { actions.setLiked(presentation.likeTarget, !footer.isLiked) }
         likeAction.setAccessibilityLabel(footer.likeAccessibilityLabel)
         likeAction.setAccessibilityValue(
             footer.isLiked ? LibraryFeatureStrings.localized("已赞", locale: locale) : nil
@@ -143,6 +145,7 @@ final class DynamicCardView: NativeInteractiveCardView {
         avatarButton.onPress = nil
         nameButton.onPress = nil
         commentAction.onPress = nil
+        likeAction.onPress = nil
         subtitleLabel.stringValue = ""
         setAvatar(nil, animated: false)
         content.reset()
