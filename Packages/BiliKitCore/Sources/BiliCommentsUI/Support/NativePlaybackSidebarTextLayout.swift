@@ -1,7 +1,7 @@
 import AppKit
 
-/// 侧栏文字的测量与段落样式：测量与显示共用同一段落样式（按词换行，限行时尾部截断），保证测出的高度与
-/// 显示一致。
+/// 侧栏文字的测量与段落样式：测量与显示共用同一段落样式（按词换行）与容器设置（限行时最后一行尾部截断），保证测出的
+/// 高度与显示一致。
 @MainActor
 package enum NativePlaybackSidebarTextLayout {
     package static func height(
@@ -59,13 +59,12 @@ package enum NativePlaybackSidebarTextLayout {
         ceil((text as NSString).size(withAttributes: [.font: font]).width)
     }
 
+    /// 段落始终按 `wrappingLineBreakMode` 换行，限行时也是：最后一行的截断只交给文本容器的 `lineBreakMode`。
+    ///
+    /// 段落样式设成截断会让每个段落只排一行（容器的 `maximumNumberOfLines` 管不到段内），一整段的长简介折叠后只剩一行。
     static var paragraphStyle: NSParagraphStyle {
-        paragraphStyle(maximumLines: nil)
-    }
-
-    static func paragraphStyle(maximumLines: Int?) -> NSParagraphStyle {
         let style = NSMutableParagraphStyle()
-        style.lineBreakMode = maximumLines == nil ? wrappingLineBreakMode : truncatingLineBreakMode
+        style.lineBreakMode = wrappingLineBreakMode
         return style
     }
 
@@ -74,15 +73,14 @@ package enum NativePlaybackSidebarTextLayout {
     static func attributedText(
         _ text: String,
         font: NSFont,
-        color: NSColor,
-        maximumLines: Int?
+        color: NSColor
     ) -> NSMutableAttributedString {
         let attributed = NSMutableAttributedString(
             string: text,
             attributes: [
                 .font: font,
                 .foregroundColor: color,
-                .paragraphStyle: paragraphStyle(maximumLines: maximumLines)
+                .paragraphStyle: paragraphStyle
             ]
         )
         keepOpeningBracketsWhole(in: attributed)
@@ -125,8 +123,7 @@ private enum NativePlaybackSidebarTextMeasurer {
         let attributed = NativePlaybackSidebarTextLayout.attributedText(
             text,
             font: font,
-            color: .labelColor,
-            maximumLines: maximumLines
+            color: .labelColor
         )
         return layOut(attributed, width: width, maximumLines: maximumLines).height
     }

@@ -73,8 +73,7 @@ package final class NativePlaybackSidebarReadOnlyTextView: NSTextView, NSTextVie
         let attributed = NativePlaybackSidebarTextLayout.attributedText(
             text.text,
             font: font,
-            color: color,
-            maximumLines: maximumLines
+            color: color
         )
         let applied = NativePlaybackTextLinks.apply(
             text.links,
