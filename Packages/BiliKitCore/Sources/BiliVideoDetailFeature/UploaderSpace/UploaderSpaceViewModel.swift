@@ -12,7 +12,7 @@ public enum UploaderSpaceState: Sendable, Equatable {
 }
 
 /// 整页空间页显示的内容：投稿（本模型的列表）或动态（Library 的空间动态，App 拼上）。
-public enum UploaderSpaceContent: Sendable, Hashable, CaseIterable {
+public enum UploaderSpaceContent: Sendable, Hashable {
     case videos
     case dynamics
 }
@@ -153,7 +153,7 @@ public final class UploaderSpaceViewModel: AccountRevalidationParticipant {
         owner: VideoOwner,
         order: UploaderVideoOrder,
         searchKeyword: String?,
-        content: UploaderSpaceContent = .videos
+        content: UploaderSpaceContent
     ) {
         let changesOwner = self.owner?.id != owner.id
         self.content = content

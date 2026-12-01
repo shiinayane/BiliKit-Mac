@@ -27,6 +27,7 @@ struct SpacePageDestinationView: View {
     let onOpenPictures: DynamicFeedView.OpenPictures
     let onOpenDetail: DynamicFeedView.OpenDetail
     let onSetLiked: DynamicFeedView.SetLiked
+    let onPresentAuthentication: () -> Void
 
     var body: some View {
         UploaderSpacePageView(
@@ -57,7 +58,8 @@ struct SpacePageDestinationView: View {
                     onOpenLink: onOpenLink,
                     onOpenPictures: onOpenPictures,
                     onOpenDetail: onOpenDetail,
-                    onSetLiked: onSetLiked
+                    onSetLiked: onSetLiked,
+                    onPresentAuthentication: onPresentAuthentication
                 )
             )
         )

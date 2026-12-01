@@ -90,8 +90,8 @@ public final class DynamicSpaceFeed {
 /// 空间动态以窗口级参与者登记复核（不绑定来源：空间页压在任何来源之上），所以复核结果在这里按页面状态把关。
 ///
 /// 列表请求复核照常递增代次。复核的结果只交给已经为此刻这个人加载过的列表：列表模型复核成功后会 `loadIfNeeded`，
-/// 没有人时那是空游标的失败，有人但「动态」页签没打开过时那是在后台读账户内容；两者都不交。没交的情况下，页签打开时
-/// 由页面自己加载。
+/// 没有人时那是空游标的失败，有人但「动态」页签没打开过时那是替用户读一份没看过的账户内容；两者都不交，页签打开时由页面
+/// 自己加载。已加载过的列表照常交：由它自己请求的复核成功后会重读，这时页签可能已切回投稿（同一个人、同一账户）。
 extension DynamicSpaceFeed: AccountRevalidationParticipant {
     public var authenticationRevalidationGeneration: Int {
         model.authenticationRevalidationGeneration

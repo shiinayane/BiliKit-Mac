@@ -21,8 +21,12 @@ public struct DynamicSpaceListView: View {
     private let gridHost: NativeVideoGridHostContext
     private let actions: DynamicCardActions
     private let onOpenDetail: DynamicFeedView.OpenDetail
+    private let onPresentAuthentication: () -> Void
 
     /// `header` 是空间头部，`headerHeight` 是它在网格顶部占的高度；其余去向与动态来源相同（见 `DynamicFeedView`）。
+    ///
+    /// `onPresentAuthentication` 只用于暂时无法确认登录状态时的「查看账号状态」：查看账号页不改变登录状态、不清空历史。
+    /// 确定未登录时不放登录按钮，所以这里不会被用来登录。
     public init(
         session: DynamicFeedSession,
         accountState: AccountPresentationState,
@@ -34,7 +38,8 @@ public struct DynamicSpaceListView: View {
         onOpenLink: @escaping DynamicFeedView.OpenLink,
         onOpenPictures: @escaping DynamicFeedView.OpenPictures,
         onOpenDetail: @escaping DynamicFeedView.OpenDetail,
-        onSetLiked: @escaping DynamicFeedView.SetLiked
+        onSetLiked: @escaping DynamicFeedView.SetLiked,
+        onPresentAuthentication: @escaping () -> Void
     ) {
         self.session = session
         self.accountState = accountState
@@ -49,6 +54,7 @@ public struct DynamicSpaceListView: View {
             setLiked: onSetLiked
         )
         self.onOpenDetail = onOpenDetail
+        self.onPresentAuthentication = onPresentAuthentication
     }
 
     private var isSignedIn: Bool {
@@ -84,7 +90,7 @@ public struct DynamicSpaceListView: View {
                     "空间里的动态只在登录期间加载，不会保存到本机。",
                     locale: locale
                 ),
-                onPresentAuthentication: {},
+                onPresentAuthentication: onPresentAuthentication,
                 offersSignIn: false
             ) {
                 LibraryListContentView(

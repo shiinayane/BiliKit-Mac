@@ -363,7 +363,8 @@ struct AppShellView: View {
             onOpenLink: { commentLinkOpener.open(commentLinkRouter($0)) },
             onOpenPictures: imagePreviews.open,
             onOpenDetail: navigationCoordinator.openDynamicDetail,
-            onSetLiked: { accountWrites.setDynamicLiked($1, target: $0) }
+            onSetLiked: { accountWrites.setDynamicLiked($1, target: $0) },
+            onPresentAuthentication: { isAuthenticationPresented = true }
         )
         .onChange(of: page.order) { spaceGridScroll.reset.request() }
         .onChange(of: page.searchKeyword) { spaceGridScroll.reset.request() }
