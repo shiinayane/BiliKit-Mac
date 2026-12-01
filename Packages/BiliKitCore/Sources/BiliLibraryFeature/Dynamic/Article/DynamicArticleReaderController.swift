@@ -10,13 +10,13 @@ import BiliVideoCollectionUI
 ///
 /// 拥有滚动视图、文本视图、盖在图片附件上的显示层（`pictureViews`）、表情的加载 Task（`loads`）、图片的加载 Task
 /// （`pictureLoads`，按图片序号）与滚动观察。每次重排（换文章、改字号、栏宽变化）先取消在途加载、撤下旧显示层，再按新
-/// 文档建显示层；显示层的位置在文本排版完成时（布局管理器的 delegate 回调，含拖动改窗口大小时的重新折行）按附件所在的
-/// 字形摆放。图片按视野取（`updatePictureLoads`，摆放后与滚动时）：长文一打开就把全部图片一起下载会互相抢带宽，首屏的
+/// 文档建显示层；排版用 TextKit 2，每次重排与视口变化（含拖动改窗口大小时的重新折行）后把整篇排完，按附件所在的排版
+/// 片段摆放显示层（`positionPictures`）。图片按视野取（`updatePictureLoads`，摆放后与滚动时）：长文一打开就把全部图片一起下载会互相抢带宽，首屏的
 /// 图反而晚到，专栏里的动图一张就有一两 MiB；离开视野很远的图撤下以释放解码后的图，回来时重新取（缓存命中当帧上图）。`tearDown` 由 SwiftUI 包装在拆除时调用一次，取消
 /// 加载、清掉回调与 delegate，之后的 `update` 直接返回。只在主线程使用。改字号或栏宽时按视野顶端的那个字恢复位置：同一篇的
 /// 文字不变，只是排版变了。
 @MainActor
-final class DynamicArticleReaderController: NSObject, NSTextViewDelegate, NSLayoutManagerDelegate {
+final class DynamicArticleReaderController: NSObject, NSTextViewDelegate {
     /// 一次排版的输入；相同时 `update` 不重排。
     struct Inputs: Equatable {
         let article: DynamicArticle
@@ -46,7 +46,6 @@ final class DynamicArticleReaderController: NSObject, NSTextViewDelegate, NSLayo
         self.rendering = rendering
         super.init()
         rootView.textView.delegate = self
-        rootView.textView.layoutManager?.delegate = self
         rootView.viewportDidChange = { [weak self] in self?.viewportDidChange() }
         rootView.scrollView.contentView.postsBoundsChangedNotifications = true
         scrollObservers.observeScrolling(of: rootView.scrollView) { [weak self] in
@@ -77,7 +76,6 @@ final class DynamicArticleReaderController: NSObject, NSTextViewDelegate, NSLayo
         onOpenPictures = nil
         rootView.viewportDidChange = nil
         rootView.textView.delegate = nil
-        rootView.textView.layoutManager?.delegate = nil
     }
 
     /// 视口尺寸变了：边距随时更新；栏宽变了且不在拖动改大小时重排。
@@ -86,8 +84,9 @@ final class DynamicArticleReaderController: NSObject, NSTextViewDelegate, NSLayo
     private func viewportDidChange() {
         guard !isTornDown, inputs != nil, let column else { return }
         rootView.applyInsets(column: column)
-        // 只变高（放大窗口、全屏）时不重排，新露出的图在这里开始加载。
-        updatePictureLoads()
+        // 拖动改宽度时正文会在旧栏宽里重新换行（图片要到松手重排后才换尺寸），图跟着字走；只变高（放大窗口、全屏）时
+        // 不重排，新露出的图在这里开始加载（`positionPictures` 最后会按视野取图）。
+        positionPictures()
         guard laidOutColumn != column, document == nil || !rootView.inLiveResize else { return }
         layOut(keepingPosition: document != nil)
     }
@@ -197,34 +196,31 @@ final class DynamicArticleReaderController: NSObject, NSTextViewDelegate, NSLayo
         }
     }
 
-    nonisolated func layoutManager(
-        _ layoutManager: NSLayoutManager,
-        didCompleteLayoutFor textContainer: NSTextContainer?,
-        atEnd layoutFinishedFlag: Bool
-    ) {
-        MainActor.assumeIsolated { positionPictures() }
-    }
-
-    /// 把每张图的显示层摆到它的附件上；附件还没排到（长文按需排版）时先藏起来，排到后的回调再摆。
+    /// 把每张图的显示层摆到它的附件上，摆好后按视野取图。
     ///
-    /// 摆好后按视野取图。
-    ///
-    /// 附件的底边落在行的基线上（附件 `bounds.origin` 为零），所以顶边是基线减去图高。
+    /// 先把整篇排完：TextKit 2 的文本视图只排视野附近、其余按估计高度，图的位置、滚动条与改排版后的锚点恢复都要准确的
+    /// 排版（本机实测四五千字的一篇约 12–15ms，只在打开、改字号与改栏宽时排）。附件的框由所在的排版片段给出（片段坐标），
+    /// 加上片段与文本容器的原点。拖动改宽度时每帧也会调用：栏宽不变时整篇排版已是缓存，只有正文在旧栏宽里重新换行时才重排。
     private func positionPictures() {
-        guard let document, let layoutManager = rootView.textView.layoutManager else { return }
-        let laidOut = layoutManager.firstUnlaidCharacterIndex()
+        guard let document, let layoutManager = rootView.textView.textLayoutManager else { return }
+        rootView.ensureFullLayout()
         let origin = rootView.textView.textContainerOrigin
         for (picture, view) in zip(document.pictures, pictureViews) {
-            guard picture.characterIndex < laidOut else {
+            guard
+                let location = NativeTextKit.textRange(
+                    NSRange(location: picture.characterIndex, length: 1),
+                    in: layoutManager
+                )?.location,
+                let fragment = layoutManager.textLayoutFragment(for: location)
+            else {
                 view.isHidden = true
                 continue
             }
-            let glyph = layoutManager.glyphIndexForCharacter(at: picture.characterIndex)
-            let line = layoutManager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
-            let baseline = layoutManager.location(forGlyphAt: glyph)
+            let attachment = fragment.frameForTextAttachment(at: location)
+            let fragmentOrigin = fragment.layoutFragmentFrame.origin
             view.frame = CGRect(
-                x: origin.x + line.minX + baseline.x,
-                y: origin.y + line.minY + baseline.y - picture.size.height,
+                x: origin.x + fragmentOrigin.x + attachment.minX,
+                y: origin.y + fragmentOrigin.y + attachment.minY,
                 width: picture.size.width,
                 height: picture.size.height
             )
@@ -340,36 +336,54 @@ final class DynamicArticleReaderRootView: NSView {
         scrollView.reflectScrolledClipView(scrollView.contentView)
     }
 
+    /// 表情换了图、尺寸不变：只设 needsDisplay 不一定重画附件，先让排版失效（TextKit 2 实测）。
     func redrawText() {
-        textView.layoutManager?.invalidateDisplay(
-            forCharacterRange: NSRange(location: 0, length: textView.textStorage?.length ?? 0)
-        )
+        guard let layoutManager = textView.textLayoutManager else { return }
+        layoutManager.invalidateLayout(for: layoutManager.documentRange)
+        ensureFullLayout()
         textView.needsDisplay = true
     }
 
+    /// 排完整篇并让文本视图的高度等于排版高度（不再是 TextKit 2 的估计值）。
+    ///
+    /// 直接设高度而不用 `sizeToFit`：TextKit 2 的文本视图要到下一轮布局才按新排版改高度（本机 macOS 27 实测），紧接着
+    /// 恢复锚点时会按旧高度夹住可滚动的范围。
+    func ensureFullLayout() {
+        guard let layoutManager = textView.textLayoutManager else { return }
+        layoutManager.ensureLayout(for: layoutManager.documentRange)
+        let height =
+            ceil(layoutManager.usageBoundsForTextContainer.height)
+            + textView.textContainerInset.height * 2
+        textView.setFrameSize(
+            NSSize(width: textView.frame.width, height: max(textView.minSize.height, height))
+        )
+    }
+
     func captureAnchor() -> Anchor? {
-        guard let layoutManager = textView.layoutManager, let container = textView.textContainer,
+        guard let layoutManager = textView.textLayoutManager,
             (textView.textStorage?.length ?? 0) > 0
         else { return nil }
         let visible = scrollView.contentView.bounds
         let origin = textView.textContainerOrigin
         let top = max(0, visible.minY + scrollView.contentInsets.top - origin.y)
-        let glyph = layoutManager.glyphIndex(for: NSPoint(x: 0, y: top), in: container)
-        let rect = layoutManager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
+        guard let line = line(at: top, in: layoutManager) else { return nil }
         return Anchor(
-            characterIndex: layoutManager.characterIndexForGlyph(at: glyph),
-            offset: rect.minY + origin.y - (visible.minY + scrollView.contentInsets.top)
+            characterIndex: line.characterIndex,
+            offset: line.frame.minY + origin.y - (visible.minY + scrollView.contentInsets.top)
         )
     }
 
     func restore(_ anchor: Anchor) {
-        guard let layoutManager = textView.layoutManager, let container = textView.textContainer,
+        guard let layoutManager = textView.textLayoutManager,
             let length = textView.textStorage?.length, length > 0
         else { return }
-        layoutManager.ensureLayout(for: container)
-        textView.sizeToFit()
-        let glyph = layoutManager.glyphIndexForCharacter(at: min(anchor.characterIndex, length - 1))
-        let rect = layoutManager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
+        ensureFullLayout()
+        guard
+            let rect = lineFrame(
+                containing: min(anchor.characterIndex, length - 1),
+                in: layoutManager
+            )
+        else { return }
         let y =
             rect.minY + textView.textContainerOrigin.y - anchor.offset
             - scrollView.contentInsets.top
@@ -381,5 +395,50 @@ final class DynamicArticleReaderRootView: NSView {
             to: NSPoint(x: 0, y: min(max(-scrollView.contentInsets.top, y), maximum))
         )
         scrollView.reflectScrolledClipView(scrollView.contentView)
+    }
+
+    /// 容器坐标 `y` 处的那一行：行首字符的偏移与行框（容器坐标）。
+    private func line(
+        at y: CGFloat,
+        in layoutManager: NSTextLayoutManager
+    ) -> (characterIndex: Int, frame: CGRect)? {
+        guard let fragment = layoutManager.textLayoutFragment(for: CGPoint(x: 0, y: y)),
+            let start = NativeTextKit.offset(
+                of: fragment.rangeInElement.location,
+                in: layoutManager
+            )
+        else { return nil }
+        let origin = fragment.layoutFragmentFrame.origin
+        let lines = fragment.textLineFragments.map { line in
+            (
+                start + line.characterRange.location,
+                line.typographicBounds.offsetBy(dx: origin.x, dy: origin.y)
+            )
+        }
+        return lines.last { $0.1.minY <= y } ?? lines.first
+    }
+
+    /// 含第 `characterIndex` 个字符的那一行的行框（容器坐标）。
+    private func lineFrame(
+        containing characterIndex: Int,
+        in layoutManager: NSTextLayoutManager
+    ) -> CGRect? {
+        guard
+            let location = NativeTextKit.textRange(
+                NSRange(location: characterIndex, length: 0),
+                in: layoutManager
+            )?.location,
+            let fragment = layoutManager.textLayoutFragment(for: location),
+            let start = NativeTextKit.offset(
+                of: fragment.rangeInElement.location,
+                in: layoutManager
+            )
+        else { return nil }
+        let local = characterIndex - start
+        let origin = fragment.layoutFragmentFrame.origin
+        let line =
+            fragment.textLineFragments.last { $0.characterRange.location <= local }
+            ?? fragment.textLineFragments.first
+        return line.map { $0.typographicBounds.offsetBy(dx: origin.x, dy: origin.y) }
     }
 }
