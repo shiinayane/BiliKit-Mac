@@ -63,6 +63,7 @@ struct AppShellView: View {
     @State private var gridScroll = SourceGridScrollStates()
     /// 整页空间页网格的滚动位置；换空间项、换排序或搜索时回顶。
     @State private var spaceGridScroll = SourceGridScrollState()
+    @State private var spaceDynamicsGridScroll = SourceGridScrollState()
     /// 压栈搜索页的网格滚动位置与回顶请求，与侧栏「搜索」的分开。
     @State private var searchPageGridScroll = SourceGridScrollState()
     /// 侧栏「收藏夹」组是否展开；只在窗口内存里，默认展开。
@@ -207,7 +208,12 @@ struct AppShellView: View {
             // 挂在外壳上而不是空间页上：空间项总在换页的同一次更新里换掉，空间页那时还没挂上。新的一项不沿用上一项的
             // 滚动位置；空间页已关闭（占用它的那一项不在历史里了）时它的网格不会再挂回，不留在保活里。
             spaceGridScroll = SourceGridScrollState()
-            if entryID == nil { gridRetainer.discard(key: Self.spaceGridRetentionKey) }
+            spaceDynamicsGridScroll = SourceGridScrollState()
+            if entryID == nil {
+                gridRetainer.discard(key: Self.spaceGridRetentionKey)
+                gridRetainer.discard(key: Self.spaceDynamicsGridRetentionKey)
+                dynamicSession.space.reset()
+            }
         }
         .onChange(of: navigationCoordinator.liveSearchEntryID) { _, entryID in
             // 同空间项：新的搜索项不沿用上一项的滚动位置，搜索页关闭时它的网格不留在保活里。
@@ -219,24 +225,19 @@ struct AppShellView: View {
             dynamicDetailGridScroll = SourceGridScrollState()
             if entryID == nil { gridRetainer.discard(key: Self.dynamicDetailGridRetentionKey) }
         }
-        .onChange(of: commentImagePreviewOwner) { previousOwner, owner in
+        .onChange(of: imagePreviews.owner) { previousOwner, owner in
             guard previousOwner != owner else { return }
             commentImagePreview.ownerDidChange(to: owner)
         }
     }
 
-    /// 窗口此刻显示的页面能挂哪一种评论图片预览：播放页是正在播放的视频，动态详情是这条动态，动态来源的根页是动态卡片，
-    /// 其余页面没有。
-    private var commentImagePreviewOwner: NativeCommentImagePreviewOwner? {
-        if let bvid = navigationCoordinator.currentPlaybackBVID {
-            return .video(bvid: bvid)
-        }
-        if let id = navigationCoordinator.currentDynamicDetailID {
-            return .dynamicDetail(id: id)
-        }
-        guard navigationCoordinator.selectedTab == .dynamic, navigationCoordinator.history.isEmpty
-        else { return nil }
-        return .dynamicFeed
+    /// 评论图片预览的归属与打开入口（见 `CommentImagePreviewRouting`）。
+    private var imagePreviews: CommentImagePreviewRouting {
+        CommentImagePreviewRouting(
+            navigationCoordinator: navigationCoordinator,
+            spaceDynamics: dynamicSession.space,
+            presenter: commentImagePreview
+        )
     }
 
     /// 卡片菜单的账户写入口：门槛在菜单构造时求值，动作转给窗口的写入协调者。
@@ -335,35 +336,57 @@ struct AppShellView: View {
         )
     }
 
-    /// 整页空间页：内容归协调器的整页空间模型；网格保活按占用它的空间项区分，换项、换排序或搜索时回顶。
+    /// 整页空间页：内容归协调器的整页空间模型，动态页签归 `dynamicSession.space`（拼法见 `SpacePageDestinationView`）；网格保活
+    /// 按占用它的空间项区分（两种页签各占一个位置），换项、换排序或搜索时回顶。
     private var spacePage: some View {
         let page = navigationCoordinator.uploaderSpacePage
-        return UploaderSpacePageView(
-            model: page,
+        return SpacePageDestinationView(
+            page: page,
             imagePipeline: imagePipeline,
-            gridHost: NativeVideoGridHostContext(
-                scrollOffsetY: $spaceGridScroll.offsetY,
-                scrollReset: $spaceGridScroll.reset,
-                imageLoader: imagePipeline,
-                retention: NativeVideoGridRetention(
-                    retainer: gridRetainer,
-                    key: Self.spaceGridRetentionKey,
-                    contentIdentity: navigationCoordinator.liveSpaceEntryID
-                )
+            videosGridHost: spaceGridHost(
+                scroll: $spaceGridScroll,
+                key: Self.spaceGridRetentionKey
+            ),
+            dynamicsGridHost: spaceGridHost(
+                scroll: $spaceDynamicsGridScroll,
+                key: Self.spaceDynamicsGridRetentionKey
             ),
             follow: page.followButton(isWritable: accountWrites.isWritable),
             onToggleFollow: {
                 accountWrites.setFollowing(!(page.viewerFollows ?? false), onSpacePage: page)
             },
             onUnfollow: { accountWrites.setFollowing(false, onSpacePage: page) },
-            onSelect: navigationCoordinator.openPlayback
+            dynamicSession: dynamicSession,
+            accountState: authenticationModel.accountPresentationState,
+            onSelectVideo: navigationCoordinator.openPlayback,
+            onOpenSpace: { navigationCoordinator.openUploaderSpacePage(owner: $0) },
+            onOpenLink: { commentLinkOpener.open(commentLinkRouter($0)) },
+            onOpenPictures: imagePreviews.open,
+            onOpenDetail: navigationCoordinator.openDynamicDetail,
+            onSetLiked: { accountWrites.setDynamicLiked($1, target: $0) },
+            onPresentAuthentication: { isAuthenticationPresented = true }
         )
-        .historyPageBackground()
         .onChange(of: page.order) { spaceGridScroll.reset.request() }
         .onChange(of: page.searchKeyword) { spaceGridScroll.reset.request() }
         .onChange(of: page.owner == nil) { _, isClosed in
             if isClosed { navigationCoordinator.restoreTopPageIfClosed() }
         }
+    }
+
+    private func spaceGridHost(
+        scroll: Binding<SourceGridScrollState>,
+        key: String
+    ) -> NativeVideoGridHostContext {
+        NativeVideoGridHostContext(
+            scrollOffsetY: scroll.offsetY,
+            scrollReset: scroll.reset,
+            imageLoader: imagePipeline,
+            retention: NativeVideoGridRetention(
+                retainer: gridRetainer,
+                key: key,
+                contentIdentity: navigationCoordinator.liveSpaceEntryID
+            )
+        )
     }
 
     /// 压栈搜索页：与侧栏「搜索」是同一个 `SearchTabRoot`，会话与 Browse 模型取自协调器的那一份；网格保活按占用它的
@@ -441,7 +464,7 @@ struct AppShellView: View {
             onSelectVideo: navigationCoordinator.openPlayback,
             onOpenSpace: { navigationCoordinator.openUploaderSpace(owner: $0) },
             onOpenLink: { commentLinkOpener.open(commentLinkRouter($0)) },
-            onOpenPictures: openDynamicDetailPictures,
+            onOpenPictures: imagePreviews.open,
             likes: dynamicSession.likes,
             onSetLiked: { accountWrites.setDynamicLiked($1, target: $0) }
         )
@@ -454,7 +477,7 @@ struct AppShellView: View {
             commentAssetURLResolver: commentAssetURLResolver,
             commentImagePipeline: imagePipeline,
             onOpenCommentLink: { commentLinkOpener.open(commentLinkRouter($0)) },
-            onOpenCommentPictures: openDynamicDetailPictures,
+            onOpenCommentPictures: imagePreviews.open,
             onOpenUserSpace: { navigationCoordinator.openUploaderSpace(owner: $0) },
             isObscured: isSidebarContextOpen,
             readingPosition: dynamicSidebarReadingPosition
@@ -477,6 +500,7 @@ struct AppShellView: View {
     /// 整页空间页的网格在窗口保活里只占一个位置：内容身份是空间项，新的一项出现时旧的那份被替换，最多留一个；空间页
     /// 关闭时丢弃。
     private static let spaceGridRetentionKey = "uploaderSpacePage"
+    private static let spaceDynamicsGridRetentionKey = "uploaderSpacePageDynamics"
 
     /// 某个来源网格的窗口级依赖：本视图持有的滚动位置与回顶请求，加上窗口图片管线。
     private func gridHost(_ tab: AppTab) -> NativeVideoGridHostContext {
@@ -531,7 +555,7 @@ struct AppShellView: View {
             onRetry: retryPlayback,
             onSelectPlayback: navigationCoordinator.openPlayback(_:preferredCID:),
             onOpenCommentLink: { commentLinkOpener.open(commentLinkRouter($0)) },
-            onOpenCommentPictures: openCommentPictures,
+            onOpenCommentPictures: imagePreviews.open,
             onOpenUploaderSpace: { navigationCoordinator.openUploaderSpace(owner: $0) },
             isObscured: isSidebarContextOpen,
             readingPosition: playbackSidebarReadingPosition,
@@ -604,42 +628,6 @@ struct AppShellView: View {
         navigationCoordinator.retryPlayback()
     }
 
-    private func openCommentPictures(
-        _ gallery: NativePlaybackCommentPictureGallery
-    ) {
-        guard let bvid = navigationCoordinator.currentPlaybackBVID,
-            let request = NativeCommentImagePreviewRequest(
-                owner: .video(bvid: bvid),
-                gallery: gallery
-            )
-        else { return }
-        commentImagePreview.present(request)
-    }
-
-    /// 动态卡片点开的图片：只在窗口仍显示动态页时打开，离开动态页由 `commentImagePreviewOwner` 的变化关闭。
-    private func openDynamicPictures(
-        _ gallery: NativePlaybackCommentPictureGallery
-    ) {
-        guard commentImagePreviewOwner == .dynamicFeed,
-            let request = NativeCommentImagePreviewRequest(owner: .dynamicFeed, gallery: gallery)
-        else { return }
-        commentImagePreview.present(request)
-    }
-
-    /// 动态详情主区卡片与侧栏评论里点开的图片：只在窗口仍显示这条动态的详情时打开，离开由 `commentImagePreviewOwner`
-    /// 的变化关闭。
-    private func openDynamicDetailPictures(
-        _ gallery: NativePlaybackCommentPictureGallery
-    ) {
-        guard let id = navigationCoordinator.currentDynamicDetailID,
-            let request = NativeCommentImagePreviewRequest(
-                owner: .dynamicDetail(id: id),
-                gallery: gallery
-            )
-        else { return }
-        commentImagePreview.present(request)
-    }
-
     @ViewBuilder
     private var selectedSourceRoot: some View {
         switch navigationCoordinator.selectedTab {
@@ -668,7 +656,7 @@ struct AppShellView: View {
                 onSelectVideo: navigationCoordinator.openPlayback,
                 onOpenSpace: { navigationCoordinator.openUploaderSpacePage(owner: $0) },
                 onOpenLink: { commentLinkOpener.open(commentLinkRouter($0)) },
-                onOpenPictures: openDynamicPictures,
+                onOpenPictures: imagePreviews.open,
                 onOpenDetail: navigationCoordinator.openDynamicDetail,
                 onSetLiked: { accountWrites.setDynamicLiked($1, target: $0) },
                 onPresentAuthentication: {

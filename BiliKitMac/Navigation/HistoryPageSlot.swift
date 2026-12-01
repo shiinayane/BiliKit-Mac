@@ -109,13 +109,15 @@ extension UploaderSpaceViewModel: HistoryPageModel {
         open(
             owner: destination.owner,
             order: destination.order,
-            searchKeyword: destination.searchKeyword
+            searchKeyword: destination.searchKeyword,
+            content: destination.content
         )
     }
 
     func capturePage(into destination: inout UploaderSpaceDestination) {
         destination.order = order
         destination.searchKeyword = searchKeyword
+        destination.content = content
     }
 
     func closePage() {

@@ -123,7 +123,12 @@ extension DynamicCardPresentation {
             name: author.name,
             isVIP: author.isVIP,
             avatar: author.avatar,
-            subtitle: [published, author.action].compactMap(\.self).joined(separator: " · ")
+            // 置顶的那条时间可能早于后面的，标出来免得像排错了顺序。
+            subtitle: [
+                item.isPinned ? LibraryFeatureStrings.localized("置顶", locale: locale) : nil,
+                published,
+                author.action
+            ].compactMap(\.self).joined(separator: " · ")
         )
         layoutInput = DynamicCardLayoutInput(
             content: content,

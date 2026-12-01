@@ -49,6 +49,8 @@ struct UploaderSpaceDestination: Equatable {
     var owner: VideoOwner
     var order: UploaderVideoOrder
     var searchKeyword: String?
+    /// 「投稿／动态」；回到这一项时按它重建。
+    var content: UploaderSpaceContent = .videos
 }
 
 /// 右侧历史里的一项。
@@ -309,7 +311,7 @@ final class AppNavigationCoordinator {
     /// 打开某位 UP 主的整页空间页（预览里的「打开完整空间」）：栈顶已是空间页时原地换人，否则压一层；被盖住的活视频
     /// 暂停，还在加载的直接停止。
     ///
-    /// 原地换人那一支守住“同类页面不相邻”：预览只在播放页上打开，界面上不会从空间页走到这里。
+    /// 原地换人那一支守住“同类页面不相邻”：空间页「动态」里点转发框里的原作者时走到这里，换成那个人的空间（同一历史项）。
     func openUploaderSpacePage(owner: VideoOwner) {
         closeSidebarContext()
         let destination = UploaderSpaceDestination(owner: owner, order: .newest, searchKeyword: nil)

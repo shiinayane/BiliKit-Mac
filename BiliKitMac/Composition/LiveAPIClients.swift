@@ -44,6 +44,7 @@ enum LiveAPIClients {
         BiliAccountReadPath.followGroupMembers,
         BiliAccountReadPath.relation,
         BiliAccountReadPath.dynamicFeed,
+        BiliAccountReadPath.spaceDynamicFeed,
         BiliAccountReadPath.dynamicFeedUpdate,
         BiliAccountReadPath.dynamicDetail,
         BiliAccountReadPath.articleView,

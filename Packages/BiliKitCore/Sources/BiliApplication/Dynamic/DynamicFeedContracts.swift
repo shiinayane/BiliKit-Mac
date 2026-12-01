@@ -1,13 +1,26 @@
 import BiliModels
 
-/// 动态流的一页请求：列表种类与上一页给出的游标（第一页为 nil）；同时是 `PagedVideoList` 的游标。
+/// 读哪一份动态：关注动态流的某种列表，或一个人空间里的动态。
+public enum DynamicFeedSource: Sendable, Hashable {
+    /// 关注的人的动态（「动态」来源）。
+    case following(DynamicFeedFilter)
+    /// 这个人（MID）空间里的动态（整页空间页的「动态」），按时间倒序，置顶的排第一。
+    case space(memberID: Int64)
+}
+
+/// 动态的一页请求：读哪一份与上一页给出的游标（第一页为 nil）；同时是 `PagedVideoList` 的游标，翻页沿用同一份来源。
 public struct DynamicFeedCursor: Sendable, Hashable {
-    public let filter: DynamicFeedFilter
+    public let source: DynamicFeedSource
     public let offset: DynamicFeedOffset?
 
-    public init(filter: DynamicFeedFilter, offset: DynamicFeedOffset? = nil) {
-        self.filter = filter
+    public init(source: DynamicFeedSource, offset: DynamicFeedOffset? = nil) {
+        self.source = source
         self.offset = offset
+    }
+
+    /// 关注动态流某种列表的一页。
+    public init(filter: DynamicFeedFilter, offset: DynamicFeedOffset? = nil) {
+        self.init(source: .following(filter), offset: offset)
     }
 }
 
@@ -27,7 +40,8 @@ public struct DynamicFeedRemotePage: Sendable, Equatable {
     }
 }
 
-/// 关注动态流与新动态数的读取 port；都只按账户读取，本地无凭据时失败、不匿名回退。
+/// 关注动态流、空间动态与新动态数的读取 port；都只按账户读取，本地无凭据时失败、不匿名回退（空间动态未登录时接口返回
+/// 空列表而不是错误，匿名请求会被误读成“没有动态”）。
 ///
 /// 实现是 BiliAPI 的 `BiliDynamicFeedRepository`；失败抛出 `ContentApplicationError`，取消原样传播。
 public protocol DynamicFeedRepository: Sendable {
@@ -54,7 +68,7 @@ public struct DynamicFeedUseCase: Sendable {
         let next =
             remote.rowCount == 0
             ? nil
-            : remote.nextOffset.map { DynamicFeedCursor(filter: cursor.filter, offset: $0) }
+            : remote.nextOffset.map { DynamicFeedCursor(source: cursor.source, offset: $0) }
         return VideoListPage(items: remote.items, nextCursor: next)
     }
 

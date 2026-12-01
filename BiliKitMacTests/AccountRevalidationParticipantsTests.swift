@@ -76,6 +76,7 @@ struct AccountRevalidationParticipantsTests {
             (owner.navigationCoordinator.dynamicDetailPage.comments, nil),
             (owner.navigationCoordinator.uploaderSpace, nil),
             (owner.navigationCoordinator.uploaderSpacePage, nil),
+            (owner.dynamicSession.space, nil),
             (owner.favoriteFolderList, nil),
             (owner.followGroupList, nil),
             (owner.accountWrites, nil),

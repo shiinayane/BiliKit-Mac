@@ -5,7 +5,7 @@ import SwiftUI
 
 /// 动态工具栏的「全部／视频／专栏」分段控件：选中即经 `selectFilter` 换列表种类（会话从空列表重新加载）。
 ///
-/// 由动态页面放进自己 `.toolbar` 的 primaryAction 组、排在刷新之前，只在已登录时出现（`LibrarySourceShell`）。
+/// 由动态页面放在工具栏正中，只在已登录时出现（`LibrarySourceShell`）。
 struct DynamicToolbarControls: View {
     @Environment(\.locale) private var locale
     let session: DynamicFeedSession

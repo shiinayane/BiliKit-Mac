@@ -308,7 +308,7 @@ private enum LibraryToolbarText {
 /// `DynamicFeedSession`。
 ///
 /// 这里转交账户呈现状态、窗口级网格依赖、标题、打开登录页的动作与卡片里可点内容的去向（播放、空间、评论链接路由、评论图片
-/// 预览），并构造「全部／视频」分段控件（`DynamicToolbarControls`，与刷新同一 primaryAction 组、排在刷新之前，只在已登录时出现）。
+/// 预览），并构造「全部／视频／专栏」分段控件（`DynamicToolbarControls`，在工具栏正中，只在已登录时出现）。
 struct DynamicTabRoot: View {
     let title: LocalizedStringResource
     let session: DynamicFeedSession
@@ -335,7 +335,7 @@ struct DynamicTabRoot: View {
             onOpenDetail: onOpenDetail,
             onSetLiked: onSetLiked,
             onPresentAuthentication: onPresentAuthentication,
-            toolbarControls: AnyView(DynamicToolbarControls(session: session))
+            categoryControl: AnyView(DynamicToolbarControls(session: session))
         )
         .navigationTitle(Text(title))
     }
@@ -345,7 +345,7 @@ struct DynamicTabRoot: View {
 /// Library 的 `WatchHistorySession`。
 ///
 /// 这里转交账户呈现状态、窗口级网格依赖、标题与打开登录页的动作，构造「全部／视频／专栏」分段控件
-/// （`WatchHistoryToolbarControls`，排在刷新之前），并挂工具栏尾部的紧凑搜索框（只在已登录时；在当前分类里按标题搜，
+/// （`WatchHistoryToolbarControls`，在工具栏正中），并挂工具栏尾部的紧凑搜索框（只在已登录时；在当前分类里按标题搜，
 /// 回车提交、清空恢复）。
 struct HistoryTabRoot: View {
     @Environment(\.locale) private var locale
@@ -367,7 +367,7 @@ struct HistoryTabRoot: View {
             onSelectVideo: onSelectVideo,
             onOpenLink: onOpenLink,
             onPresentAuthentication: onPresentAuthentication,
-            toolbarControls: AnyView(WatchHistoryToolbarControls(session: session))
+            categoryControl: AnyView(WatchHistoryToolbarControls(session: session))
         )
         .navigationTitle(Text(title))
         .modifier(

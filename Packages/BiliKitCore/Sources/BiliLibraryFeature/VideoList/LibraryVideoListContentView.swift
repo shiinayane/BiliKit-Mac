@@ -91,10 +91,16 @@ struct LibraryListContentView<
     @ViewBuilder let loading: () -> Loading
     /// 有条目时的网格：参数是条目与尾部状态，近尾时调用 `model.loadMore`。
     @ViewBuilder let grid: (_ items: [Item], _ tailState: NativeVideoGridTailState) -> Grid
+    /// 网格由调用方一直放在下面、顶部带一块这么高的头部时给出。
+    ///
+    /// 用于整页空间页的「动态」：头部是网格的顶部附加视图，各状态下都在，焦点不丢。这时有条目的状态不画 `grid`、只叠刷新
+    /// 与分页胶囊，其余状态的内容画在头部下方。
+    var headerHeight: CGFloat? = nil
 
     var body: some View {
         ZStack {
             content
+                .padding(.top, isShowingStateBelowHeader ? headerHeight ?? 0 : 0)
                 .transition(.opacity)
         }
         .animation(
@@ -125,6 +131,14 @@ struct LibraryListContentView<
                 list(surface)
             }
         }
+    }
+
+    /// 头部由调用方的网格承载、此刻画的是加载、空页或失败（有条目时只有胶囊，不让出头部的位置）。
+    private var isShowingStateBelowHeader: Bool {
+        guard headerHeight != nil else { return false }
+        if case .loadingMore = model.state { return false }
+        if case .loaded(let items, _, _) = model.state, !items.isEmpty { return false }
+        return true
     }
 
     private var visualPhase: LoadingVisualPhase {
@@ -187,15 +201,14 @@ struct LibraryListContentView<
     private func list(
         _ surface: LibraryVideoListLoadedSurface<Item, Cursor>
     ) -> some View {
-        grid(
-            surface.items,
-            // 尾标只在可自动加载时存在：显式继续门、加载更多失败与原地刷新都暂停近尾触发。
-            NativeVideoGridTailState(
-                canLoadMore: model.paginationTailIdentity != nil,
-                tailIdentity: model.paginationTailIdentity,
-                isLoading: surface.isLoadingMore
-            )
-        )
+        Group {
+            if headerHeight == nil {
+                grid(surface.items, model.gridTailState)
+            } else {
+                // 网格在调用方那里；这一层只承载胶囊，点按穿过去落到网格上。
+                Color.clear.allowsHitTesting(false)
+            }
+        }
         .ignoresSafeArea(.container, edges: .top)
         .overlay(alignment: .top) {
             RefreshStatusCapsule(
@@ -203,6 +216,7 @@ struct LibraryListContentView<
                 refreshingLabel: text.refreshing,
                 errorMessage: model.refreshError.map(failures.message(for:))
             )
+            .padding(.top, headerHeight ?? 0)
         }
         .overlay(alignment: .bottom) {
             PaginationStatusOverlay(paginationStatus(surface))
@@ -276,6 +290,20 @@ struct LibraryVideoGrid<Item: Sendable & Equatable>: View {
                     watchLater: watchLaterAction
                 )
             }
+        )
+    }
+}
+
+extension LibraryVideoListModel {
+    /// 网格的尾部状态：尾标只在可自动加载时存在，显式继续门、加载更多失败与原地刷新都暂停近尾触发。
+    ///
+    /// 共用列表视图与自己放网格的调用方（整页空间页的「动态」）都经这里，两处的近尾判断一致。
+    var gridTailState: NativeVideoGridTailState {
+        let isLoadingMore: Bool = if case .loadingMore = state { true } else { false }
+        return NativeVideoGridTailState(
+            canLoadMore: paginationTailIdentity != nil,
+            tailIdentity: paginationTailIdentity,
+            isLoading: isLoadingMore
         )
     }
 }

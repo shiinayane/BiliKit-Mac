@@ -351,7 +351,8 @@ struct AppSourcesTests {
                     imagePipeline: EmptyVideoDetailImageLoader(),
                     resolveURL: { _, _ in nil }
                 ),
-                likes: DynamicLikeStore()
+                likes: DynamicLikeStore(),
+                useCase: DynamicFeedUseCase(repository: DynamicFeedRepositoryStub())
             ),
             watchLaterModel: watchLaterModel,
             watchLaterSession: watchLaterSession ?? WatchLaterSession(model: watchLaterModel),

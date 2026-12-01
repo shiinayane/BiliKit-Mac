@@ -309,13 +309,18 @@ struct UploaderSpaceViewModelTests {
         let repository = UploaderVideoRepositoryStub()
         let profiles = ProfileRepositoryStub(immediate: .success(UploaderProfile(name: "作者")))
         let model = makeModel(repository, profiles: profiles)
-        model.open(owner: owner, order: .mostPlayed, searchKeyword: nil)
+        model.open(owner: owner, order: .mostPlayed, searchKeyword: nil, content: .videos)
         await waitForLoaded(model, count: 1)
         await waitForObservedState { model.profile != nil }
         model.loadMore()
         await waitForLoaded(model, count: 2)
 
-        model.open(owner: VideoOwner(id: owner.id, name: ""), order: .newest, searchKeyword: " 游戏 ")
+        model.open(
+            owner: VideoOwner(id: owner.id, name: ""),
+            order: .newest,
+            searchKeyword: " 游戏 ",
+            content: .videos
+        )
         await waitForLoaded(model, count: 1)
 
         #expect(model.owner?.name == "作者")
@@ -340,10 +345,10 @@ struct UploaderSpaceViewModelTests {
             immediate: .success(UploaderProfile(name: "作者", followerCount: 12))
         )
         let model = makeModel(repository, profiles: profiles)
-        model.open(owner: owner, order: .newest, searchKeyword: "游戏")
+        model.open(owner: owner, order: .newest, searchKeyword: "游戏", content: .videos)
         await waitForObservedState { model.profile?.followerCount == 12 }
 
-        model.open(owner: anotherOwner, order: .newest, searchKeyword: nil)
+        model.open(owner: anotherOwner, order: .newest, searchKeyword: nil, content: .videos)
         #expect(model.profile == nil)
         #expect(model.searchDraft == "")
         await waitForObservedState { model.profile != nil }
@@ -362,7 +367,7 @@ struct UploaderSpaceViewModelTests {
         let account = WindowAccount(id: 7)
         let model = makeModel(repository, profiles: profiles, accountID: { account.id })
 
-        model.open(owner: owner, order: .newest, searchKeyword: nil)
+        model.open(owner: owner, order: .newest, searchKeyword: nil, content: .videos)
         await profiles.waitForRequestCount(1)
         await profiles.releaseRequest(0, profile: UploaderProfile(name: "作者"))
         await waitForObservedState { model.profile != nil }
@@ -377,7 +382,7 @@ struct UploaderSpaceViewModelTests {
         model.restoreFollow(superseded)
         #expect(model.viewerFollows == false)
 
-        model.open(owner: anotherOwner, order: .newest, searchKeyword: nil)
+        model.open(owner: anotherOwner, order: .newest, searchKeyword: nil, content: .videos)
         #expect(model.viewerFollows == nil)
         await profiles.waitForRequestCount(2)
         account.id = 8
@@ -388,7 +393,7 @@ struct UploaderSpaceViewModelTests {
         #expect(model.applyFollow(true, ownerID: anotherOwner.id) == nil)
 
         account.id = 7
-        model.open(owner: owner, order: .newest, searchKeyword: nil)
+        model.open(owner: owner, order: .newest, searchKeyword: nil, content: .videos)
         await profiles.waitForRequestCount(3)
         model.followDidChange(ownerID: owner.id, isFollowing: false)
         await profiles.releaseRequest(2, profile: UploaderProfile(name: "作者"))
@@ -411,7 +416,7 @@ struct UploaderSpaceViewModelTests {
             accountID: { account.id }
         )
 
-        model.open(owner: owner, order: .newest, searchKeyword: nil)
+        model.open(owner: owner, order: .newest, searchKeyword: nil, content: .videos)
         #expect(
             model.followButton(isWritable: true)
                 == VideoUploaderFollowContent(isFollowing: false, isEnabled: false)

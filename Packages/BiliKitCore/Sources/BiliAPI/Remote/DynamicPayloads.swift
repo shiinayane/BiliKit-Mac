@@ -124,7 +124,8 @@ struct DynamicItemPayload: Decodable, Sendable {
             content: content,
             forward: forward,
             stats: stats,
-            commentSubject: basic?.commentSubject
+            commentSubject: basic?.commentSubject,
+            isPinned: modules.isPinned
         )
     }
 }
@@ -197,11 +198,18 @@ struct DynamicModulesPayload: Decodable, Sendable {
     let author: DynamicAuthorPayload
     let dynamic: DynamicContentModulePayload?
     let stat: DynamicStatPayload?
+    /// 空间动态里作者置顶的那条带 `module_tag.text == "置顶"`（实测）；其余条目没有这个模块。
+    let isPinned: Bool
+
+    private struct TagPayload: Decodable, Sendable {
+        let text: String?
+    }
 
     private enum CodingKeys: String, CodingKey {
         case author = "module_author"
         case dynamic = "module_dynamic"
         case stat = "module_stat"
+        case tag = "module_tag"
     }
 
     init(from decoder: any Decoder) throws {
@@ -209,6 +217,7 @@ struct DynamicModulesPayload: Decodable, Sendable {
         author = try container.decode(DynamicAuthorPayload.self, forKey: .author)
         dynamic = container.decodeLossyIfPresent(DynamicContentModulePayload.self, forKey: .dynamic)
         stat = container.decodeLossyIfPresent(DynamicStatPayload.self, forKey: .stat)
+        isPinned = container.decodeLossyIfPresent(TagPayload.self, forKey: .tag)?.text == "置顶"
     }
 
     /// 作者、标题、正文与主体；主体已失效（`MAJOR_TYPE_NONE`）时为 nil。

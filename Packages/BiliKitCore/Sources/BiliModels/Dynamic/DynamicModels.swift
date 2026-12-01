@@ -200,18 +200,22 @@ public struct DynamicItem: Sendable, Equatable, Identifiable {
     public let forward: DynamicForward?
     public var stats: DynamicStats
     public let commentSubject: CommentSubjectIdentity?
+    /// 作者把它置顶在自己的空间里：只在空间动态里出现，排在第一条，时间可能早于后面的；关注动态流里恒为 false。
+    public let isPinned: Bool
 
     public init(
         id: DynamicID,
         content: DynamicContent,
         forward: DynamicForward? = nil,
         stats: DynamicStats,
-        commentSubject: CommentSubjectIdentity? = nil
+        commentSubject: CommentSubjectIdentity? = nil,
+        isPinned: Bool = false
     ) {
         self.id = id
         self.content = content
         self.forward = forward
         self.stats = stats
         self.commentSubject = commentSubject
+        self.isPinned = isPinned
     }
 }

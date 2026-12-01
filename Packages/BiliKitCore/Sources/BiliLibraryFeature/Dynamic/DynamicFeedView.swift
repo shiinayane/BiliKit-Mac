@@ -8,7 +8,7 @@ import SwiftUI
 /// 动态来源的根视图：按会话选中的列表种类显示「全部」的居中单列卡片（`DynamicCardGrid`）或「视频」的视频网格
 /// （`DynamicVideoCard`，卡片菜单与观看历史相同：加入稍后再看）。
 ///
-/// 登录门槛、工具栏（App 给的「全部／视频」控件加刷新）、加载、刷新、显式继续与空态、失败的语义都在资料库共用的视图
+/// 登录门槛、工具栏（正中是 App 给的「全部／视频／专栏」分段，右侧是刷新）、加载、刷新、显式继续与空态、失败的语义都在资料库共用的视图
 /// （「视频」经 `LibraryVideoListView`，「全部」经 `LibrarySourceShell` 与 `LibraryListContentView`）。`.task` 在内容出现时
 /// 调用 `loadIfNeeded()`；换种类由会话直接从空列表重新加载。两种网格的卡片种类不同，网格保活按种类区分（App 把种类作为
 /// 内容身份），换种类时网格整块重建。
@@ -31,7 +31,8 @@ public struct DynamicFeedView: View {
     private let actions: DynamicCardActions
     private let onOpenDetail: OpenDetail
     private let onPresentAuthentication: () -> Void
-    private let toolbarControls: AnyView
+    /// 工具栏正中的「全部／视频／专栏」分段（App 宿主）。
+    private let categoryControl: AnyView
 
     /// `onSelectVideo` 是选中视频（「视频」网格的卡片与「全部」卡片里的内嵌视频）的 BVID；`onOpenSpace` 只给有正整数 mid
     /// 的作者；`onOpenLink` 与 `onOpenPictures` 与评论区同一条链接路由与同一个图片预览；`onOpenDetail` 只收到能在应用内
@@ -47,7 +48,7 @@ public struct DynamicFeedView: View {
         onOpenDetail: @escaping OpenDetail,
         onSetLiked: @escaping SetLiked,
         onPresentAuthentication: @escaping () -> Void,
-        toolbarControls: AnyView
+        categoryControl: AnyView
     ) {
         self.session = session
         self.accountState = accountState
@@ -61,7 +62,7 @@ public struct DynamicFeedView: View {
         )
         self.onOpenDetail = onOpenDetail
         self.onPresentAuthentication = onPresentAuthentication
-        self.toolbarControls = toolbarControls
+        self.categoryControl = categoryControl
     }
 
     public var body: some View {
@@ -76,7 +77,7 @@ public struct DynamicFeedView: View {
                 gridHost: gridHost,
                 onSelect: actions.openPlayback,
                 onPresentAuthentication: onPresentAuthentication,
-                toolbarControls: toolbarControls
+                categoryControl: categoryControl
             )
         case .all, .article:
             // 专栏与「全部」同一种卡片列表：专栏卡片点开进详情页的阅读栏。
@@ -92,7 +93,8 @@ public struct DynamicFeedView: View {
             signInTitle: text.signInTitle,
             signInDescription: text.signInDescription,
             onPresentAuthentication: onPresentAuthentication,
-            toolbarControls: toolbarControls,
+            toolbarControls: nil,
+            categoryControl: categoryControl,
             isBusy: { model.isBusy },
             refresh: model.reload,
             content: {

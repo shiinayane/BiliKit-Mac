@@ -238,7 +238,7 @@ struct AppNavigationHistoryTests {
         #expect(coordinator.currentPlaybackBVID == nil)
     }
 
-    /// 整页空间模型被后来的空间项占用过，回到更早的空间项时按它当时的 UP 主与排序重建。
+    /// 整页空间模型被后来的空间项占用过，回到更早的空间项时按它当时的 UP 主、排序与「投稿／动态」重建。
     @Test
     func returningToAnEarlierSpaceRestoresItsOrder() {
         let playback = PlaybackRecorder()
@@ -248,15 +248,18 @@ struct AppNavigationHistoryTests {
         coordinator.openPlayback("BV1First")
         coordinator.openUploaderSpacePage(owner: owner)
         page.setOrder(.mostPlayed)
+        page.selectContent(.dynamics)
         coordinator.openPlayback("BV1Second")
         coordinator.openUploaderSpacePage(owner: anotherOwner)
         #expect(page.owner == anotherOwner)
         #expect(page.order == .newest)
+        #expect(page.content == .videos)
         coordinator.goBack()
         coordinator.goBack()
 
         #expect(page.owner == owner)
         #expect(page.order == .mostPlayed)
+        #expect(page.content == .dynamics)
     }
 
     /// 压栈搜索模型被后来的搜索项占用过，回到更早的搜索项时按它当时的查询词与排序重建；重建不是用户的提交，不写搜索历史。
