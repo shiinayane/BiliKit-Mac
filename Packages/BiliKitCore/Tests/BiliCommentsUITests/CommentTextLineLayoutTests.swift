@@ -25,31 +25,20 @@ struct CommentTextLineLayoutTests: PlaybackSidebarFixtures {
         let source = message as NSString
         let midLine = source.range(of: "《").location
         let lineStart = source.range(of: "《", options: .backwards).location
-        let storage = NSTextStorage(attributedString: rendered.attributedString)
-        let manager = NSLayoutManager()
-        let container = NSTextContainer()
-        container.lineFragmentPadding = 0
-        storage.addLayoutManager(manager)
-        manager.addTextContainer(container)
-        func advance(at character: Int) -> CGFloat {
-            let glyph = manager.glyphIndexForCharacter(at: character)
-            return manager.location(forGlyphAt: glyph + 1).x - manager.location(forGlyphAt: glyph).x
-        }
+        let layout = TextKit2Lines(rendered.attributedString)
         // 找一个让第二个「《」正好落在行首的宽度。
         let width = try #require(
             stride(from: 100.0, through: 300.0, by: 0.5).first { width in
-                container.size = NSSize(width: width, height: .greatestFiniteMagnitude)
-                manager.ensureLayout(for: container)
-                var line = NSRange()
-                _ = manager.lineFragmentRect(
-                    forGlyphAt: manager.glyphIndexForCharacter(at: lineStart),
-                    effectiveRange: &line
-                )
-                return manager.characterIndexForGlyph(at: line.location) == lineStart
+                layout.lines(width: width).contains { $0.start == lineStart }
             }
         )
-        container.size = NSSize(width: width, height: .greatestFiniteMagnitude)
-        manager.ensureLayout(for: container)
+        let lines = layout.lines(width: width)
+        func advance(at character: Int) -> CGFloat {
+            guard let line = lines.last(where: { $0.start <= character }) else { return 0 }
+            let local = character - line.paragraphStart
+            return line.fragment.locationForCharacter(at: local + 1).x
+                - line.fragment.locationForCharacter(at: local).x
+        }
 
         #expect(abs(advance(at: lineStart) - advance(at: midLine)) < 0.5)
     }
@@ -70,21 +59,12 @@ struct CommentTextLineLayoutTests: PlaybackSidebarFixtures {
         let text = rendered.string as NSString
         let word = text.range(of: "explanations")
         let closing = Set("，。？！、」”".utf16)
-        let storage = NSTextStorage(attributedString: rendered)
-        let manager = NSLayoutManager()
-        let container = NSTextContainer()
-        container.lineFragmentPadding = 0
-        storage.addLayoutManager(manager)
-        manager.addTextContainer(container)
+        let layout = TextKit2Lines(rendered)
 
         var violations: [String] = []
         for width in stride(from: 100.0, through: 300.0, by: 1.0) {
-            container.size = NSSize(width: width, height: .greatestFiniteMagnitude)
-            manager.ensureLayout(for: container)
-            manager.enumerateLineFragments(
-                forGlyphRange: manager.glyphRange(for: container)
-            ) { _, _, _, glyphs, _ in
-                let first = manager.characterIndexForGlyph(at: glyphs.location)
+            for line in layout.lines(width: width) {
+                let first = line.start
                 if first > 0, closing.contains(text.character(at: first)) {
                     violations.append(
                         "\(width)：行首「\(text.substring(with: NSRange(location: first, length: 1)))」"
@@ -97,5 +77,48 @@ struct CommentTextLineLayoutTests: PlaybackSidebarFixtures {
         }
 
         #expect(violations.isEmpty, "\(violations.prefix(5))")
+    }
+}
+
+/// 与正文文本视图同一套 TextKit 2 排版：给定宽度排出各行，行首的字符偏移与所在段落的起点。
+@MainActor
+private struct TextKit2Lines {
+    struct Line {
+        let start: Int
+        let paragraphStart: Int
+        let fragment: NSTextLineFragment
+    }
+
+    private let container = NativeTextKit.makeContainer()
+
+    init(_ text: NSAttributedString) {
+        let storage = (container.textLayoutManager?.textContentManager as? NSTextContentStorage)?
+            .textStorage
+        storage?.setAttributedString(text)
+    }
+
+    func lines(width: CGFloat) -> [Line] {
+        guard let layoutManager = container.textLayoutManager else { return [] }
+        container.size = NSSize(width: width, height: .greatestFiniteMagnitude)
+        layoutManager.ensureLayout(for: layoutManager.documentRange)
+        var lines: [Line] = []
+        layoutManager.enumerateTextLayoutFragments(
+            from: layoutManager.documentRange.location,
+            options: [.ensuresLayout]
+        ) { fragment in
+            let paragraphStart =
+                NativeTextKit.offset(of: fragment.rangeInElement.location, in: layoutManager) ?? 0
+            for line in fragment.textLineFragments {
+                lines.append(
+                    Line(
+                        start: paragraphStart + line.characterRange.location,
+                        paragraphStart: paragraphStart,
+                        fragment: line
+                    )
+                )
+            }
+            return true
+        }
+        return lines
     }
 }

@@ -4,15 +4,13 @@ import AppKit
 /// 显示一致。
 @MainActor
 package enum NativePlaybackSidebarTextLayout {
-    private static let measurer = NativePlaybackSidebarTextMeasurer()
-
     package static func height(
         _ text: String,
         width: CGFloat,
         font: NSFont,
         maximumLines: Int? = nil
     ) -> CGFloat {
-        measurer.height(
+        NativePlaybackSidebarTextMeasurer.height(
             text,
             width: width,
             font: font,
@@ -24,7 +22,11 @@ package enum NativePlaybackSidebarTextLayout {
         _ attributedText: NSAttributedString,
         width: CGFloat
     ) -> CGFloat {
-        measurer.measure(attributedText, width: width, maximumLines: nil).height
+        NativePlaybackSidebarTextMeasurer.measure(
+            attributedText,
+            width: width,
+            maximumLines: nil
+        ).height
     }
 
     /// 富文本在 `width` 下至多 `maximumLines` 行（nil 为不限）的高度与是否被截断。
@@ -36,7 +38,11 @@ package enum NativePlaybackSidebarTextLayout {
         width: CGFloat,
         maximumLines: Int?
     ) -> NativePlaybackCommentTextMeasurement {
-        measurer.measure(attributedText, width: width, maximumLines: maximumLines)
+        NativePlaybackSidebarTextMeasurer.measure(
+            attributedText,
+            width: width,
+            maximumLines: maximumLines
+        )
     }
 
     /// 限行的文本容器在最后一行的截断方式；测量与文本视图共用。
@@ -102,49 +108,31 @@ package enum NativePlaybackSidebarTextLayout {
     private static let openingBrackets = Set("《〈「『【〔〖〘〚（［｛“‘".utf16)
 }
 
-/// 复用同一套 TextKit 对象测量文字高度，不为每次测量新建；只在主线程使用。
+/// 用 TextKit 2 测量文字高度；只在主线程使用。
+///
+/// 与文本视图同一套排版（TextKit 2、同一段落样式与容器设置），测出的高度与显示一致。每次测量都新建一套文本对象（约 1µs）：
+/// 复用同一套时，前一次测量留下的状态会让下一次测错（同一组测试连着跑时，带大表情的正文测出普通行高；本机 macOS 27 实测，
+/// 先失效排版也不行）。
 @MainActor
-private final class NativePlaybackSidebarTextMeasurer {
-    private let storage = NSTextStorage()
-    private let manager = NSLayoutManager()
-    private let container = NSTextContainer(size: .zero)
-
-    init() {
-        storage.addLayoutManager(manager)
-        manager.addTextContainer(container)
-        container.lineFragmentPadding = 0
-    }
-
-    func height(
+private enum NativePlaybackSidebarTextMeasurer {
+    static func height(
         _ text: String,
         width: CGFloat,
         font: NSFont,
         maximumLines: Int?
     ) -> CGFloat {
         guard !text.isEmpty else { return 0 }
-        container.containerSize = NSSize(
-            width: max(1, width),
-            height: .greatestFiniteMagnitude
+        let attributed = NativePlaybackSidebarTextLayout.attributedText(
+            text,
+            font: font,
+            color: .labelColor,
+            maximumLines: maximumLines
         )
-        container.maximumNumberOfLines = maximumLines ?? 0
-        container.lineBreakMode =
-            maximumLines == nil
-            ? NativePlaybackSidebarTextLayout.wrappingLineBreakMode
-            : NativePlaybackSidebarTextLayout.truncatingLineBreakMode
-        storage.setAttributedString(
-            NativePlaybackSidebarTextLayout.attributedText(
-                text,
-                font: font,
-                color: .labelColor,
-                maximumLines: maximumLines
-            )
-        )
-        manager.ensureLayout(for: container)
-        return ceil(manager.usedRect(for: container).height)
+        return layOut(attributed, width: width, maximumLines: maximumLines).height
     }
 
-    /// 截断判断：排进容器的字形没有覆盖全部字形（后面的行被丢掉），或最后一行自己被尾部截断。
-    func measure(
+    /// 截断判断：不限行时的行数超过上限（多出的行被丢掉，最后一行尾部截断）；限行时因此排两次。
+    static func measure(
         _ attributedText: NSAttributedString,
         width: CGFloat,
         maximumLines: Int?
@@ -152,30 +140,37 @@ private final class NativePlaybackSidebarTextMeasurer {
         guard attributedText.length > 0 else {
             return NativePlaybackCommentTextMeasurement(height: 0, isTruncated: false)
         }
-        container.containerSize = NSSize(
-            width: max(1, width),
-            height: .greatestFiniteMagnitude
+        let limited = layOut(attributedText, width: width, maximumLines: maximumLines)
+        guard let maximumLines else {
+            return NativePlaybackCommentTextMeasurement(height: limited.height, isTruncated: false)
+        }
+        let full = layOut(attributedText, width: width, maximumLines: nil)
+        return NativePlaybackCommentTextMeasurement(
+            height: limited.height,
+            isTruncated: full.lines > maximumLines
         )
+    }
+
+    private static func layOut(
+        _ attributedText: NSAttributedString,
+        width: CGFloat,
+        maximumLines: Int?
+    ) -> (height: CGFloat, lines: Int) {
+        let container = NativeTextKit.makeContainer()
+        guard let layoutManager = container.textLayoutManager,
+            let storage = (layoutManager.textContentManager as? NSTextContentStorage)?.textStorage
+        else { return (0, 0) }
+        container.size = NSSize(width: max(1, width), height: .greatestFiniteMagnitude)
         container.maximumNumberOfLines = maximumLines ?? 0
         container.lineBreakMode =
             maximumLines == nil
             ? NativePlaybackSidebarTextLayout.wrappingLineBreakMode
             : NativePlaybackSidebarTextLayout.truncatingLineBreakMode
         storage.setAttributedString(attributedText)
-        manager.ensureLayout(for: container)
-        let height = ceil(manager.usedRect(for: container).height)
-        guard maximumLines != nil else {
-            return NativePlaybackCommentTextMeasurement(height: height, isTruncated: false)
-        }
-        let laidOut = manager.glyphRange(for: container)
-        let lastLineTruncation =
-            laidOut.length > 0
-            ? manager.truncatedGlyphRange(inLineFragmentForGlyphAt: NSMaxRange(laidOut) - 1)
-            : NSRange(location: NSNotFound, length: 0)
-        return NativePlaybackCommentTextMeasurement(
-            height: height,
-            isTruncated: NSMaxRange(laidOut) < manager.numberOfGlyphs
-                || lastLineTruncation.location != NSNotFound
+        layoutManager.ensureLayout(for: layoutManager.documentRange)
+        return (
+            ceil(layoutManager.usageBoundsForTextContainer.height),
+            NativeTextKit.lineCount(in: layoutManager)
         )
     }
 }
