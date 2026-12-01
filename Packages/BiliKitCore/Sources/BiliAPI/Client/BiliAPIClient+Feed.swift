@@ -120,38 +120,4 @@ extension BiliAPIClient {
             nextContinuation: next
         )
     }
-
-    public func searchVideos(
-        request: VideoSearchRequest
-    ) async throws -> SearchPage {
-        let criteria = request.criteria
-        guard criteria.isValid, request.page > 0 else {
-            throw BiliAPIError.invalidRequest
-        }
-        var parameters = [
-            "keyword": criteria.query,
-            "page": String(request.page),
-            "page_size": String(criteria.pageSize),
-            "search_type": "video",
-            "order": criteria.order.apiValue,
-            "duration": criteria.duration.apiValue
-        ]
-        if let range = criteria.publicationRange {
-            parameters["pubtime_begin_s"] = String(range.beginTimestamp)
-            parameters["pubtime_end_s"] = String(range.endTimestamp)
-        }
-        let payload: SearchPayload = try await signedRequest(
-            path: BiliAccountReadPath.videoSearch,
-            parameters: { parameters },
-            send: { url in
-                // 该接口缺 buvid3 会触发风控；网页端读取的设备 Cookie 由请求管线在授权后附加。
-                try await getWithAuthorizationProvenance(
-                    url: url,
-                    referer: "https://www.bilibili.com/",
-                    access: .accountRead(missingCredential: .useAnonymousRequest)
-                ).payload
-            }
-        )
-        return try payload.model()
-    }
 }

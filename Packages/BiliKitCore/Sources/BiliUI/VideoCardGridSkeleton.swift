@@ -7,11 +7,16 @@ import SwiftUI
 package struct VideoCardGridSkeleton: View {
     private let loadingLabel: String
     private let expectedItemCount: Int?
+    private let showsAvatar: Bool
 
+    /// 按真实网格画占位卡片。
+    ///
     /// `expectedItemCount` 是来源已知的本页条数（收藏夹按夹的总数与页码、稍后再看按同条件上次的总数），不知道时为 nil。
-    package init(loadingLabel: String, expectedItemCount: Int? = nil) {
+    /// `showsAvatar` 须与真实卡片一致：没有头像位的卡片（搜索的专栏）传 false。
+    package init(loadingLabel: String, expectedItemCount: Int? = nil, showsAvatar: Bool = true) {
         self.loadingLabel = loadingLabel
         self.expectedItemCount = expectedItemCount
+        self.showsAvatar = showsAvatar
     }
 
     package var body: some View {
@@ -37,7 +42,7 @@ package struct VideoCardGridSkeleton: View {
                         ),
                         id: \.self
                     ) { _ in
-                        VideoCardSkeleton(size: itemSize, showsAvatar: true)
+                        VideoCardSkeleton(size: itemSize, showsAvatar: showsAvatar)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)

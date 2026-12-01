@@ -1,0 +1,32 @@
+{
+  "code": 0,
+  "message": "OK",
+  "ttl": 1,
+  "data": {
+    "page": 1,
+    "pagesize": 20,
+    "numResults": 2,
+    "numPages": 1,
+    "result": [
+      {
+        "type": "article",
+        "id": 40001,
+        "mid": 30002,
+        "author": "测试作者丙",
+        "title": "手写的<em class=\"keyword\">专栏</em> &#x27;样本&#x27;",
+        "desc": "手写的摘要。",
+        "image_urls": ["//images.example.invalid/article-a.png"],
+        "view": 19906,
+        "like": 225,
+        "reply": 6,
+        "pub_time": 1699098106
+      },
+      {
+        "type": "article",
+        "id": 0,
+        "title": "cv 号无效的混入项",
+        "image_urls": []
+      }
+    ]
+  }
+}

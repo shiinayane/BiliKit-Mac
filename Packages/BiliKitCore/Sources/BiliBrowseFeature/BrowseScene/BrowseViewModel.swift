@@ -54,7 +54,7 @@ struct FeedPaginationPresentation: Sendable, Equatable {
     var canLoadMore: Bool { tailIdentity != nil }
 }
 
-/// 拥有首页推荐、热门与最后一次搜索三份独立工作集，以及当前路由的请求 Task。
+/// 拥有首页推荐、热门与最后一次搜索三份独立工作集，以及当前路由的请求 Task；搜索的四个分类共用一份，换分类即替换。
 ///
 /// 每个窗口两份：侧栏来源共用的一份，压栈搜索页专用的一份（只激活搜索工作集）。
 ///
@@ -193,10 +193,8 @@ public final class BrowseViewModel: AccountRevalidationParticipant {
         activateWorkset(.popular(page: page, pageSize: pageSize))
     }
 
-    func activateSearch(_ criteria: VideoSearchCriteria) {
-        let request = FeedRequest.search(
-            VideoSearchRequest(criteria: criteria, page: 1)
-        )
+    func activateSearch(_ criteria: SearchCriteria) {
+        let request = FeedRequest.search(SearchRequest(criteria: criteria, page: 1))
         guard criteria.isValid else {
             fail(request: request, error: .invalidRequest)
             return
@@ -240,10 +238,8 @@ public final class BrowseViewModel: AccountRevalidationParticipant {
         }
     }
 
-    func search(_ criteria: VideoSearchCriteria) {
-        let request = FeedRequest.search(
-            VideoSearchRequest(criteria: criteria, page: 1)
-        )
+    func search(_ criteria: SearchCriteria) {
+        let request = FeedRequest.search(SearchRequest(criteria: criteria, page: 1))
         guard criteria.isValid else {
             fail(request: request, error: .invalidRequest)
             return

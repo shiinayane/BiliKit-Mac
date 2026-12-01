@@ -1,10 +1,11 @@
 import AppKit
 import SwiftUI
 
-/// 网格内容顶部的附加视图（整页空间页的头部）：SwiftUI 内容与它的高度。
+/// 网格内容顶部的附加视图（整页空间页的头部、搜索综合的置顶用户）：SwiftUI 内容与它的高度。
 ///
-/// 高度与宽度无关，由调用方的几何常量给出（内容各行单行截断）；布局的顶部边距、附加视图的 frame 与近尾判断都用这
-/// 一个值，不另外测量。
+/// 高度由调用方算好给出（空间页是与宽度无关的几何常量；搜索综合随宽度变，宽度变化时调用方给新值），布局的顶部边距、附加
+/// 视图的 frame 与近尾判断都用这一个值，不另外测量。宿主的宽度是集合视图的宽度：经典滚动条时比外面的 SwiftUI 宽度窄一条
+/// 滚动条，按外宽算高度的调用方，内容要按宿主实际给的宽度排，并保证不高过给出的高度。
 package struct NativeVideoGridTopAccessory {
     package let height: CGFloat
     package let content: AnyView
@@ -17,7 +18,7 @@ package struct NativeVideoGridTopAccessory {
 
 /// 网格可选的装饰：内容顶部的附加视图与右下角的「返回顶部」。
 ///
-/// 来源页都不用，整页空间页两样都用。
+/// 整页空间页两样都用；搜索的综合只用顶部附加视图放置顶用户，其他来源页都不用。
 package struct NativeVideoGridDecorations {
     package var topAccessory: NativeVideoGridTopAccessory?
     /// 「返回顶部」的读屏名称与提示（调用方已本地化）；nil 时不显示按钮。

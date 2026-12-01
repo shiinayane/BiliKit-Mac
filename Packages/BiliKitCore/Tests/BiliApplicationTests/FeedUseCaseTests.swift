@@ -12,7 +12,7 @@ struct FeedUseCaseTests {
         let useCase = FeedUseCase(repository: repository)
 
         await #expect(throws: ContentApplicationError.invalidRequest) {
-            try await useCase.execute(.search(query: "   ", page: 1))
+            try await useCase.execute(.search(SearchRequest(criteria: .all(query: "   "), page: 1)))
         }
         #expect(await repository.searchRequests.isEmpty)
     }
@@ -32,11 +32,11 @@ struct FeedUseCaseTests {
         )
 
         _ = try await useCase.execute(
-            .search(VideoSearchRequest(criteria: criteria, page: 2))
+            .search(SearchRequest(criteria: .video(criteria), page: 2))
         )
         #expect(
             await repository.searchRequests
-                == [VideoSearchRequest(criteria: criteria, page: 2)]
+                == [SearchRequest(criteria: .video(criteria), page: 2)]
         )
 
         let invalid = VideoSearchCriteria(
@@ -48,7 +48,7 @@ struct FeedUseCaseTests {
         )
         await #expect(throws: ContentApplicationError.invalidRequest) {
             try await useCase.execute(
-                .search(VideoSearchRequest(criteria: invalid, page: 1))
+                .search(SearchRequest(criteria: .video(invalid), page: 1))
             )
         }
         #expect(await repository.searchRequests.count == 1)
@@ -56,7 +56,7 @@ struct FeedUseCaseTests {
 }
 
 private actor FeedRepositoryStub: FeedRepository {
-    private(set) var searchRequests: [VideoSearchRequest] = []
+    private(set) var searchRequests: [SearchRequest] = []
 
     func recommendations(
         after continuation: RecommendationContinuation?
@@ -68,12 +68,12 @@ private actor FeedRepositoryStub: FeedRepository {
         PopularPage(videos: [], pageNumber: page, pageSize: pageSize)
     }
 
-    func searchVideos(request: VideoSearchRequest) async throws -> SearchPage {
+    func search(request: SearchRequest) async throws -> SearchResultPage {
         searchRequests.append(request)
-        return SearchPage(
-            videos: [],
+        return SearchResultPage(
+            results: .videos([], topUsers: []),
             pageNumber: request.page,
-            pageSize: request.criteria.pageSize,
+            pageSize: SearchCriteria.pageSize,
             totalResults: 0,
             totalPages: 0
         )

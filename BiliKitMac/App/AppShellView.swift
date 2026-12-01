@@ -373,8 +373,7 @@ struct AppShellView: View {
     /// 条件再激活不会重新请求。
     private var searchPage: some View {
         let page = navigationCoordinator.searchPage
-        return SearchTabRoot(
-            title: sources[.search].title,
+        return searchTabRoot(
             session: page.session,
             model: page.browseModel,
             gridHost: NativeVideoGridHostContext(
@@ -384,14 +383,13 @@ struct AppShellView: View {
                 retention: NativeVideoGridRetention(
                     retainer: gridRetainer,
                     key: Self.searchPageGridRetentionKey,
-                    contentIdentity: navigationCoordinator.liveSearchEntryID
+                    // 按搜索项与分类：换分类是另一种网格（人物卡片）或另一份结果，不沿用旧网格与位置。
+                    contentIdentity: [
+                        AnyHashable(navigationCoordinator.liveSearchEntryID),
+                        AnyHashable(page.session.category)
+                    ]
                 )
-            ),
-            imagePipeline: imagePipeline,
-            trendingSearchModel: trendingSearchModel,
-            searchHistory: searchHistory,
-            searchSuggestionSource: searchSuggestionSource,
-            onSelect: navigationCoordinator.openPlayback
+            )
         )
         .historyPageBackground()
         .task(id: page.session.browseActivation) {
@@ -402,6 +400,27 @@ struct AppShellView: View {
         .onChange(of: page.browseModel.successfulRefreshGeneration(for: .search)) {
             searchPageGridScroll.reset.request()
         }
+    }
+
+    /// 侧栏「搜索」与压栈搜索页共用的接线，两处只差会话、Browse 模型与网格依赖。
+    private func searchTabRoot(
+        session: VideoSearchSession,
+        model: BrowseViewModel,
+        gridHost: NativeVideoGridHostContext
+    ) -> SearchTabRoot {
+        SearchTabRoot(
+            title: sources[.search].title,
+            session: session,
+            model: model,
+            gridHost: gridHost,
+            imagePipeline: imagePipeline,
+            trendingSearchModel: trendingSearchModel,
+            searchHistory: searchHistory,
+            searchSuggestionSource: searchSuggestionSource,
+            onSelect: navigationCoordinator.openPlayback,
+            onOpenLink: { commentLinkOpener.open(commentLinkRouter($0)) },
+            onOpenUser: { navigationCoordinator.openUploaderSpacePage(owner: $0) }
+        )
     }
 
     /// 动态详情：主区是这条动态的整张卡片，侧栏是作者与评论（`DynamicDetailSidebar`）；网格保活按占用详情模型的项区分。
@@ -475,14 +494,15 @@ struct AppShellView: View {
     }
 
     /// 来源网格在保活里的内容身份：收藏夹按夹重建内容视图（换夹等同换来源），新夹不沿用旧夹的网格；动态的「全部」与
-    /// 「视频」是两种卡片的网格，换种类时整块重建、从空列表重新加载，不沿用另一种的网格与位置；观看历史换分类同样不沿用
-    /// 另一类的滚动位置。
+    /// 「视频」是两种卡片的网格，换种类时整块重建、从空列表重新加载，不沿用另一种的网格与位置；观看历史与搜索换分类同样
+    /// 不沿用另一类的网格与滚动位置（搜索的用户是人物卡片）。
     private func gridContentIdentity(_ tab: AppTab) -> AnyHashable? {
         switch tab {
         case .favorites: favoriteFolders.selectedFolderID
         case .dynamic: dynamicSession.filter
         case .history: historySession.filter
-        case .home, .search, .popular, .watchLater, .follows: nil
+        case .search: searchSession.category
+        case .home, .popular, .watchLater, .follows: nil
         }
     }
 
@@ -631,17 +651,7 @@ struct AppShellView: View {
                 onSelect: navigationCoordinator.openPlayback(_:firstPageCIDHint:)
             )
         case .search:
-            SearchTabRoot(
-                title: sources[.search].title,
-                session: searchSession,
-                model: browseModel,
-                gridHost: gridHost(.search),
-                imagePipeline: imagePipeline,
-                trendingSearchModel: trendingSearchModel,
-                searchHistory: searchHistory,
-                searchSuggestionSource: searchSuggestionSource,
-                onSelect: navigationCoordinator.openPlayback
-            )
+            searchTabRoot(session: searchSession, model: browseModel, gridHost: gridHost(.search))
         case .popular:
             PopularTabRoot(
                 title: sources[.popular].title,

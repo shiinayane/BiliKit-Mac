@@ -197,8 +197,8 @@ struct ContentFixtures: Sendable {
         )
     }
 
-    func searchPage(page: Int = 1) -> SearchPage {
-        SearchPage(
+    func searchPage(page: Int = 1) -> SearchResultPage {
+        videoSearchPage(
             videos: [searchVideo],
             pageNumber: page,
             pageSize: 20,
@@ -225,16 +225,16 @@ actor FeedRepositoryStub: FeedRepository {
 
     private let recommendationResponse: Response<RecommendationContinuation?, RecommendationPage>
     private let popularResponse: Response<PopularRequest, PopularPage>
-    private let searchResponse: Response<VideoSearchRequest, SearchPage>
+    private let searchResponse: Response<SearchRequest, SearchResultPage>
     private(set) var recommendationRequests: [RecommendationContinuation?] = []
     private(set) var popularPages: [Int] = []
-    private(set) var searchRequests: [VideoSearchRequest] = []
+    private(set) var searchRequests: [SearchRequest] = []
 
     /// 未配置的推荐请求视为不可用，热门与搜索返回空页。
     init(
         recommendations: Response<RecommendationContinuation?, RecommendationPage>? = nil,
         popular: Response<PopularRequest, PopularPage>? = nil,
-        search: Response<VideoSearchRequest, SearchPage>? = nil
+        search: Response<SearchRequest, SearchResultPage>? = nil
     ) {
         recommendationResponse =
             recommendations ?? { _, _ in throw ContentApplicationError.unavailable }
@@ -244,7 +244,7 @@ actor FeedRepositoryStub: FeedRepository {
             }
         searchResponse =
             search ?? { request, _ in
-                SearchPage(
+                videoSearchPage(
                     videos: [],
                     pageNumber: request.page,
                     pageSize: 20,
@@ -268,7 +268,7 @@ actor FeedRepositoryStub: FeedRepository {
         return try await popularResponse((page, pageSize), attempt)
     }
 
-    func searchVideos(request: VideoSearchRequest) async throws -> SearchPage {
+    func search(request: SearchRequest) async throws -> SearchResultPage {
         searchRequests.append(request)
         let attempt = searchRequests.filter { $0 == request }.count
         return try await searchResponse(request, attempt)
@@ -308,7 +308,7 @@ extension FeedRepositoryStub {
             })
         case .search:
             return FeedRepositoryStub(search: { request, attempt in
-                SearchPage(
+                videoSearchPage(
                     videos: try pageVideos(request.page, attempt).map(\.searchVideo),
                     pageNumber: request.page,
                     pageSize: 20,
@@ -339,7 +339,7 @@ enum BrowseFeed: Sendable {
         switch self {
         case .recommendation: model.activateRecommendation()
         case .popular: model.activatePopular(pageSize: 50)
-        case .search: model.activateSearch(Self.searchCriteria)
+        case .search: model.activateSearch(.video(Self.searchCriteria))
         }
     }
 
@@ -355,7 +355,7 @@ enum BrowseFeed: Sendable {
         switch self {
         case .recommendation: .recommendation(continuation: nil)
         case .popular: Self.popularRequest
-        case .search: .search(VideoSearchRequest(criteria: Self.searchCriteria, page: 1))
+        case .search: .search(SearchRequest(criteria: .video(Self.searchCriteria), page: 1))
         }
     }
 
@@ -364,7 +364,7 @@ enum BrowseFeed: Sendable {
         switch self {
         case .recommendation: model.refreshRecommendation()
         case .popular: model.refreshPopular(pageSize: 50)
-        case .search: model.search(Self.searchCriteria)
+        case .search: model.search(.video(Self.searchCriteria))
         }
     }
 
@@ -391,7 +391,7 @@ enum BrowseFeed: Sendable {
         switch (self, state) {
         case (.recommendation, .loaded(.recommendation(let listing))): listing.items.map(\.bvid)
         case (.popular, .loaded(.popular(let list))): list.items.map(\.bvid)
-        case (.search, .loaded(.search(_, let list))): list.items.map(\.bvid)
+        case (.search, .loaded(.search(_, .videos(let list, _)))): list.items.map(\.bvid)
         default: []
         }
     }
@@ -430,5 +430,29 @@ final class RecordedWrites {
             chooseFollowGroups: { _ in },
             unfollow: { _ in }
         )
+    }
+}
+
+/// 视频搜索的一页（综合与视频分类的形状，没有置顶用户）。
+func videoSearchPage(
+    videos: [SearchVideo],
+    pageNumber: Int,
+    pageSize: Int,
+    totalResults: Int,
+    totalPages: Int
+) -> SearchResultPage {
+    SearchResultPage(
+        results: .videos(videos, topUsers: []),
+        pageNumber: pageNumber,
+        pageSize: pageSize,
+        totalResults: totalResults,
+        totalPages: totalPages
+    )
+}
+
+extension FeedRequest {
+    /// 按默认排序与筛选的视频搜索。
+    static func search(query: String, page: Int) -> Self {
+        .search(SearchRequest(criteria: .video(VideoSearchCriteria(query: query)), page: page))
     }
 }

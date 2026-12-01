@@ -167,3 +167,91 @@ extension VideoDurationFilter {
         }
     }
 }
+
+/// 搜索页工具栏的「综合／视频／专栏／用户」分段：选中即经 `selectCategory` 换分类（已提交的搜索以同一查询词重新加载）。
+///
+/// 起始页也显示，先选分类再搜。与观看历史的分段同一形态，排在当前分类的排序与筛选之前。
+struct SearchCategoryPicker: View {
+    @Environment(\.locale) private var locale
+    let session: VideoSearchSession
+
+    var body: some View {
+        Picker(
+            AppStrings.localized("搜索分类", locale: locale),
+            selection: Binding(get: { session.category }, set: session.selectCategory)
+        ) {
+            ForEach(SearchCategory.allCases) { category in
+                Text(category.localizedTitle(locale: locale)).tag(category)
+            }
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .help(AppStrings.localized("搜索分类", locale: locale))
+    }
+}
+
+/// 专栏与用户分类的排序（没有筛选）；菜单外壳与视频的排序共用 `ToolbarSortMenu`，选中即经会话生效。
+struct SearchCategorySortMenu<Option: SearchSortOption>: View {
+    @Environment(\.locale) private var locale
+    let options: [Option]
+    let selection: Option
+    let onSelect: (Option) -> Void
+
+    var body: some View {
+        ToolbarSortMenu(
+            options: options,
+            // 选择只由会话持有：菜单经 `onSelect` 通知会话，不另写一份。
+            selection: Binding(get: { selection }, set: { _ in }),
+            title: { $0.localizedTitle(locale: locale) },
+            help: Option.sortHelp(selection, locale: locale),
+            onSelect: onSelect
+        )
+    }
+}
+
+/// 专栏与用户排序菜单的选项：标题与菜单的说明文字。
+protocol SearchSortOption: Hashable, Identifiable {
+    func localizedTitle(locale: Locale) -> String
+    static func sortHelp(_ selection: Self, locale: Locale) -> String
+}
+
+extension SearchCategory {
+    func localizedTitle(locale: Locale = .current) -> String {
+        switch self {
+        case .all: AppStrings.localized("综合", locale: locale)
+        case .video: AppStrings.localized("视频", locale: locale)
+        case .article: AppStrings.localized("专栏", locale: locale)
+        case .user: AppStrings.localized("用户", locale: locale)
+        }
+    }
+}
+
+extension ArticleSearchOrder: SearchSortOption {
+    func localizedTitle(locale: Locale = .current) -> String {
+        switch self {
+        case .relevance: AppStrings.localized("综合排序", locale: locale)
+        case .newest: AppStrings.localized("最新发布", locale: locale)
+        case .mostRead: AppStrings.localized("最多阅读", locale: locale)
+        case .mostLiked: AppStrings.localized("最多喜欢", locale: locale)
+        case .mostCommented: AppStrings.localized("最多评论", locale: locale)
+        }
+    }
+
+    static func sortHelp(_ selection: Self, locale: Locale) -> String {
+        AppStrings.localized("专栏排序：\(selection.localizedTitle(locale: locale))", locale: locale)
+    }
+}
+
+extension UserSearchOrder: SearchSortOption {
+    func localizedTitle(locale: Locale = .current) -> String {
+        switch self {
+        case .relevance: AppStrings.localized("默认排序", locale: locale)
+        case .mostFans: AppStrings.localized("粉丝最多", locale: locale)
+        case .highestLevel: AppStrings.localized("等级最高", locale: locale)
+        }
+    }
+
+    static func sortHelp(_ selection: Self, locale: Locale) -> String {
+        AppStrings.localized("用户排序：\(selection.localizedTitle(locale: locale))", locale: locale)
+    }
+}

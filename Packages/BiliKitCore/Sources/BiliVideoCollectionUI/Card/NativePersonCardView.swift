@@ -22,7 +22,7 @@ enum NativePersonCardLayout {
     static let starSpacing: CGFloat = 8
 }
 
-/// 网格的人物卡片集合项（关注列表），用 AppKit 的理由见 ARCHITECTURE「原生 AppKit 集合视图」。
+/// 网格的人物卡片集合项（关注列表与搜索的用户），用 AppKit 的理由见 ARCHITECTURE「原生 AppKit 集合视图」。
 ///
 /// 拥有头像的图片位（`NativeCardImageSlot`）及配置代次；不拥有图片管线与悬停仲裁（交给 `NativeVideoHoverTracker`）。
 /// 离屏（`invalidateImageRequests`）、复用与拆除（`invalidate`）时取消取图；`generation` 在换人、换头像地址与

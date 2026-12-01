@@ -2,8 +2,8 @@ import BiliModels
 import BiliNetworking
 import Foundation
 
-/// 视频搜索（`/x/web-interface/wbi/search/type`）的 `data`，由 `BiliAPIClient.searchVideos` 映射为
-/// `SearchPage`。
+/// 视频搜索（`/x/web-interface/wbi/search/type` 的 `video`）的 `data`，由 `BiliAPIClient.search(request:)` 映射为
+/// `SearchResultPage`。
 ///
 /// 页码信息不合规时整页失败；BVID 形状不合规的结果先滤掉，其余结果映射失败时整页失败。
 struct SearchPayload: Decodable, Sendable {
@@ -21,15 +21,17 @@ struct SearchPayload: Decodable, Sendable {
         case result
     }
 
-    func model() throws -> SearchPage {
+    func model() throws -> SearchResultPage {
         guard page > 0, pageSize > 0, totalResults >= 0, totalPages >= 0 else {
             throw BiliAPIError.decodingFailed
         }
-        return SearchPage(
-            videos:
+        return SearchResultPage(
+            results: .videos(
                 try result
-                .filter(\.hasUsableBVID)
-                .map { try $0.model() },
+                    .filter(\.hasUsableBVID)
+                    .map { try $0.model() },
+                topUsers: []
+            ),
             pageNumber: page,
             pageSize: pageSize,
             totalResults: totalResults,
@@ -61,13 +63,9 @@ struct SearchVideoPayload: Decodable, Sendable {
         case videoReview = "video_review"
     }
 
-    /// `BV` 开头、总长 ≤ 24 的 ASCII 字母数字；不合规的结果在映射前丢弃，不算整页错误。
+    /// BVID 形状合规（`BVID.isValid`）；不合规的结果在映射前丢弃，不算整页错误。
     var hasUsableBVID: Bool {
-        bvid.hasPrefix("BV")
-            && bvid.count <= 24
-            && bvid.dropFirst(2).allSatisfy {
-                $0.isASCII && ($0.isLetter || $0.isNumber)
-            }
+        BVID.isValid(bvid)
     }
 
     func model() throws -> SearchVideo {

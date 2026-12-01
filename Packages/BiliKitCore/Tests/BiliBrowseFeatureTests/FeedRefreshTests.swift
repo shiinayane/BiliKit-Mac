@@ -97,15 +97,15 @@ struct FeedRefreshTests {
             useCase: FeedUseCase(repository: repository)
         )
 
-        model.search(VideoSearchCriteria(query: "macOS"))
+        model.search(.video(VideoSearchCriteria(query: "macOS")))
         await model.waitForCurrentTask()
         #expect(model.successfulRefreshGeneration(for: .search) == 0)
 
-        model.search(VideoSearchCriteria(query: "macOS"))
+        model.search(.video(VideoSearchCriteria(query: "macOS")))
         await model.waitForCurrentTask()
         #expect(model.successfulRefreshGeneration(for: .search) == 1)
 
-        model.search(VideoSearchCriteria(query: "macOS"))
+        model.search(.video(VideoSearchCriteria(query: "macOS")))
         #expect(model.isRefreshing)
         await model.waitForCurrentTask()
 

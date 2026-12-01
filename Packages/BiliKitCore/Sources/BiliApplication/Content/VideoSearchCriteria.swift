@@ -117,19 +117,18 @@ public enum VideoPublicationRangeResolver {
     }
 }
 
-/// 一个搜索工作集的完整 identity。
+/// 视频搜索（视频分类，与加了排序或筛选的综合）的完整条件，放在 `SearchCriteria.video` 里。
 ///
 /// `query` 在初始化时即完成空白规范化。
 public struct VideoSearchCriteria: Sendable, Hashable {
-    /// 搜索每页条数；`isValid` 要求请求使用这一固定值，调整会改变每次加载更多的条数，
-    /// 以及达到列表条目上限所需的页数。
+    /// 搜索每页条数，四个分类相同（`SearchCriteria.pageSize`）；调整会改变每次加载更多的条数，以及达到列表条目上限所需的
+    /// 页数。
     public static let pageSize = 20
 
     public let query: String
     public let order: VideoSearchOrder
     public let duration: VideoDurationFilter
     public let publicationRange: VideoPublicationTimeRange?
-    public let pageSize: Int
 
     public init(
         query: String,
@@ -141,15 +140,11 @@ public struct VideoSearchCriteria: Sendable, Hashable {
         self.order = order
         self.duration = duration
         self.publicationRange = publicationRange
-        self.pageSize = Self.pageSize
     }
 
-    /// 查询非空且不超过 `SearchText` 的长度上限、使用固定页大小、发布时间范围不为负且不倒置。
+    /// 查询非空且不超过 `SearchText` 的长度上限、发布时间范围不为负且不倒置。
     public var isValid: Bool {
-        guard !query.isEmpty,
-            SearchText.isWithinLimit(query),
-            pageSize == Self.pageSize
-        else { return false }
+        guard !query.isEmpty, SearchText.isWithinLimit(query) else { return false }
         guard let range = publicationRange else { return true }
         return range.beginTimestamp >= 0 && range.beginTimestamp <= range.endTimestamp
     }
@@ -166,16 +161,5 @@ extension VideoSearchCriteria {
             queries.append(criteria.query)
         }
         return queries
-    }
-}
-
-/// 单次网络请求 identity；分页只改变 `page`，其余条件完整保留。
-public struct VideoSearchRequest: Sendable, Hashable {
-    public let criteria: VideoSearchCriteria
-    public let page: Int
-
-    public init(criteria: VideoSearchCriteria, page: Int) {
-        self.criteria = criteria
-        self.page = page
     }
 }

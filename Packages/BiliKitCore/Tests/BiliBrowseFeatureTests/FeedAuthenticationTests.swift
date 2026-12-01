@@ -97,7 +97,7 @@ struct FeedAuthenticationTests {
                 guard request.page == 1 else {
                     throw ContentApplicationError.authenticationInvalid
                 }
-                return SearchPage(
+                return videoSearchPage(
                     videos: [fixture.searchVideo],
                     pageNumber: 1,
                     pageSize: VideoSearchCriteria.pageSize,

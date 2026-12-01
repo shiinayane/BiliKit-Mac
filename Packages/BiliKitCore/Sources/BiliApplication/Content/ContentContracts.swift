@@ -65,7 +65,8 @@ public protocol FeedRepository: Sendable {
         after continuation: RecommendationContinuation?
     ) async throws -> RecommendationPage
     func popular(page: Int, pageSize: Int) async throws -> PopularPage
-    func searchVideos(request: VideoSearchRequest) async throws -> SearchPage
+    /// 搜索的一页，四个分类都经这里；条目按条件的分类区分（`SearchResultPage.Results`）。
+    func search(request: SearchRequest) async throws -> SearchResultPage
 }
 
 /// 视频详情、分 P 与播放地址的 port：有凭据时按账户读取；本地无凭据时详情匿名请求同一 endpoint，

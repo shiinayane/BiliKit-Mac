@@ -80,6 +80,7 @@ struct AccountReadAuthorizationCompositionTests {
                 "/x/web-interface/history/search",
                 "/x/web-interface/popular",
                 "/x/web-interface/wbi/search/type",
+                "/x/web-interface/wbi/search/all/v2",
                 "/x/web-interface/wbi/view"
             ]
         )
@@ -118,7 +119,8 @@ struct AccountReadAuthorizationCompositionTests {
             (BiliAccountReadPath.favoriteFolderContent, "/x/v3/fav/resource/list"),
             (BiliAccountReadPath.videoRelation, "/x/web-interface/archive/relation"),
             (BiliAccountReadPath.popular, "/x/web-interface/popular"),
-            (BiliAccountReadPath.videoSearch, "/x/web-interface/wbi/search/type")
+            (BiliAccountReadPath.typeSearch, "/x/web-interface/wbi/search/type"),
+            (BiliAccountReadPath.allSearch, "/x/web-interface/wbi/search/all/v2")
         ]
         #expect(BiliAppReadPath.recommendations == "/x/v2/feed/index")
         #expect(BiliAppReadPath.uploaderVideos == "/x/v2/space/archive/cursor")

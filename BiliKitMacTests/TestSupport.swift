@@ -143,9 +143,9 @@ struct FeedRepositoryStub: FeedRepository {
         PopularPage(videos: [], pageNumber: page, pageSize: pageSize)
     }
 
-    func searchVideos(request: VideoSearchRequest) async throws -> SearchPage {
-        SearchPage(
-            videos: [],
+    func search(request: SearchRequest) async throws -> SearchResultPage {
+        SearchResultPage(
+            results: .videos([], topUsers: []),
             pageNumber: request.page,
             pageSize: 20,
             totalResults: 0,
