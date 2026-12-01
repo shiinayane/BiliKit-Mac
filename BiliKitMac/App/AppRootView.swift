@@ -40,6 +40,7 @@ struct AppRootView: View {
             onlineViewerModel: window.onlineViewerModel,
             danmakuComposer: window.danmakuComposer,
             commentWrite: window.commentWrite,
+            dynamicCommentWrite: window.dynamicCommentWrite,
             authenticationModel: authenticationModel,
             dynamicSession: window.dynamicSession,
             watchLaterModel: window.watchLaterModel,

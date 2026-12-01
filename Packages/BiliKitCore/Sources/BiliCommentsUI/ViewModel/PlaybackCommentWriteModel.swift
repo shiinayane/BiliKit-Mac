@@ -5,10 +5,10 @@ import Observation
 
 /// 评论区的写入状态：底部常驻输入框的草稿、回复对象、发送进度与失败说明，以及评论行上点赞、点踩的派发。
 ///
-/// 每窗口一个，由 `WindowComposition` 构造并在关窗时 `reset()`。不拥有在途写入：请求经 `post`／`react` 交给窗口的写入协调者
+/// 每个评论 ViewModel 一个（每窗口两个：播放页的与动态详情的），由 `WindowComposition` 构造并在关窗时 `reset()`。不拥有在途写入：请求经 `post`／`react` 交给窗口的写入协调者
 /// （它持有 Task、窗口内只放一条评论在途、同一条评论只放一次表态在途、关窗时取消、凭据类失败时请求复核），结局经回调交回。
 /// 不拥有评论列表：乐观表态、回滚与插入刚发出的评论都在 `PlaybackCommentsViewModel`（按评论对象与工作集身份丢弃过期改动）。
-/// 回复对象绑定发起时的评论对象，换视频后自动作废，草稿不会作为回复发到另一个视频的评论区。写入不自动重试。
+/// 回复对象绑定发起时的评论对象，换视频或换一条动态后自动作废，草稿不会作为回复发到另一个评论区。写入不自动重试。
 @MainActor
 @Observable
 public final class PlaybackCommentWriteModel {
@@ -54,6 +54,8 @@ public final class PlaybackCommentWriteModel {
     public private(set) var collapseRequestID: UInt64 = 0
 
     @ObservationIgnored private let comments: PlaybackCommentsViewModel
+    /// 草稿属于哪个评论区：`subjectDidChange` 记下此刻的评论区，与上一次记下的不同才清空；关窗时清回 nil。
+    @ObservationIgnored private var composedSubject: CommentSubjectIdentity?
     @ObservationIgnored private let canWrite: @MainActor () -> Bool
     @ObservationIgnored private let uploaderID: @MainActor (CommentSubjectIdentity) -> Int64?
     @ObservationIgnored private let post:
@@ -61,8 +63,8 @@ public final class PlaybackCommentWriteModel {
     @ObservationIgnored private let react:
         @MainActor (CommentReactionOperation, @escaping @MainActor () -> Void) -> Bool
 
-    /// `canWrite` 是窗口此刻能否写入（写入协调者的门槛）；`uploaderID` 给出评论区所属视频的 UP 主 mid（视频页已换掉时为
-    /// nil），只用来在刚发出的评论上标出 UP 主；`post` 与 `react` 把请求交给写入协调者，返回是否发出。
+    /// `canWrite` 是窗口此刻能否写入（写入协调者的门槛）；`uploaderID` 给出评论区所属内容的作者 mid（视频的 UP 主、动态的
+    /// 作者；那一页已换掉时为 nil），只用来在刚发出的评论上标出 UP 主；`post` 与 `react` 把请求交给写入协调者，返回是否发出。
     public init(
         comments: PlaybackCommentsViewModel,
         canWrite: @escaping @MainActor () -> Bool,
@@ -213,10 +215,15 @@ public final class PlaybackCommentWriteModel {
         if !issued { comments.revertReaction(edit) }
     }
 
-    /// 评论区对象变了（换视频、离开播放页）：清空草稿、回复对象与说明，免得上一个视频的草稿按回车发到这个视频。
+    /// 评论区对象可能变了（换视频、换一条动态、离开那一页）：与草稿所属的评论区不同时清空草稿、回复对象与说明，免得上一个
+    /// 评论区的草稿按回车发到这一个。
     ///
-    /// 由侧栏在评论 ViewModel 的 `subject` 变化时调用。在途的发送照常完成，插入时按评论对象丢弃。
+    /// 由侧栏在挂上时与评论 ViewModel 的 `subject` 变化时调用（`sidebarCommentComposer`）。同一评论区再挂上（被播放页盖住
+    /// 后回来）草稿保留；第一次记下评论区时没有可清的草稿。在途的发送照常完成，插入时按评论对象丢弃。
     public func subjectDidChange() {
+        let previous = composedSubject
+        composedSubject = comments.subject
+        guard let previous, previous != comments.subject else { return }
         draft = ""
         replyContext = nil
         isExpanded = false
@@ -225,6 +232,7 @@ public final class PlaybackCommentWriteModel {
 
     /// 关窗时调用：清空草稿、回复对象与说明；在途的发送由写入协调者在关窗时取消。
     public func reset() {
+        composedSubject = nil
         draft = ""
         phase = .editing
         replyContext = nil

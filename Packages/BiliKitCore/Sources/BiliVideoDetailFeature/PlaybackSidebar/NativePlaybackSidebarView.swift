@@ -116,36 +116,20 @@ public struct NativePlaybackSidebarView: View {
                             engagementActions?.setFollowing(false, detail.bvid)
                         }
                     }
-                },
-                reactToComment: commentWrite.map { write in
-                    { write.toggle($1, on: $0) }
-                },
-                replyToComment: commentWrite.map { write in
-                    { write.beginReply(to: $0) }
                 }
-            )
+            ).writingComments(with: commentWrite)
         )
         .overlay {
             NativePlaybackSidebarOverlayView(overlay: presentation.overlay, retry: retry)
         }
-        .overlay(alignment: .bottom) {
-            if let commentWrite, presentation.content?.comments.subject != nil,
-                commentsModel?.acceptsNewComments == true,
-                presentation.overlay == .none, !isObscured
-            {
-                PlaybackCommentComposerView(
-                    model: commentWrite,
-                    onVisibleHeightChange: { [composerClearance] in
-                        composerClearance.visibleHeightDidChange($0)
-                    },
-                    onLayoutHeightChange: { [composerClearance] in
-                        composerClearance.layoutHeightDidChange($0)
-                    }
-                )
-                .onDisappear { [composerClearance] in composerClearance.composerDidDisappear() }
-            }
-        }
-        .onChange(of: commentsModel?.subject) { commentWrite?.subjectDidChange() }
+        .sidebarCommentComposer(
+            commentWrite,
+            isShown: presentation.content?.comments.subject != nil
+                && commentsModel?.acceptsNewComments == true
+                && presentation.overlay == .none && !isObscured,
+            subject: commentsModel?.subject,
+            clearance: composerClearance
+        )
         // 原地刷新的失败只显示在评论区标题条上，读屏焦点多半不在那里；刷新状态变成失败时通告一次。
         .accessibilityAnnouncement(
             presentation.content?.comments.refreshFailureText,

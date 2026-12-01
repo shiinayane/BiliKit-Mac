@@ -26,6 +26,7 @@ struct AppShellView: View {
     let onlineViewerModel: VideoOnlineViewerModel
     let danmakuComposer: DanmakuComposerModel
     let commentWrite: PlaybackCommentWriteModel
+    let dynamicCommentWrite: PlaybackCommentWriteModel
     let authenticationModel: AuthenticationViewModel
     let dynamicSession: DynamicFeedSession
     let watchLaterModel: WatchLaterViewModel
@@ -480,7 +481,8 @@ struct AppShellView: View {
             onOpenCommentPictures: imagePreviews.open,
             onOpenUserSpace: { navigationCoordinator.openUploaderSpace(owner: $0) },
             isObscured: isSidebarContextOpen,
-            readingPosition: dynamicSidebarReadingPosition
+            readingPosition: dynamicSidebarReadingPosition,
+            commentWrite: dynamicCommentWrite
         )
     }
 

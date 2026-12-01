@@ -51,6 +51,8 @@ struct DynamicDetailSidebar: View {
     let onOpenUserSpace: DynamicFeedView.OpenSpace
     let isObscured: Bool
     let readingPosition: NativePlaybackSidebarReadingPosition
+    /// 详情评论区的写入（窗口的 `dynamicCommentWrite`）。
+    let commentWrite: PlaybackCommentWriteModel
 
     var body: some View {
         if let itemID = model.itemID, let author = model.author {
@@ -67,7 +69,8 @@ struct DynamicDetailSidebar: View {
                 onOpenUserSpace: onOpenUserSpace,
                 isObscured: isObscured,
                 readingPosition: readingPosition,
-                readingPositionPlacement: entryID
+                readingPositionPlacement: entryID,
+                commentWrite: commentWrite
             )
             .ignoresSafeArea(.container, edges: .top)
         }

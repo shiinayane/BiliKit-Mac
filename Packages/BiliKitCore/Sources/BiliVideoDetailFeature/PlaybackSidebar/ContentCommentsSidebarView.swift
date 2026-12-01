@@ -4,10 +4,10 @@ import BiliModels
 import BiliUI
 import SwiftUI
 
-/// 播放页以外的内容类页面（动态详情）的侧栏：作者一行加只读评论，与播放页同一个原生侧栏控制器。
+/// 播放页以外的内容类页面（动态详情）的侧栏：作者一行加评论，与播放页同一个原生侧栏控制器。
 ///
-/// 只有作者名片与评论两段：没有简介与选集，评论里的时间戳按普通文字显示（没有可跳转的播放器），也没有底部输入框与
-/// 评论行上的赞、踩。作者行只显示名字（按大会员配色）与头像，不读名片、不放关注按钮。评论数据归宿主交来的 `commentsModel`，激活哪个
+/// 只有作者名片与评论两段：没有简介与选集，评论里的时间戳按普通文字显示（没有可跳转的播放器）。评论的赞、踩、回复与
+/// 底部输入框和播放页同一套（`sidebarCommentComposer`），写入模型是这一页自己的 `commentWrite`。作者行只显示名字（按大会员配色）与头像，不读名片、不放关注按钮。评论数据归宿主交来的 `commentsModel`，激活哪个
 /// 评论区由宿主决定；这里只在它的评论区就是 `commentSubject` 时呈现，否则按还没开始加载显示。用户操作经回调交给 App。
 public struct ContentCommentsSidebarView: View {
     let contextID: NativePlaybackSidebarContextID
@@ -30,6 +30,8 @@ public struct ContentCommentsSidebarView: View {
     let readingPosition: NativePlaybackSidebarReadingPosition
     /// 这一页的历史项标识；栈顶不是这一页时为 nil。
     let readingPositionPlacement: AnyHashable?
+    /// 这一页评论区的写入：评论行上的赞、踩、回复与底部输入框。
+    let commentWrite: PlaybackCommentWriteModel
 
     public init(
         contextID: NativePlaybackSidebarContextID,
@@ -44,7 +46,8 @@ public struct ContentCommentsSidebarView: View {
         onOpenUserSpace: @escaping (VideoOwner) -> Void,
         isObscured: Bool,
         readingPosition: NativePlaybackSidebarReadingPosition,
-        readingPositionPlacement: AnyHashable?
+        readingPositionPlacement: AnyHashable?,
+        commentWrite: PlaybackCommentWriteModel
     ) {
         self.contextID = contextID
         self.author = author
@@ -59,6 +62,7 @@ public struct ContentCommentsSidebarView: View {
         self.isObscured = isObscured
         self.readingPosition = readingPosition
         self.readingPositionPlacement = readingPositionPlacement
+        self.commentWrite = commentWrite
     }
 
     public var body: some View {
@@ -96,7 +100,14 @@ public struct ContentCommentsSidebarView: View {
                 openUploaderSpace: author.id > 0
                     ? { [author, onOpenUserSpace] in onOpenUserSpace(author) } : nil,
                 openCommentAuthorSpace: openUserSpace
-            )
+            ).writingComments(with: commentWrite)
+        )
+        .sidebarCommentComposer(
+            commentWrite,
+            isShown: presentation.content?.comments.subject != nil
+                && commentsModel.acceptsNewComments && !isObscured,
+            subject: commentsModel.subject,
+            clearance: composerClearance
         )
         .accessibilityAnnouncement(
             presentation.content?.comments.refreshFailureText,
@@ -105,7 +116,7 @@ public struct ContentCommentsSidebarView: View {
         .navigationTitle(VideoDetailFeatureStrings.localized("作者与评论"))
     }
 
-    /// 没有底部输入框，列表末尾不需要让位；仍要一份交给控制器，表示层拆除后写入自然落空。
+    /// 把评论入口逐帧的高度转给侧栏滚动视图的「返回顶部」，理由同 `NativePlaybackSidebarView` 的那一份。
     @State private var composerClearance = NativePlaybackComposerClearance()
 
     private var openCommentUserSpace: (CommentAuthor) -> Void {
@@ -134,7 +145,7 @@ public struct ContentCommentsSidebarView: View {
                 selection: nil,
                 comments: NativePlaybackCommentsPresentation(
                     model: isCurrentSubject ? commentsModel : nil,
-                    canWrite: false
+                    canWrite: commentWrite.isWritable
                 ),
                 timestampLimits: nil
             ),

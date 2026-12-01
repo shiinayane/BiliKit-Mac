@@ -6,8 +6,8 @@ import Testing
 @testable import BiliCommentsUI
 
 /// 评论输入的写入契约：回复楼中楼里的回复时正文前加「回复 @昵称 : 」并带上被回复者的 @ 提及，直接回复根评论不加；
-/// 发出成功后插进列表、清空草稿并要求收起，发送期间改过的草稿不清；失败保留草稿并说明；换视频后草稿与回复对象作废，
-/// 不会发到另一个视频的评论区。
+/// 发出成功后插进列表、清空草稿并要求收起，发送期间改过的草稿不清；失败保留草稿并说明；换了评论区（换视频、换一条
+/// 动态）后草稿与回复对象作废，不会发到另一个评论区，同一评论区的侧栏重新挂上时草稿保留。
 @Suite(.timeLimit(.minutes(1)))
 @MainActor
 struct PlaybackCommentWriteModelTests {
@@ -64,13 +64,20 @@ struct PlaybackCommentWriteModelTests {
         #expect(report.failure == .restricted)
     }
 
+    /// 动态详情的侧栏离开时整块拆除：换到另一条动态期间没有变化回调，下一次挂上时才核对，草稿不能留给新的评论区；
+    /// 同一评论区再挂上（被播放页盖住后回来）草稿还在。
     @Test
-    func changingTheVideoDropsTheDraftAndReplyTarget() async throws {
+    func changingTheSubjectDropsTheDraftButARemountOnTheSameSubjectKeepsIt() async throws {
         let fixture = try await Fixture()
+        fixture.model.subjectDidChange()
         fixture.model.beginReply(to: fixture.subReply)
-        fixture.model.draft = "给上一个视频的回复"
+        fixture.model.draft = "给这一条的回复"
 
-        fixture.comments.activate(subject: .video(aid: 999))
+        fixture.model.subjectDidChange()
+        #expect(fixture.model.draft == "给这一条的回复")
+        #expect(fixture.model.activeReplyContext != nil)
+
+        fixture.comments.activate(subject: CommentSubjectIdentity(type: 17, oid: 1_276_810_867))
         fixture.model.subjectDidChange()
 
         #expect(fixture.model.draft.isEmpty)
