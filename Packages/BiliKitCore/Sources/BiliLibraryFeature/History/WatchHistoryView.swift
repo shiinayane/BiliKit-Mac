@@ -8,7 +8,7 @@ import SwiftUI
 ///
 /// 卡片按条目分为视频、专栏与不可用条目（网格拒绝激活）。点视频进入播放；点专栏按 cv 号交给 App 的链接路由
 /// （`CommentLinkTarget.article`，与正文里的 `read/cv` 链接同一条路：查出动态 ID 进阅读栏，查不到在浏览器中打开）。空态文字
-/// 随分类变化；有关键词而结果为空时，空态改为“没有找到符合的观看历史”并经会话清除搜索。分类控件与搜索框的宿主在 App。
+/// 随分类变化；有关键词而结果为空时，空态改为“没有找到符合的观看历史”并经会话清除搜索。分类分段（工具栏正中）与搜索框的宿主在 App。
 public struct WatchHistoryView: View {
     /// 打开一个站内链接目标（App 的评论链接路由）。
     public typealias OpenLink = (CommentLinkTarget) -> Void
@@ -22,7 +22,8 @@ public struct WatchHistoryView: View {
     /// 打开一个站内链接目标；专栏经它打开。
     private let onOpenLink: OpenLink
     private let onPresentAuthentication: () -> Void
-    private let toolbarControls: AnyView
+    /// 工具栏正中的「全部／视频／专栏」分段（App 宿主）。
+    private let categoryControl: AnyView
 
     public init(
         session: WatchHistorySession,
@@ -31,7 +32,7 @@ public struct WatchHistoryView: View {
         onSelectVideo: @escaping (String, Int64?) -> Void,
         onOpenLink: @escaping OpenLink,
         onPresentAuthentication: @escaping () -> Void,
-        toolbarControls: AnyView
+        categoryControl: AnyView
     ) {
         self.session = session
         self.accountState = accountState
@@ -39,7 +40,7 @@ public struct WatchHistoryView: View {
         self.onSelectVideo = onSelectVideo
         self.onOpenLink = onOpenLink
         self.onPresentAuthentication = onPresentAuthentication
-        self.toolbarControls = toolbarControls
+        self.categoryControl = categoryControl
     }
 
     public var body: some View {
@@ -52,7 +53,7 @@ public struct WatchHistoryView: View {
             gridHost: gridHost,
             onSelect: select,
             onPresentAuthentication: onPresentAuthentication,
-            toolbarControls: toolbarControls
+            categoryControl: categoryControl
         )
     }
 
