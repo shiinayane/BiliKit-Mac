@@ -10,6 +10,8 @@ import Testing
 /// 失败；折叠项与映射不出的条目不展示但计入原始条数；主体按 major 类型分派、认不出的给浏览器卡片；转发只嵌一层、原动态
 /// 失效时带说明、可用时带自己的评论区；只有普通作者有 MID，大会员状态取作者的 `vip.status`；富文本按节点映射为评论
 /// 正文（显示文字取 `text`，表情、@、视频与外链按评论的同一分类）。
+///
+/// 空间动态是同一套映射，按这个人的 MID 读 `feed/space`，同样只按账户读取；置顶条目带「置顶」标记。
 struct BiliAPIClientDynamicTests {
     @Test(arguments: [(DynamicFeedFilter.all, "all"), (.video, "video"), (.article, "article")])
     func feedPageIsUnsignedAccountReadWithTypeAndOffset(
@@ -31,6 +33,38 @@ struct BiliAPIClientDynamicTests {
         #expect(fields["features"]?.contains("itemOpusStyle") == true)
         #expect(fields["w_rid"] == nil)
         #expect(request.headers["Cookie"] == StubAuthorizer.cookie)
+    }
+
+    @Test
+    func spacePageIsUnsignedAccountReadOfThatMember() async throws {
+        let transport = StubTransport(responses: [jsonResponse(Self.page(items: []))])
+        let client = BiliAPIClient(transport: transport, requestAuthorizer: StubAuthorizer())
+
+        let offset = DynamicFeedOffset(rawValue: "1100000000000000001")
+        _ = try await client.dynamicFeedPage(
+            DynamicFeedCursor(source: .space(memberID: 36_081_646), offset: offset)
+        )
+
+        let request = try #require(transport.capturedRequests().first)
+        #expect(request.url.path == "/x/polymer/web-dynamic/v1/feed/space")
+        let fields = queryFields(request)
+        #expect(fields["host_mid"] == "36081646")
+        #expect(fields["offset"] == "1100000000000000001")
+        #expect(fields["type"] == nil)
+        #expect(fields["w_rid"] == nil)
+        #expect(fields["features"]?.contains("itemOpusStyle") == true)
+        #expect(request.headers["Referer"] == "https://space.bilibili.com/36081646/dynamic")
+        #expect(request.headers["Cookie"] == StubAuthorizer.cookie)
+    }
+
+    @Test
+    func pinnedItemIsMarked() async throws {
+        let items = try await Self.items([
+            Self.item(id: "1", major: Self.opus(pictures: 0), tag: "置顶"),
+            Self.item(id: "2", major: Self.opus(pictures: 0))
+        ])
+
+        #expect(items.map(\.isPinned) == [true, false])
     }
 
     @Test
@@ -56,6 +90,10 @@ struct BiliAPIClientDynamicTests {
 
         await #expect(throws: BiliAPIError.authorizationRequired) {
             try await client.dynamicFeedPage(DynamicFeedCursor(filter: .all))
+        }
+        // 空间动态未登录时接口返回空列表而不是错误，所以同样不匿名请求。
+        await #expect(throws: BiliAPIError.authorizationRequired) {
+            try await client.dynamicFeedPage(DynamicFeedCursor(source: .space(memberID: 42)))
         }
         await #expect(throws: BiliAPIError.authorizationRequired) {
             try await client.dynamicUnreadCount()
@@ -370,17 +408,19 @@ struct BiliAPIClientDynamicTests {
         authorVIPStatus: Int = 0,
         description: String = "null",
         major: String = "null",
-        original: String? = nil
+        original: String? = nil,
+        tag: String? = nil
     ) -> String {
         let basic = basic ?? Self.basic(type: 11, oid: "500")
         let original = original.map { #","orig":\#($0)"# } ?? ""
+        let tag = tag.map { #","module_tag":{"text":"\#($0)"}"# } ?? ""
         return #"""
             {"id_str":"\#(id)","type":"\#(type)","visible":\#(visible),"basic":\#(basic),"modules":{
              "module_author":{"mid":42,"name":"作者","face":"https://i0.hdslb.com/bfs/face/a.jpg",
               "pub_action":"","pub_ts":1700000000,"type":"\#(authorType)",
               "vip":{"status":\#(authorVIPStatus),"type":2,"nickname_color":"#FB7299"}},
              "module_dynamic":{"desc":\#(description),"major":\#(major),"additional":null},
-             "module_stat":{"forward":{"count":1},"comment":{"count":2},"like":{"count":3,"status":true}}}\#(original)}
+             "module_stat":{"forward":{"count":1},"comment":{"count":2},"like":{"count":3,"status":true}}\#(tag)}\#(original)}
             """#
     }
 

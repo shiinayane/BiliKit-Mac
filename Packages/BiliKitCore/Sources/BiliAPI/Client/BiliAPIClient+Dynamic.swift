@@ -2,8 +2,8 @@ import BiliApplication
 import BiliModels
 import Foundation
 
-/// 关注动态流、新动态数与按 ID 读单条动态：都只按账户读取，本地无凭据时直接失败（动态流匿名请求一律 -101，见
-/// SECURITY-MODEL §3）。
+/// 关注动态流、空间动态、新动态数与按 ID 读单条动态：都只按账户读取，本地无凭据时直接失败（动态流匿名请求一律
+/// -101，空间动态匿名请求返回空列表，见 SECURITY-MODEL §3）。
 ///
 /// 都不签 WBI：网页端如此，实测不签也能读。
 extension BiliAPIClient {
@@ -16,22 +16,44 @@ extension BiliAPIClient {
     /// 网页端动态页的 `web_location`，列表与新动态数都带。
     private static let dynamicWebLocation = "333.1365"
     private static let dynamicReferer = "https://t.bilibili.com/"
+    /// 网页端空间动态页的 `web_location`。
+    private static let spaceDynamicWebLocation = "333.1387"
 
-    /// 读取动态流的一页；接口说还有更多却没给游标时整页失败，免得把“还有”误当成到底。
+    /// 读取动态的一页（关注动态流或空间动态）；接口说还有更多却没给游标时整页失败，免得把“还有”误当成到底。
+    ///
+    /// 空间动态与动态流同一套 `features` 与映射（实测原样能解），每页 12 条；它的 `web_location` 与 Referer 照抄网页端空间页。
     func dynamicFeedPage(_ cursor: DynamicFeedCursor) async throws -> DynamicFeedRemotePage {
-        var queryItems = [
-            URLQueryItem(name: "type", value: Self.dynamicFeedType(cursor.filter)),
+        let path: String
+        let referer: String
+        var queryItems: [URLQueryItem]
+        switch cursor.source {
+        case .following(let filter):
+            path = BiliAccountReadPath.dynamicFeed
+            referer = Self.dynamicReferer
+            queryItems = [
+                URLQueryItem(name: "type", value: Self.dynamicFeedType(filter)),
+                URLQueryItem(name: "web_location", value: Self.dynamicWebLocation)
+            ]
+        case .space(let memberID):
+            guard memberID > 0 else { throw BiliAPIError.invalidRequest }
+            path = BiliAccountReadPath.spaceDynamicFeed
+            referer = "https://space.bilibili.com/\(memberID)/dynamic"
+            queryItems = [
+                URLQueryItem(name: "host_mid", value: String(memberID)),
+                URLQueryItem(name: "web_location", value: Self.spaceDynamicWebLocation)
+            ]
+        }
+        queryItems += [
             URLQueryItem(name: "timezone_offset", value: "-480"),
             URLQueryItem(name: "platform", value: "web"),
-            URLQueryItem(name: "features", value: Self.dynamicFeedFeatures),
-            URLQueryItem(name: "web_location", value: Self.dynamicWebLocation)
+            URLQueryItem(name: "features", value: Self.dynamicFeedFeatures)
         ]
         if let offset = cursor.offset {
             queryItems.append(URLQueryItem(name: "offset", value: offset.rawValue))
         }
         let payload: DynamicFeedPagePayload = try await get(
-            url: try endpoint(path: BiliAccountReadPath.dynamicFeed, queryItems: queryItems),
-            referer: Self.dynamicReferer,
+            url: try endpoint(path: path, queryItems: queryItems),
+            referer: referer,
             access: .accountRead(missingCredential: .fail)
         )
         return try payload.page()

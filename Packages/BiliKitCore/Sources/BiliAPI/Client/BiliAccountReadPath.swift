@@ -55,6 +55,8 @@ public enum BiliAccountReadPath {
     public static let relation = "/x/relation"
     /// 关注的人的动态流（只按账户读取）。
     public static let dynamicFeed = "/x/polymer/web-dynamic/v1/feed/all"
+    /// 一个人空间里的动态（只按账户读取：未登录返回空列表）。
+    public static let spaceDynamicFeed = "/x/polymer/web-dynamic/v1/feed/space"
     /// 上次读取动态流之后的新动态数（只按账户读取）。
     public static let dynamicFeedUpdate = "/x/polymer/web-dynamic/v1/feed/all/update"
     /// 单条动态（按动态 ID，只按账户读取）。

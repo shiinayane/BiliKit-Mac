@@ -27,9 +27,13 @@ extension LibraryVideoListModel where Item == DynamicItem, Cursor == DynamicFeed
             bvid: \.id.rawValue,
             load: { cursor in
                 guard let cursor else { throw ContentApplicationError.invalidRequest }
-                let feedRead =
-                    cursor.offset == nil
-                    ? unread.beginFeedRead(cursor.filter, scope: accountScope()) : nil
+                // 只有关注动态流的第一页会让服务端清零新动态数；空间动态不经这个模型。
+                let feedRead: DynamicUnreadCounter.FeedRead? =
+                    if cursor.offset == nil, case .following(let filter) = cursor.source {
+                        unread.beginFeedRead(filter, scope: accountScope())
+                    } else {
+                        nil
+                    }
                 let likesRead = likes.beginServerRead()
                 let page = try await useCase.page(cursor)
                 if let feedRead { unread.finishFeedRead(feedRead) }
