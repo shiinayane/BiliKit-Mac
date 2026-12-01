@@ -8,10 +8,59 @@ import Testing
 
 @testable import BiliLibraryFeature
 
-/// 阅读栏按视野取图：打开长文时只请求视野附近的图，滚到哪里再请求哪里；取不到的图滚动时不反复重试。
+/// 阅读栏的排版与按视野取图：排完即是整篇的高度（改字号后按它恢复位置），文本视图一直走 TextKit 2；打开长文时只请求
+/// 视野附近的图，滚到哪里再请求哪里；取不到的图滚动时不反复重试。
 @Suite
 @MainActor
 struct DynamicArticlePictureLoadingTests {
+    /// 排完整篇后文本视图立刻是排版的高度：TextKit 2 的 `sizeToFit` 要到下一轮布局才改高度，紧接着的锚点恢复会按旧高度
+    /// 夹住可滚动的范围（依赖的系统行为，本机 macOS 27 实测）。
+    @Test
+    func theReaderIsAsTallAsItsLayoutRightAfterLayingOut() throws {
+        let rendering = DynamicCardRendering(
+            imagePipeline: RecordingArticleImageLoader(),
+            resolveURL: { reference, _ in reference.remoteURL }
+        )
+        let article = DynamicArticle(
+            id: try #require(DynamicID(rawValue: "1")),
+            title: nil,
+            blocks: (0..<12).map { index in
+                .text(
+                    DynamicArticleText(
+                        content: CommentContent(
+                            message: String(repeating: "第\(index)段专栏正文，撑出比视口高得多的文章。", count: 8)
+                        ),
+                        styles: []
+                    ),
+                    alignment: .natural
+                )
+            }
+        )
+        let controller = DynamicArticleReaderController(rendering: rendering)
+        let root = controller.rootView
+        root.frame = CGRect(x: 0, y: 0, width: 800, height: 600)
+        root.layoutSubtreeIfNeeded()
+
+        controller.update(
+            DynamicArticleReaderController.Inputs(
+                article: article,
+                title: nil,
+                byline: "作者",
+                bodySize: DynamicArticleGeometry.defaultBodyFontSize
+            ),
+            onOpenLink: { _ in },
+            onOpenPictures: { _ in }
+        )
+
+        let layoutManager = try #require(root.textView.textLayoutManager)
+        let laidOut =
+            ceil(layoutManager.usageBoundsForTextContainer.height)
+            + root.textView.textContainerInset.height * 2
+        #expect(laidOut > root.scrollView.contentSize.height)
+        #expect(root.textView.frame.height == laidOut)
+        controller.tearDown()
+    }
+
     @Test
     func picturesLoadAroundTheViewportAndFailuresAreNotRetriedOnScroll() async throws {
         let loader = RecordingArticleImageLoader()
@@ -40,7 +89,6 @@ struct DynamicArticlePictureLoadingTests {
             onOpenLink: { _ in },
             onOpenPictures: { _ in }
         )
-        Self.layOutWholeText(root)
         await Self.settle()
         let opened = loader.requested
         let firstURL = try #require(opened.first)
@@ -57,14 +105,6 @@ struct DynamicArticlePictureLoadingTests {
         await Self.settle()
         #expect(loader.requested.filter { $0 == firstURL }.count == 1)
         controller.tearDown()
-    }
-
-    private static func layOutWholeText(_ root: DynamicArticleReaderRootView) {
-        guard let layoutManager = root.textView.layoutManager,
-            let container = root.textView.textContainer
-        else { return }
-        layoutManager.ensureLayout(for: container)
-        root.textView.sizeToFit()
     }
 
     private static func scroll(_ root: DynamicArticleReaderRootView, toY y: CGFloat) {

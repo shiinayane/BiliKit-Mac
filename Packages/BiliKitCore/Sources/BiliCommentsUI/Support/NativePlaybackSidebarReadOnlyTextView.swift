@@ -15,21 +15,16 @@ package struct NativePlaybackSidebarLinkedText: Equatable {
     }
 }
 
-/// 侧栏里只读、可选中的文字；链接点击经 `onOpenLink` 交出，与评论正文同一套链接值。
+/// 侧栏里只读、可选中的文字（TextKit 2，见 `NativeTextKit`）；链接点击经 `onOpenLink` 交出，与评论正文同一套链接值。
 @MainActor
 package final class NativePlaybackSidebarReadOnlyTextView: NSTextView, NSTextViewDelegate {
     package var onOpenLink: ((CommentLinkTarget) -> Void)?
     private var linkTargets: [CommentLinkTarget] = []
 
     package init(font: NSFont, color: NSColor = .labelColor) {
-        let storage = NSTextStorage()
-        let manager = NSLayoutManager()
-        let container = NSTextContainer(
+        let container = NativeTextKit.makeContainer(
             size: NSSize(width: 0, height: CGFloat.greatestFiniteMagnitude)
         )
-        storage.addLayoutManager(manager)
-        manager.addTextContainer(container)
-        container.lineFragmentPadding = 0
         container.widthTracksTextView = true
         container.heightTracksTextView = false
         super.init(frame: .zero, textContainer: container)
@@ -78,8 +73,7 @@ package final class NativePlaybackSidebarReadOnlyTextView: NSTextView, NSTextVie
         let attributed = NativePlaybackSidebarTextLayout.attributedText(
             text.text,
             font: font,
-            color: color,
-            maximumLines: maximumLines
+            color: color
         )
         let applied = NativePlaybackTextLinks.apply(
             text.links,

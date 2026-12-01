@@ -199,14 +199,13 @@ struct DynamicCardInteractionTests {
         in textView: NSTextView,
         container: NSView
     ) throws -> NSPoint {
-        let layoutManager = try #require(textView.layoutManager)
-        let textContainer = try #require(textView.textContainer)
-        layoutManager.ensureLayout(for: textContainer)
-        let glyphs = layoutManager.glyphRange(
-            forCharacterRange: NSRange(location: range.location, length: range.length),
-            actualCharacterRange: nil
+        let layoutManager = try #require(textView.textLayoutManager)
+        let rect = try #require(
+            NativeTextKit.segmentFrames(
+                for: NSRange(location: range.location, length: range.length),
+                in: layoutManager
+            ).first
         )
-        let rect = layoutManager.boundingRect(forGlyphRange: glyphs, in: textContainer)
         let local = NSPoint(
             x: rect.midX + textView.textContainerOrigin.x,
             y: rect.midY + textView.textContainerOrigin.y

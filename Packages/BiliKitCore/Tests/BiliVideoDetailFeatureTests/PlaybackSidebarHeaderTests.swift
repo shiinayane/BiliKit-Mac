@@ -29,12 +29,35 @@ struct PlaybackSidebarHeaderTests: PlaybackSidebarFixtures {
 
         #expect(collapsed.overflows)
         #expect(collapsed.maximumLines == NativePlaybackSummaryGeometry.collapsedLineLimit)
+        // 一整段长简介折叠后是五行，不是一行。
+        #expect(collapsed.textFrame.height == Self.summaryLineHeight * 5)
         #expect(collapsed.toggleFrame.height > 0)
         #expect(expanded.maximumLines == nil)
         #expect(expanded.height > collapsed.height)
         #expect(!short.overflows)
         #expect(short.maximumLines == nil)
         #expect(short.toggleFrame.height == 0)
+    }
+
+    /// 分段的简介按行数折叠：四段与恰好五段不折叠，六段折叠成前五行。
+    @Test(arguments: [(4, false), (5, false), (6, true)])
+    @MainActor
+    func multiParagraphSummaryCollapsesByLineCount(paragraphs: Int, overflows: Bool) {
+        let summary = (1...paragraphs).map { "第\($0)段" }.joined(separator: "\n")
+        let collapsed = NativePlaybackSummaryGeometry(summary: summary, width: 240, expanded: false)
+
+        #expect(collapsed.overflows == overflows)
+        #expect(collapsed.textFrame.height == Self.summaryLineHeight * CGFloat(min(paragraphs, 5)))
+    }
+
+    /// 简介字体一行的高度。
+    @MainActor
+    private static var summaryLineHeight: CGFloat {
+        NativePlaybackSidebarTextLayout.height(
+            "一",
+            width: 240,
+            font: NativePlaybackSummaryGeometry.textFont
+        )
     }
 
     @Test

@@ -1,8 +1,8 @@
 import AppKit
 import BiliModels
 
-/// 评论正文：可选择、不可编辑的 `NSTextView`，显示渲染器给出的富文本，点击链接（含链接前的图标附件）交给
-/// `onOpenLink`。
+/// 评论正文：可选择、不可编辑的 `NSTextView`（TextKit 2，见 `NativeTextKit`），显示渲染器给出的富文本，点击链接（含链接前的
+/// 图标附件）交给 `onOpenLink`。
 ///
 /// 拥有表情与链接图标的加载 Task 与它的代次 `renderGeneration`：每次设置内容或释放时递增并取消在途加载；加载结果
 /// 只在代次与渲染作用域都仍相同时写回附件。有附件加载失败时重新渲染（失败的改回原文）并通知行高变化。
@@ -21,6 +21,10 @@ package final class NativePlaybackCommentTextView: NSTextView, NSTextViewDelegat
                 maximumLines == nil
                 ? NativePlaybackSidebarTextLayout.wrappingLineBreakMode
                 : NativePlaybackSidebarTextLayout.truncatingLineBreakMode
+            // 改容器的行数上限不保证让 TextKit 2 重排已有的内容（只换行数、不换文字的情形，如动态详情与列表复用卡片）。
+            if let textLayoutManager {
+                textLayoutManager.invalidateLayout(for: textLayoutManager.documentRange)
+            }
         }
     }
     /// 为 true 时只有链接（含链接前的图标）接收鼠标，其余位置的点按交给下面的视图；评论正文为 false，可以选择文字。
@@ -40,12 +44,7 @@ package final class NativePlaybackCommentTextView: NSTextView, NSTextViewDelegat
     private var linkTargets: [CommentLinkTarget] = []
 
     package init() {
-        let storage = NSTextStorage()
-        let manager = NSLayoutManager()
-        let container = NSTextContainer(size: .zero)
-        storage.addLayoutManager(manager)
-        manager.addTextContainer(container)
-        container.lineFragmentPadding = 0
+        let container = NativeTextKit.makeContainer()
         container.widthTracksTextView = true
         container.heightTracksTextView = false
         super.init(frame: .zero, textContainer: container)
@@ -82,50 +81,31 @@ package final class NativePlaybackCommentTextView: NSTextView, NSTextViewDelegat
     /// 不是选择文字。
     package override func resetCursorRects() {
         guard hitsOnlyLinks else { return super.resetCursorRects() }
-        guard let layoutManager, let textContainer, let textStorage else { return }
+        for rect in linkFrames() {
+            addCursorRect(rect, cursor: .pointingHand)
+        }
+    }
+
+    /// `point` 在父视图坐标里；落在某段链接（含链接前的图标）的排版框内时为 true。
+    private func hasLink(atSuperviewPoint point: NSPoint) -> Bool {
+        let local = convert(point, from: superview)
+        return linkFrames().contains { $0.contains(local) }
+    }
+
+    /// 各段链接的排版框（本视图坐标）；点按判断与手形指针共用这一份，两者落在同一片区域。
+    private func linkFrames() -> [CGRect] {
+        guard let textLayoutManager, let textStorage, textStorage.length > 0 else { return [] }
         let origin = textContainerOrigin
+        var frames: [CGRect] = []
         textStorage.enumerateAttribute(
             .link,
             in: NSRange(location: 0, length: textStorage.length)
         ) { value, range, _ in
             guard value != nil else { return }
-            let glyphs = layoutManager.glyphRange(
-                forCharacterRange: range,
-                actualCharacterRange: nil
-            )
-            layoutManager.enumerateEnclosingRects(
-                forGlyphRange: glyphs,
-                withinSelectedGlyphRange: NSRange(location: NSNotFound, length: 0),
-                in: textContainer
-            ) { rect, _ in
-                self.addCursorRect(rect.offsetBy(dx: origin.x, dy: origin.y), cursor: .pointingHand)
-            }
+            frames += NativeTextKit.segmentFrames(for: range, in: textLayoutManager)
+                .map { $0.offsetBy(dx: origin.x, dy: origin.y) }
         }
-    }
-
-    /// `point` 在父视图坐标里；落在某个字形的排版框内且那个字符带链接时为 true。
-    private func hasLink(atSuperviewPoint point: NSPoint) -> Bool {
-        guard let layoutManager, let textContainer, let textStorage, textStorage.length > 0
-        else { return false }
-        let local = convert(point, from: superview)
-        let location = NSPoint(
-            x: local.x - textContainerOrigin.x,
-            y: local.y - textContainerOrigin.y
-        )
-        var fraction: CGFloat = 0
-        let glyph = layoutManager.glyphIndex(
-            for: location,
-            in: textContainer,
-            fractionOfDistanceThroughGlyph: &fraction
-        )
-        let glyphRect = layoutManager.boundingRect(
-            forGlyphRange: NSRange(location: glyph, length: 1),
-            in: textContainer
-        )
-        guard glyphRect.contains(location) else { return false }
-        let character = layoutManager.characterIndexForGlyph(at: glyph)
-        guard character < textStorage.length else { return false }
-        return textStorage.attribute(.link, at: character, effectiveRange: nil) != nil
+        return frames
     }
 
     package func setContent(
@@ -213,12 +193,10 @@ package final class NativePlaybackCommentTextView: NSTextView, NSTextViewDelegat
                 applyContent()
                 onLayoutChange?()
             } else {
-                layoutManager?.invalidateDisplay(
-                    forCharacterRange: NSRange(
-                        location: 0,
-                        length: textStorage?.length ?? 0
-                    )
-                )
+                // 附件换了图、尺寸不变：只设 needsDisplay 不一定重画附件，先让排版失效（TextKit 2 实测）。
+                if let textLayoutManager {
+                    textLayoutManager.invalidateLayout(for: textLayoutManager.documentRange)
+                }
                 needsDisplay = true
             }
         }

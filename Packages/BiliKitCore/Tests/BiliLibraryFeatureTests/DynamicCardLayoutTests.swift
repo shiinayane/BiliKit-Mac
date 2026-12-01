@@ -157,20 +157,13 @@ struct DynamicCardLayoutTests {
 
     /// 文本视图此刻排出的正文高度（TextKit 的已用区域）。
     private static func usedTextHeight(_ textView: NSTextView) -> CGFloat {
-        guard let layoutManager = textView.layoutManager, let container = textView.textContainer
-        else { return 0 }
-        layoutManager.ensureLayout(for: container)
-        return ceil(layoutManager.usedRect(for: container).height)
+        guard let layoutManager = textView.textLayoutManager else { return 0 }
+        layoutManager.ensureLayout(for: layoutManager.documentRange)
+        return ceil(layoutManager.usageBoundsForTextContainer.height)
     }
 
     private static func lineCount(_ textView: NSTextView) -> Int {
-        guard let layoutManager = textView.layoutManager, let container = textView.textContainer
-        else { return 0 }
-        layoutManager.ensureLayout(for: container)
-        var lines = 0
-        layoutManager.enumerateLineFragments(
-            forGlyphRange: layoutManager.glyphRange(for: container)
-        ) { _, _, _, _, _ in lines += 1 }
-        return lines
+        guard let layoutManager = textView.textLayoutManager else { return 0 }
+        return NativeTextKit.lineCount(in: layoutManager)
     }
 }
