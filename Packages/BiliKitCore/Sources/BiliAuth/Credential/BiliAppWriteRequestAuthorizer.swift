@@ -55,13 +55,13 @@ public struct BiliAppWriteRequestAuthorizer: HTTPSubjectBoundRequestAuthorizing,
             ]
         ),
         "/x/v2/view/like/triple": Schema(method: .post, fields: ["aid": .positiveInteger]),
-        // 发评论：主机是 api.bilibili.com（`AppRequestAuthorizationSupport.hostsByPath`），只收视频评论区的单条评论；
+        // 发评论：主机是 api.bilibili.com（`AppRequestAuthorizationSupport.hostsByPath`），只收可写评论区的单条评论；
         // `plat` 固定为 2（Android，TV 端 appkey 同属 Android 客户端）；回复时 `root` 与 `parent` 成对出现；@ 提及表只能关联
         // 正文里「@昵称」出现过的人。网页附带的 `gaia_source`、`pictures`、`sync_to_dynamic` 不发送，schema 也不接受。
         "/x/v2/reply/add": Schema(
             method: .post,
             fields: [
-                "type": .literal("1"),
+                "type": .commentSubjectType,
                 "oid": .positiveInteger,
                 "message": .commentText,
                 "plat": .literal("2")

@@ -52,7 +52,9 @@ extension BiliAPIClient {
         guard hasAppWriteAuthorizer else {
             throw BiliAPIError.authorizationRequired
         }
-        guard accountID > 0, request.subject.type == 1, request.subject.oid > 0 else {
+        guard accountID > 0, CommentSubjectIdentity.writableTypes.contains(request.subject.type),
+            request.subject.oid > 0
+        else {
             throw BiliAPIError.invalidRequest
         }
         var fields = [

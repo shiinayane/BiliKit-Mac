@@ -85,6 +85,12 @@ public struct BiliAccountWriteRequestAuthorizer: HTTPSubjectBoundRequestAuthoriz
 
     /// 字段取值的形状；App 端写入的 `BiliAppWriteRequestAuthorizer` 校验 query 时也用它。
     enum FieldShape: Sendable {
+        /// 评论写入的评论区 `type`：只收 `CommentSubjectIdentity.writableTypes`（赞、踩与发评论共用），防止把写入引到没有
+        /// 实测过的评论区（见 SECURITY-MODEL §3）。
+        static let commentSubjectType = FieldShape.oneOf(
+            Set(CommentSubjectIdentity.writableTypes.map(String.init))
+        )
+
         /// 正整数（稿件 aid、收藏夹 id 等），只由 ASCII 数字组成、没有前导零：同一个数只有一种写法，去重与比较按字面进行。
         case positiveInteger
         /// 固定取值（`type=2`、`platform=web`）。
@@ -327,10 +333,10 @@ public struct BiliAccountWriteRequestAuthorizer: HTTPSubjectBoundRequestAuthoriz
         cookieNames: [.session]
     )
 
-    /// 评论点赞与点踩共用的 schema：单条评论，`action` 只能是 1（打开）或 0（取消）。
+    /// 评论点赞与点踩共用的 schema：可写评论区里的单条评论，`action` 只能是 1（打开）或 0（取消）。
     private static let commentReactionSchema = Schema(
         requiredFields: [
-            "type": .literal("1"),
+            "type": .commentSubjectType,
             "oid": .positiveInteger,
             "rpid": .positiveInteger,
             "action": .oneOf(["0", "1"])

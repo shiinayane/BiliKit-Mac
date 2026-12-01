@@ -229,10 +229,13 @@ struct BiliAccountWriteRequestAuthorizerTests {
         }
     }
 
-    /// 评论的赞与踩只收视频评论区的单条评论，`action` 只能是 1（打开）或 0（取消）；发评论不在网页写入里（走 App 端）。
+    /// 评论的赞与踩只收可写评论区（视频与动态、专栏）的单条评论，`action` 只能是 1（打开）或 0（取消）；没登记的评论区
+    /// （如话题 2）拒绝；发评论不在网页写入里（走 App 端）。
     @Test(arguments: [
         ("/x/v2/reply/action", "type=1&oid=170001&rpid=11&action=1"),
-        ("/x/v2/reply/hate", "type=1&oid=170001&rpid=11&action=0")
+        ("/x/v2/reply/hate", "type=1&oid=170001&rpid=11&action=0"),
+        ("/x/v2/reply/action", "type=11&oid=170001&rpid=11&action=1"),
+        ("/x/v2/reply/hate", "type=17&oid=1276810867103498244&rpid=11&action=1")
     ])
     func authorizesCommentReactions(path: String, body: String) async throws {
         let authorized = try await makeAuthorizer().authorize(
@@ -246,7 +249,7 @@ struct BiliAccountWriteRequestAuthorizerTests {
     @Test(arguments: [
         ("/x/v2/reply/add", "type=1&oid=170001&message=a&plat=1"),
         ("/x/v2/reply/action", "type=1&oid=170001&rpid=11&action=2"),
-        ("/x/v2/reply/action", "type=11&oid=170001&rpid=11&action=1"),
+        ("/x/v2/reply/action", "type=2&oid=170001&rpid=11&action=1"),
         ("/x/v2/reply/hate", "type=1&oid=170001&rpid=11,12&action=1")
     ])
     func rejectsCommentRequestsOutsideTheSchema(path: String, body: String) async throws {

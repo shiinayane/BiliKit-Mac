@@ -1,14 +1,16 @@
 import BiliModels
 import Foundation
 
-/// 表态或回复作用的一条评论：评论区对象加评论 ID；只接受视频评论区与正数 ID。
+/// 表态或回复作用的一条评论：评论区对象加评论 ID；只接受可写的评论区（`CommentSubjectIdentity.writableTypes`）与正数 ID。
 public struct CommentWriteTarget: Sendable, Hashable {
     public let subject: CommentSubjectIdentity
     public let commentID: CommentID
 
-    /// 不是视频评论区、`oid` 或评论 ID 不是正数时为 nil，不发请求。
+    /// 评论区不可写、`oid` 或评论 ID 不是正数时为 nil，不发请求。
     public init?(subject: CommentSubjectIdentity, commentID: CommentID) {
-        guard subject.type == 1, subject.oid > 0, commentID.rawValue > 0 else { return nil }
+        guard CommentSubjectIdentity.writableTypes.contains(subject.type), subject.oid > 0,
+            commentID.rawValue > 0
+        else { return nil }
         self.subject = subject
         self.commentID = commentID
     }
@@ -53,7 +55,8 @@ public struct CommentPostRequest: Sendable, Equatable {
     /// 每个昵称都以「@昵称」出现在正文里（`CommentPostMentions.isValid`）；回复楼中楼里的回复时就是被回复者，与官方客户端
     /// 一致（实测官方的「回复 @某人 :」回复都在 `members` 里带着被回复者）。
     public let mentions: [String: Int64]
-    /// 这个评论区所属视频的 UP 主 mid，不发给服务端：只用来在服务端给回的条目上标出 UP 主（给回的正文里没有 UP 主 mid）。
+    /// 这个评论区所属内容的作者 mid（视频的 UP 主、动态的作者），不发给服务端：只用来在服务端给回的条目上标出 UP 主（给回的
+    /// 正文里没有 UP 主 mid）。
     public let uploaderID: Int64?
 }
 
@@ -150,7 +153,7 @@ public struct CommentWriteUseCase: Sendable {
         mentions: [String: Int64],
         uploaderID: Int64?
     ) -> CommentPostRequest? {
-        guard subject.type == 1, subject.oid > 0,
+        guard CommentSubjectIdentity.writableTypes.contains(subject.type), subject.oid > 0,
             let message = CommentPostText.normalized(message),
             CommentPostMentions.isValid(mentions, in: message)
         else { return nil }

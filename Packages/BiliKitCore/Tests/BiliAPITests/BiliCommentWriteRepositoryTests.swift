@@ -7,17 +7,23 @@ import Testing
 
 /// 固定评论写入契约：发评论以 App 鉴权发往 api 主机的 `reply/add`，回复带成对的 `root`／`parent`，回复楼中楼时带
 /// `at_name_to_mid`；服务端给回的条目按列表的同一映射成为评论（标出 UP 主），给回的条目解不出时仍算发出成功；赞与踩是网页
-/// 表单；评论接口的业务码映射为对应的写入错误。
+/// 表单；视频与动态、专栏的评论区按各自的 `type`／`oid` 发出，没登记可写的评论区不发；评论接口的业务码映射为对应的写入错误。
 @Suite(.timeLimit(.minutes(1)))
 struct BiliCommentWriteRepositoryTests {
     private static let subject = CommentSubjectIdentity.video(aid: 771_792_698)
+    /// 转发动态的评论区（type 17，oid 是动态 ID）。
+    private static let dynamicSubject = CommentSubjectIdentity(
+        type: 17,
+        oid: 1_276_810_867_103_498_244
+    )
 
-    @Test
-    func postsReplyThroughTheAppFormAndMapsTheEchoedComment() async throws {
+    @Test(arguments: [subject, dynamicSubject])
+    func postsReplyThroughTheAppFormAndMapsTheEchoedComment(
+        subject: CommentSubjectIdentity
+    ) async throws {
+        let reply = Self.replyJSON(rpid: 31, root: 11, parent: 21, subject: subject)
         let transport = StubTransport(responses: [
-            jsonResponse(
-                #"{"code":0,"data":{"reply":\#(Self.replyJSON(rpid: 31, root: 11, parent: 21))}}"#
-            )
+            jsonResponse(#"{"code":0,"data":{"reply":\#(reply)}}"#)
         ])
         let authorizer = StubSubjectBoundAuthorizer()
         let repository = BiliCommentWriteRepository(
@@ -26,7 +32,7 @@ struct BiliCommentWriteRepositoryTests {
         let request = try #require(
             CommentWriteUseCase.request(
                 message: "回复 @某人 : 好+1",
-                subject: Self.subject,
+                subject: subject,
                 replyTarget: CommentReplyTarget(
                     rootID: CommentID(rawValue: 11),
                     parentID: CommentID(rawValue: 21)
@@ -44,7 +50,8 @@ struct BiliCommentWriteRepositoryTests {
         #expect(authorized.headers["Cookie"] == nil && authorized.headers["Referer"] == nil)
         #expect(
             formFields(authorized) == [
-                "type": "1", "oid": "771792698", "root": "11", "parent": "21",
+                "type": String(subject.type), "oid": String(subject.oid), "root": "11",
+                "parent": "21",
                 "message": "回复 @某人 : 好+1", "plat": "2", "at_name_to_mid": #"{"某人":7}"#
             ]
         )
@@ -83,14 +90,16 @@ struct BiliCommentWriteRepositoryTests {
     }
 
     @Test(arguments: [
-        (CommentReactionOperation.Kind.like, true, "/x/v2/reply/action", "1"),
-        (.dislike, false, "/x/v2/reply/hate", "0")
+        (CommentReactionOperation.Kind.like, true, "/x/v2/reply/action", "1", subject),
+        (.dislike, false, "/x/v2/reply/hate", "0", subject),
+        (.like, true, "/x/v2/reply/action", "1", CommentSubjectIdentity(type: 11, oid: 417_404_074))
     ])
     func reactionsAreWebForms(
         kind: CommentReactionOperation.Kind,
         isOn: Bool,
         path: String,
-        action: String
+        action: String,
+        subject: CommentSubjectIdentity
     ) async throws {
         let authorizer = StubSubjectBoundAuthorizer()
         let repository = BiliCommentWriteRepository(
@@ -100,7 +109,7 @@ struct BiliCommentWriteRepositoryTests {
             )
         )
         let target = try #require(
-            CommentWriteTarget(subject: Self.subject, commentID: CommentID(rawValue: 11))
+            CommentWriteTarget(subject: subject, commentID: CommentID(rawValue: 11))
         )
         let current: CommentReaction = isOn ? .none : (kind == .like ? .liked : .disliked)
         let desired: CommentReaction = isOn ? (kind == .like ? .liked : .disliked) : .none
@@ -114,7 +123,8 @@ struct BiliCommentWriteRepositoryTests {
         #expect(authorized.url.absoluteString == "https://api.bilibili.com\(path)")
         #expect(
             formFields(authorized) == [
-                "type": "1", "oid": "771792698", "rpid": "11", "action": action
+                "type": String(subject.type), "oid": String(subject.oid), "rpid": "11",
+                "action": action
             ]
         )
     }
@@ -155,9 +165,31 @@ struct BiliCommentWriteRepositoryTests {
         }
     }
 
+    /// 没登记可写的评论区（话题 2）构造不出表态对象与发评论请求，不会走到网络。
+    @Test
+    func unregisteredSubjectsProduceNoWrite() {
+        let topic = CommentSubjectIdentity(type: 2, oid: 170_001)
+
+        #expect(CommentWriteTarget(subject: topic, commentID: CommentID(rawValue: 11)) == nil)
+        #expect(
+            CommentWriteUseCase.request(
+                message: "好",
+                subject: topic,
+                replyTarget: nil,
+                mentions: [:],
+                uploaderID: nil
+            ) == nil
+        )
+    }
+
     /// 合成的评论条目（不含真实用户信息），字段只取映射用到的。
-    private static func replyJSON(rpid: Int64, root: Int64, parent: Int64) -> String {
-        #"{"rpid":\#(rpid),"oid":771792698,"type":1,"root":\#(root),"parent":\#(parent),"dialog":\#(parent),"#
+    private static func replyJSON(
+        rpid: Int64,
+        root: Int64,
+        parent: Int64,
+        subject: CommentSubjectIdentity
+    ) -> String {
+        #"{"rpid":\#(rpid),"oid":\#(subject.oid),"type":\#(subject.type),"root":\#(root),"parent":\#(parent),"dialog":\#(parent),"#
             + #""state":0,"ctime":1700000000,"like":0,"rcount":0,"action":0,"#
             + #""member":{"mid":"42","uname":"作者"},"content":{"message":"回复 @某人 : 好+1"}}"#
     }
