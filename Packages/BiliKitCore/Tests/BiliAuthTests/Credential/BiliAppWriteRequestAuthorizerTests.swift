@@ -184,10 +184,12 @@ struct BiliAppWriteRequestAuthorizerTests {
         }
     }
 
-    /// 发评论只在 api 主机上授权（App 主机上的同一 path 拒绝）；回复要同时带 `root` 与 `parent`；@ 提及表必须是昵称到
-    /// 正整数 mid 的 JSON 对象，且每个昵称都以「@昵称」出现在正文里。
+    /// 发评论只在 api 主机上授权（App 主机上的同一 path 拒绝），只收可写评论区（视频与动态、专栏，话题 2 等拒绝）；回复要
+    /// 同时带 `root` 与 `parent`；@ 提及表必须是昵称到正整数 mid 的 JSON 对象，且每个昵称都以「@昵称」出现在正文里。
     @Test(arguments: [
         ("api.bilibili.com", "type=1&oid=170001&message=a&plat=2", true),
+        ("api.bilibili.com", "type=12&oid=54168889&message=a&plat=2", true),
+        ("api.bilibili.com", "type=2&oid=170001&message=a&plat=2", false),
         (
             "api.bilibili.com",
             "type=1&oid=170001&root=11&parent=12&message=%E5%9B%9E%E5%A4%8D%20%40%E6%9F%90%E4%BA%BA%20%3A%20a"

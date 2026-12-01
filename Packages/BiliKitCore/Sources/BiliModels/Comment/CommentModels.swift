@@ -4,7 +4,7 @@ import Foundation
 ///
 /// 读取只接受 `readableTypes` 里的 `type`：视频（1，`oid` 为 aid）、图文动态（11，相簿 id）、专栏（12，cv 号）与
 /// 纯文字和转发动态（17，动态 id）；`BiliAPIClient` 请求前拒绝其他 `type` 与非正 `oid`，映射时 `oid`／`type` 与之不符的
-/// 评论按解码失败处理。评论写入只接受视频（见 SECURITY-MODEL §3）。
+/// 评论按解码失败处理。评论写入只接受 `writableTypes`（见 SECURITY-MODEL §3）。
 public struct CommentSubjectIdentity: Sendable, Equatable, Hashable {
     public let type: Int
     public let oid: Int64
@@ -13,6 +13,13 @@ public struct CommentSubjectIdentity: Sendable, Equatable, Hashable {
     ///
     /// 四种都已用真实账号实测读取与映射；加入新的 `type` 前同样要先实测。
     public static let readableTypes: Set<Int> = [1, 11, 12, 17]
+
+    /// 评论写入（赞、踩与发评论）接受的 `type`；写入契约、API 客户端与两个写授权器的 schema 都取这一份。
+    ///
+    /// 与 `readableTypes` 分开列出：读取实测过的类型不因此就能写，加入一种评论区要先在那里实测发评论（发出的评论对其他人
+    /// 可见）。同一评论区里的其他写法（赞、踩、回复）与视频同一接口、同一字段，不逐一实测：视频（1）的四种都实测过；
+    /// 图文（11）、专栏（12）、转发（17）实测过发楼层评论与图文上的点赞和取消。
+    public static let writableTypes: Set<Int> = [1, 11, 12, 17]
 
     public static func video(aid: Int64) -> Self {
         Self(type: 1, oid: aid)

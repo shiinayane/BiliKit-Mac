@@ -242,6 +242,7 @@ package struct PlaybackCommentComposerView: View {
         guard case .failed(let failure) = model.phase else { return nil }
         return switch failure {
         case .signInRequired: CommentsUIStrings.localized("登录后才能发表评论。")
+        case .anotherPostInFlight: CommentsUIStrings.localized("另一条评论还在发送，发出后再试。")
         case .invalidText:
             CommentsUIStrings.localized(
                 "评论不能为空，最多 \(CommentPostText.maximumLength) 字。"

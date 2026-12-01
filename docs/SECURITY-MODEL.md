@@ -194,7 +194,7 @@
   以及发送普通视频弹幕（`POST /x/v2/dm/post`：`type` 固定为视频、`pool` 固定为普通池，`mode` 只收滚动、底部与顶部，颜色与字号
   只收输入胶囊的候选，正文按发送前同一规则校验为单行、非空、不超过 100 字；高级、代码与 BAS 弹幕一律拒绝。正文由用户提交，
   只在发送时出现在请求里，不记录、不持久化；本地上屏的那一条随弹幕会话清空），以及评论的赞与踩（`POST /x/v2/reply/action`
-  与 `.../reply/hate`：`type` 固定为视频，`oid` 与单条评论 `rpid` 都是正整数，`action` 只能是 1（打开）或 0（取消）），以及动态点赞（`POST /x/dynamic/feed/dyn/thumb`：JSON 正文只有字符串的
+  与 `.../reply/hate`：`type` 只收可写评论区（见下文发评论），`oid` 与单条评论 `rpid` 都是正整数，`action` 只能是 1（打开）或 0（取消）），以及动态点赞（`POST /x/dynamic/feed/dyn/thumb`：JSON 正文只有字符串的
   `dyn_id_str`（动态 ID 形状）与整数的 `up`，`up` 只能是 1（赞）或 2（取消），不收 0（切换），网页附带的 `spmid` 不发送也不
   接受），以及读过的专栏记入观看历史（`POST /x/v2/history/report`：`aid` 只收单个 cv 号，`type` 固定为 5（专栏）；同一接口的视频上报（其他 `type`，带 `cid` 与进度）一律拒绝。它在阅读栏读到专栏正文时自动发出，与观看进度一样不经写入结果提示）。发评论不在这里，走下面的 App 端写入。
   `toview/del` 的 `aid` 在接口文档里
@@ -238,12 +238,15 @@
   - 播放页的点赞（`POST /x/v2/view/like`，单个 `aid`，`like` 只能是 0（点赞）或 1（取消））、投币（`POST /x/v2/view/coin/add`，
     `multiply` 只能是 1 或 2、`select_like` 0 或 1）与三连（`POST /x/v2/view/like/triple`，只有 `aid`）：urlencoded 表单，只收
     实测成功的最少字段。网页的这三个接口会对部分账号或稿件以 -401／-403 拒绝，同一时刻 App 端成功，所以改走这里。
-  - 发评论与回复（`POST https://api.bilibili.com/x/v2/reply/add`）：`type` 固定为视频，`oid`（正整数），`message` 按发送前
+  - 发评论与回复（`POST https://api.bilibili.com/x/v2/reply/add`）：`type` 只收可写评论区——视频（1）、图文（11）、专栏（12）
+    与纯文字和转发动态（17），与赞踩共用 `CommentSubjectIdentity.writableTypes` 一份，`oid`（正整数），`message` 按发送前
     同一规则校验（非空、去掉首尾空白后不变、不超过 1000 字、除换行外没有控制字符），`plat` 固定为 2；回复时 `root` 与
     `parent`（正整数）必须成对出现；`at_name_to_mid` 可选，出现时只能是 1 到 10 项「昵称 → 正整数 mid」的 JSON 对象，且每个昵称都以
     「@昵称」出现在正文里，挡住借提及关联正文里没有的人。网页附带的 `gaia_source`、`pictures`、`sync_to_dynamic` 不发送，
     schema 也不接受。这是唯一不在 App 主机上的 App 端写入：主机按 path 精确登记（不用后缀匹配），其余 App 读写仍只认
     `app.bilibili.com`；正文上限为它单独放宽到 16 KiB。网页 Cookie 写入发出的评论实测被收下却对所有人隐藏，所以走这里。
+    可写评论区与可读的分开登记：读取实测过的类型不因此就能写，加入一种评论区要先在那里实测发评论、确认对其他人可见（挡住
+    把写入引到没有实测过的对象）；同一评论区里的赞、踩与回复与视频同一接口、同一字段，不逐一实测。
     正文由用户提交，只在发送时出现在请求里，不记录、不持久化；本地插入列表的那一条随评论列表清空。
 - 只有窗口主 API 注入这个授权器，allowlist 由 `LiveAPIClients` 声明、只引用 BiliAPI 的 `BiliAppWritePath`，与 App 端读取的
   allowlist 分开；新增 App 写操作同样需要 ROADMAP 的产品决定，并在授权器的 schema 表里逐条登记。

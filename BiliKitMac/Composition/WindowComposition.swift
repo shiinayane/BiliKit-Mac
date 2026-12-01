@@ -57,8 +57,11 @@ final class WindowComposition {
     let engagementModel: VideoEngagementModel
     /// 播放器上发送弹幕的输入胶囊；发送经 `accountWrites`，关窗时 reset。
     let danmakuComposer: DanmakuComposerModel
-    /// 评论区底部输入框与评论行上的赞、踩；写入经 `accountWrites`，关窗时 reset。
+    /// 播放页评论区底部输入框与评论行上的赞、踩；写入经 `accountWrites`，关窗时 reset。
     let commentWrite: PlaybackCommentWriteModel
+    /// 动态详情评论区的同一套写入：绑定详情自己的评论 ViewModel（与播放页的分开，理由见那份 ViewModel），草稿与回复对象
+    /// 不与播放页共用；写入经同一个 `accountWrites`，关窗时 reset。
+    let dynamicCommentWrite: PlaybackCommentWriteModel
     let trendingSearchModel: TrendingSearchViewModel
     let searchSuggestionSource: SearchSuggestionSource
     /// 搜索来源的草稿、筛选与已提交的条件；关窗时由搜索来源的描述 reset。
@@ -386,6 +389,22 @@ final class WindowComposition {
                 accountWrites.setCommentReaction(operation, rollback: rollback)
             }
         )
+        dynamicCommentWrite = PlaybackCommentWriteModel(
+            comments: navigationCoordinator.dynamicDetailPage.comments,
+            canWrite: { accountWrites.isWritable },
+            uploaderID: { [weak navigationCoordinator] subject in
+                guard let detail = navigationCoordinator?.dynamicDetailPage,
+                    detail.commentSubject == subject
+                else { return nil }
+                return detail.author?.id
+            },
+            post: { request, completion in
+                accountWrites.postComment(request, completion: completion)
+            },
+            react: { operation, rollback in
+                accountWrites.setCommentReaction(operation, rollback: rollback)
+            }
+        )
         self.trendingSearchModel = trendingSearchModel
         searchSuggestionSource = SearchSuggestionSource(
             useCase: SearchSuggestionUseCase(repository: adapters.searchSuggestionRepository)
@@ -505,6 +524,7 @@ final class WindowComposition {
         engagementModel.reset()
         danmakuComposer.reset()
         commentWrite.reset()
+        dynamicCommentWrite.reset()
         if let accountWriteEffectRegistration {
             process.accountWriteEffects.unregister(accountWriteEffectRegistration)
         }
