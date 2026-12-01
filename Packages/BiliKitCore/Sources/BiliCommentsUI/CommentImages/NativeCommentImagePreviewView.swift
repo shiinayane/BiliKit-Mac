@@ -12,6 +12,8 @@ public enum NativeCommentImagePreviewOwner: Hashable, Sendable {
     case dynamicFeed
     /// 动态详情页：主区卡片与侧栏评论的图片都属于这条动态。
     case dynamicDetail(id: String)
+    /// 整页空间页「动态」页签里的卡片：属于这个人（MID）的空间。
+    case spaceDynamics(memberID: Int64)
 }
 
 /// App 壳打开一次评论图片预览的请求，交给 `NativeCommentImagePreviewPresenter`：面板挂在被点开的格子所在的

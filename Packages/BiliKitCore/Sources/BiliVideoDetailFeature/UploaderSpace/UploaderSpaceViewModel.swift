@@ -11,6 +11,12 @@ public enum UploaderSpaceState: Sendable, Equatable {
     case failed(ContentApplicationError)
 }
 
+/// 整页空间页显示的内容：投稿（本模型的列表）或动态（Library 的空间动态，App 拼上）。
+public enum UploaderSpaceContent: Sendable, Hashable, CaseIterable {
+    case videos
+    case dynamics
+}
+
 /// 已加载列表底部的状态。
 public enum UploaderSpaceFooter: Sendable, Equatable {
     /// 已到底，或列表不在已加载状态。
@@ -24,8 +30,8 @@ public enum UploaderSpaceFooter: Sendable, Equatable {
 
 /// 拥有一份 UP 主空间的 UP 主、排序、已提交的搜索词与搜索框草稿、已加载的投稿、名片与最新请求 Task。
 ///
-/// 每个窗口两份：侧栏上的空间预览（`open(owner:)`）与右侧的整页空间页（`open(owner:order:searchKeyword:)`），互不共享
-/// 内容。整页总取名片（头部要签名与粉丝数）；预览只在凭 MID 打开、名字未知时取，用来补名字与头像。
+/// 每个窗口两份：侧栏上的空间预览（`open(owner:)`）与右侧的整页空间页（`open(owner:order:searchKeyword:content:)`），
+/// 互不共享内容。整页另有「投稿／动态」（`content`）：动态的列表不归这里（Library 的 `DynamicSpaceFeed`），这里只记显示哪一种。整页总取名片（头部要签名与粉丝数）；预览只在凭 MID 打开、名字未知时取，用来补名字与头像。
 ///
 /// 投稿按游标累积（`PagedVideoList`，按 BVID 去重，无进展即停止），滚动到底时由列表调用 `loadMore` 取下一批；同一
 /// UP 主再次打开保持已加载的内容，换 UP 主或排序从第一批重来。有搜索词时列表换成空间内搜索结果（顺序由服务端决定，
@@ -48,6 +54,10 @@ public final class UploaderSpaceViewModel: AccountRevalidationParticipant {
     public private(set) var profile: UploaderProfile?
     /// 空间内搜索框里还没提交的文字；换 UP 主或关闭时清空，整页按给定搜索词打开时取那个词。
     public var searchDraft = ""
+    /// 整页空间页的「投稿／动态」，预览不用它。
+    ///
+    /// 默认投稿；换 UP 主与关闭时回到投稿，回到历史里的某一项时按那一项记下的取。
+    public private(set) var content = UploaderSpaceContent.videos
     /// 窗口此刻的账户是否关注了这位 UP 主（整页空间页的关注按钮）；未知时为 nil。
     ///
     /// 未知：名片还没到、读取没带凭据，或读取发出后窗口账户变了。换 UP 主或关闭时清空。乐观改动与回滚经
@@ -139,8 +149,14 @@ public final class UploaderSpaceViewModel: AccountRevalidationParticipant {
     ///
     /// 与 `open(owner:)` 不同，同一 UP 主也从第一批重来：回到更早的空间项时要按那一项记下的条件重建，不能沿用刚才
     /// 另一项留下的内容。同一 UP 主已有名片时不重取。搜索词按 `submitSearch` 的规则规范化，规范化后为空等于不搜索。
-    public func open(owner: VideoOwner, order: UploaderVideoOrder, searchKeyword: String?) {
+    public func open(
+        owner: VideoOwner,
+        order: UploaderVideoOrder,
+        searchKeyword: String?,
+        content: UploaderSpaceContent = .videos
+    ) {
         let changesOwner = self.owner?.id != owner.id
+        self.content = content
         if changesOwner {
             profileTask.cancel()
             profile = nil
@@ -272,6 +288,7 @@ public final class UploaderSpaceViewModel: AccountRevalidationParticipant {
         profileTask.cancel()
         owner = nil
         order = .newest
+        content = .videos
         searchKeyword = nil
         searchDraft = ""
         totalCount = nil
@@ -280,6 +297,12 @@ public final class UploaderSpaceViewModel: AccountRevalidationParticipant {
         phase = .closed
         list = PagedVideoList(stallPolicy: .stop)
         revalidation.reset()
+    }
+
+    /// 工具栏的「投稿／动态」；只换显示的内容，投稿列表与搜索词保留，切回来时还在。
+    public func selectContent(_ content: UploaderSpaceContent) {
+        guard owner != nil else { return }
+        self.content = content
     }
 
     /// 换排序从第一批重来；搜索时排序不生效、控件也不显示，不动作。

@@ -43,3 +43,71 @@ extension LibraryVideoListModel where Item == DynamicItem, Cursor == DynamicFeed
         )
     }
 }
+
+/// 整页空间页「动态」的列表：窗口里只有一份，此刻显示的是哪个人由 `show(memberID:)` 决定。
+///
+/// 由 `DynamicFeedSession` 持有（与「动态」来源共用渲染资源与点赞状态）。拥有这一份列表模型与此刻的 MID；第一页游标按
+/// MID 求值，换人时丢弃旧人的列表（`reset`：条目立即撤下，在途结果由列表丢弃），不在这里发请求：页面在已登录时才
+/// `loadIfNeeded`（未登录时接口返回空列表，不能请求）。不清零新动态数：那只跟关注动态流有关。空间页关闭（含账户变化清空浏览历史）、登出与关窗时
+/// `reset`，回到没有人的状态，不发请求。
+@MainActor
+public final class DynamicSpaceFeed {
+    public let model: DynamicFeedViewModel
+    public private(set) var memberID: Int64?
+
+    init(useCase: DynamicFeedUseCase, likes: DynamicLikeStore) {
+        model = DynamicFeedViewModel(
+            stallPolicy: .requireManualContinue,
+            pageSize: nil,
+            bvid: \.id.rawValue,
+            load: { cursor in
+                guard let cursor else { throw ContentApplicationError.invalidRequest }
+                let likesRead = likes.beginServerRead()
+                let page = try await useCase.page(cursor)
+                likes.adopt(page.items, readSince: likesRead)
+                return (page, nil)
+            }
+        )
+        model.firstPageCursor = { [weak self] in
+            self?.memberID.map { DynamicFeedCursor(source: .space(memberID: $0)) }
+        }
+    }
+
+    /// 显示这个人（MID）的动态；与此刻相同时不动作，换人时丢弃旧人的列表，等页面加载。
+    public func show(memberID: Int64) {
+        guard memberID != self.memberID else { return }
+        self.memberID = memberID
+        model.reset()
+    }
+
+    /// 回到没有人的状态并丢弃列表内容（不发请求）。
+    public func reset() {
+        memberID = nil
+        model.reset()
+    }
+}
+
+/// 空间动态以窗口级参与者登记复核（不绑定来源：空间页压在任何来源之上），所以复核结果在这里按页面状态把关。
+///
+/// 列表请求复核照常递增代次。复核的结果只交给已经为此刻这个人加载过的列表：列表模型复核成功后会 `loadIfNeeded`，
+/// 没有人时那是空游标的失败，有人但「动态」页签没打开过时那是在后台读账户内容；两者都不交。没交的情况下，页签打开时
+/// 由页面自己加载。
+extension DynamicSpaceFeed: AccountRevalidationParticipant {
+    public var authenticationRevalidationGeneration: Int {
+        model.authenticationRevalidationGeneration
+    }
+
+    public func authenticationRevalidationSucceeded() {
+        guard hasLoadedForMember else { return }
+        model.authenticationRevalidationSucceeded()
+    }
+
+    public func authenticationRevalidationFailed() {
+        guard hasLoadedForMember else { return }
+        model.authenticationRevalidationFailed()
+    }
+
+    private var hasLoadedForMember: Bool {
+        memberID != nil && model.state != .idle
+    }
+}

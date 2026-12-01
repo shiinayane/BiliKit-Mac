@@ -398,7 +398,8 @@ final class WindowComposition {
         let dynamicSession = DynamicFeedSession(
             model: dynamicModel,
             cardRendering: dynamicCardRendering,
-            likes: dynamicLikes
+            likes: dynamicLikes,
+            useCase: dynamicFeedUseCase
         )
         self.dynamicSession = dynamicSession
         let sources = AppSources(
@@ -418,7 +419,7 @@ final class WindowComposition {
         // 收藏夹列表与关注分组是侧栏常驻的元数据，窗口已登录就读取，不绑定来源；夹内页面与关注页经各自来源的描述绑定。
         let windowWide: [any AccountRevalidationParticipant] = [
             videoModel, browseModel, searchPageBrowseModel, danmakuModel, commentsModel,
-            dynamicDetailComments, uploaderSpace, uploaderSpacePage,
+            dynamicDetailComments, uploaderSpace, uploaderSpacePage, dynamicSession.space,
             favoriteFolderList, followGroupList,
             accountWrites, engagementModel
         ]

@@ -22,6 +22,8 @@ struct DynamicCardGrid: View {
     let actions: DynamicCardActions
     let onOpenDetail: (DynamicItem) -> Void
     let onNearEnd: () -> Void
+    /// 网格的装饰：整页空间页的「动态」带空间头部与「返回顶部」，动态来源没有。
+    var decorations: NativeVideoGridDecorations = .none
     @State private var cards = NativeGridCardCache<DynamicItem, DynamicCardPresentation>()
 
     var body: some View {
@@ -32,6 +34,7 @@ struct DynamicCardGrid: View {
             context: DynamicCardContext(rendering: rendering, actions: actions),
             accessibilityLabel: accessibilityLabel,
             tailState: tailState,
+            decorations: decorations,
             host: gridHost,
             onNearEnd: onNearEnd,
             onSelect: open,
