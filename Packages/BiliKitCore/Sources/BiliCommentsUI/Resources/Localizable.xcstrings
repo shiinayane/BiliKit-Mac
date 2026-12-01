@@ -2548,6 +2548,34 @@
           }
         }
       }
+    },
+    "另一条评论还在发送，发出后再试。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Another comment is still being posted. Try again once it's sent."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "別のコメントを送信中です。送信が終わってからもう一度お試しください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "另一条评论还在发送，发出后再试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "另一則評論還在發送，發出後再試。"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

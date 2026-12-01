@@ -7,8 +7,9 @@ import SwiftUI
 /// 播放页以外的内容类页面（动态详情）的侧栏：作者一行加评论，与播放页同一个原生侧栏控制器。
 ///
 /// 只有作者名片与评论两段：没有简介与选集，评论里的时间戳按普通文字显示（没有可跳转的播放器）。评论的赞、踩、回复与
-/// 底部输入框和播放页同一套（`sidebarCommentComposer`），写入模型是这一页自己的 `commentWrite`。作者行只显示名字（按大会员配色）与头像，不读名片、不放关注按钮。评论数据归宿主交来的 `commentsModel`，激活哪个
-/// 评论区由宿主决定；这里只在它的评论区就是 `commentSubject` 时呈现，否则按还没开始加载显示。用户操作经回调交给 App。
+/// 底部输入框和播放页同一套（`sidebarCommentComposer`），写入模型是这一页自己的 `commentWrite`。作者行只显示名字
+/// （按大会员配色）与头像，不读名片、不放关注按钮。评论数据归宿主交来的 `commentsModel`，激活哪个评论区由宿主决定；
+/// 这里只在它的评论区就是 `commentSubject` 时呈现，否则按还没开始加载显示。用户操作经回调交给 App。
 public struct ContentCommentsSidebarView: View {
     let contextID: NativePlaybackSidebarContextID
     /// 作者；`id` 不是正数时（非普通用户的作者）作者行不可点。
