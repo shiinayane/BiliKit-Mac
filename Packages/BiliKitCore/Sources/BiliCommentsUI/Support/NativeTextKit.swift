@@ -17,6 +17,17 @@ package enum NativeTextKit {
         return container
     }
 
+    /// 嵌在滚动内容里的文本视图交给 TextKit 2 的可见区：系统给的可见区只取 `bounds` 里露出的部分，完全没露出时为空。
+    ///
+    /// 评论正文与侧栏只读文字由 `viewportBounds(for:)` 调用。这些视图自己不滚动，高度就是排版高度；系统默认的可见区不按
+    /// 视图自身裁剪，视图从滚动视图顶部移出去时它落在视图底边以下却不为空。限行后排不到的尾段只有估算位置，TextKit 2 会把
+    /// 整段文字排到这块可见区的起点、之后每次滚动再往下挪，视图里只剩空白，直到排版失效（改宽、换内容）才恢复（本机
+    /// macOS 27 实测，文档没写）。
+    package static func viewportBounds(_ proposed: CGRect, clippedTo bounds: CGRect) -> CGRect {
+        let shown = proposed.intersection(bounds)
+        return shown.isNull ? .zero : shown
+    }
+
     /// `range`（UTF-16 偏移）对应的文本范围；越界时为 nil。
     package static func textRange(
         _ range: NSRange,

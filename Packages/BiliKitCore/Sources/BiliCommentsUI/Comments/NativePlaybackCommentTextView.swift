@@ -71,6 +71,16 @@ package final class NativePlaybackCommentTextView: NSTextView, NSTextViewDelegat
         super.layout()
     }
 
+    /// 可见区只取视图自身范围，见 `NativeTextKit.viewportBounds(_:clippedTo:)`。
+    package override func viewportBounds(
+        for textViewportLayoutController: NSTextViewportLayoutController
+    ) -> CGRect {
+        NativeTextKit.viewportBounds(
+            super.viewportBounds(for: textViewportLayoutController),
+            clippedTo: bounds
+        )
+    }
+
     package override func hitTest(_ point: NSPoint) -> NSView? {
         guard let hit = super.hitTest(point) else { return nil }
         guard hitsOnlyLinks else { return hit }
