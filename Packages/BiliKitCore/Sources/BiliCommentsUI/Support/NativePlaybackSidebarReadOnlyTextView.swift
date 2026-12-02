@@ -57,6 +57,16 @@ package final class NativePlaybackSidebarReadOnlyTextView: NSTextView, NSTextVie
         super.layout()
     }
 
+    /// 可见区只取视图自身范围，见 `NativeTextKit.viewportBounds(_:clippedTo:)`。
+    package override func viewportBounds(
+        for textViewportLayoutController: NSTextViewportLayoutController
+    ) -> CGRect {
+        NativeTextKit.viewportBounds(
+            super.viewportBounds(for: textViewportLayoutController),
+            clippedTo: bounds
+        )
+    }
+
     /// 链接只改颜色、不改字形，行高测量用纯文字即可。
     package func setText(
         _ text: NativePlaybackSidebarLinkedText,
