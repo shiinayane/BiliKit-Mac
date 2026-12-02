@@ -259,6 +259,7 @@ struct LibraryListContentView<
 struct LibraryVideoGrid<Item: Sendable & Equatable>: View {
     @Environment(\.openURL) private var openURL
     @Environment(\.videoCardAccountWriting) private var accountWriting
+    @Environment(\.openUploaderSpace) private var openUploaderSpace
     let items: [Item]
     let tailState: NativeVideoGridTailState
     let accessibilityLabel: String
@@ -287,6 +288,7 @@ struct LibraryVideoGrid<Item: Sendable & Equatable>: View {
                     for: $0,
                     openURL: openURL,
                     writing: accountWriting,
+                    openOwnerSpace: openUploaderSpace,
                     watchLater: watchLaterAction
                 )
             }

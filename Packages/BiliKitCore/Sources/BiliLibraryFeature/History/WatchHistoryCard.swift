@@ -22,6 +22,8 @@ public struct WatchHistoryCardPresentation: Sendable, Equatable {
     /// 不可用的原因（角标文字）；视频与专栏为 nil。
     public let unavailableReason: String?
     public let accessibilityLabel: String
+    /// UP 主入口；MID 无效（不可用条目常见 0）时由 `NativeVideoCardPresentation` 丢弃。
+    let owner: NativeVideoCardOwner?
 
     public init(item: WatchHistoryItem, locale: Locale = InterfaceLocale.current) {
         let viewedAt = LibraryCardFormatting.timestamp(item.viewedAt, locale: locale)
@@ -54,6 +56,7 @@ public struct WatchHistoryCardPresentation: Sendable, Equatable {
         showsAvatar = item.owner?.avatarURL != nil
         coverTrailingText = coverText
         footerLeadingText = item.owner?.name ?? ""
+        owner = item.owner.map { NativeVideoCardOwner(memberID: $0.id, name: $0.name) }
         footerTrailingText = viewedAt
         footerTrailingSymbolName = item.device.map(WatchHistoryCardFormatting.symbolName)
         unavailableReason = reason
@@ -80,7 +83,8 @@ public struct WatchHistoryCardPresentation: Sendable, Equatable {
             footerTrailingText: footerTrailingText,
             footerTrailingSymbolName: footerTrailingSymbolName,
             accessibilityLabel: accessibilityLabel,
-            availability: unavailableReason.map { .unavailable(badge: $0) } ?? .available
+            availability: unavailableReason.map { .unavailable(badge: $0) } ?? .available,
+            owner: owner
         )
     }
 }

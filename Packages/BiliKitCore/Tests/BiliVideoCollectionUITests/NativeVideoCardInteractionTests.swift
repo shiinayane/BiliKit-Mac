@@ -63,7 +63,8 @@ struct NativeVideoCardInteractionTests {
                 availability: .unavailable(badge: "已失效")
             ),
             hoverDidChange: { _ in },
-            activation: { activations += 1 }
+            activation: { activations += 1 },
+            ownerSpace: Self.noOwnerSpace
         )
         card.setHovered(true)
 
@@ -76,7 +77,8 @@ struct NativeVideoCardInteractionTests {
         card.configure(
             presentation: Self.presentation(id: "BV1Play", availability: .available),
             hoverDidChange: { _ in },
-            activation: { activations += 1 }
+            activation: { activations += 1 },
+            ownerSpace: Self.noOwnerSpace
         )
 
         #expect(card.accessibilityPerformPress())
@@ -123,7 +125,8 @@ struct NativeVideoCardInteractionTests {
         card.configure(
             presentation: Self.presentation(id: "BV1Play", availability: .available),
             hoverDidChange: { _ in },
-            activation: {}
+            activation: {},
+            ownerSpace: Self.noOwnerSpace
         )
         root.addSubview(card)
         // 后加的兄弟视图排在上面，盖住卡片左半边。
@@ -173,6 +176,12 @@ struct NativeVideoCardInteractionTests {
             )
         guard let event else { preconditionFailure("无法构造指针事件") }
         return event
+    }
+
+    /// 这里的卡片没有 UP 主入口。
+    @MainActor
+    private static var noOwnerSpace: (isAvailable: () -> Bool, open: () -> Void) {
+        (isAvailable: { false }, open: {})
     }
 
     private static func presentation(

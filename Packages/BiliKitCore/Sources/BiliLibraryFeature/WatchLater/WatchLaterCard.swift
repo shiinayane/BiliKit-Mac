@@ -21,6 +21,8 @@ public struct WatchLaterCardPresentation: Sendable, Equatable {
     /// 不可用的原因（角标文字）；可以播放时为 nil。
     public let unavailableReason: String?
     public let accessibilityLabel: String
+    /// UP 主入口；MID 无效（不可用条目常见 0）时由 `NativeVideoCardPresentation` 丢弃。
+    let owner: NativeVideoCardOwner?
 
     public init(item: WatchLaterItem, locale: Locale = InterfaceLocale.current) {
         let addedAt = item.addedAt.map { LibraryCardFormatting.timestamp($0, locale: locale) }
@@ -59,6 +61,7 @@ public struct WatchLaterCardPresentation: Sendable, Equatable {
         showsAvatar = item.owner?.avatarURL != nil
         coverTrailingText = coverText
         footerLeadingText = item.owner?.name ?? ""
+        owner = item.owner.map { NativeVideoCardOwner(memberID: $0.id, name: $0.name) }
         footerTrailingText = addedAt
         unavailableReason = reason
         accessibilityLabel = ListFormatter.localizedString(
@@ -83,7 +86,8 @@ public struct WatchLaterCardPresentation: Sendable, Equatable {
             footerLeadingText: footerLeadingText,
             footerTrailingText: footerTrailingText,
             accessibilityLabel: accessibilityLabel,
-            availability: unavailableReason.map { .unavailable(badge: $0) } ?? .available
+            availability: unavailableReason.map { .unavailable(badge: $0) } ?? .available,
+            owner: owner
         )
     }
 }

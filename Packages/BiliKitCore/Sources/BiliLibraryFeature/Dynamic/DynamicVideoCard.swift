@@ -5,7 +5,7 @@ import Foundation
 
 /// 动态页「视频」列表的卡片：主体是视频的动态映射为视频卡片，卡片 ID 是 BVID，选中即播放这个视频。
 ///
-/// 封面上是播放与弹幕数（接口给的文字认不出时省略）和时长，页脚左侧作者名、右侧发布时间（与首页、空间投稿同一写法，
+/// 封面上是播放与弹幕数（接口给的文字认不出时省略）和时长，页脚左侧作者名（有空间的作者可点，打开空间）、右侧发布时间（与首页、空间投稿同一写法，
 /// `VideoMetadataFormatting.publishedDate`）。不显示头像：作者头像是只有 BiliAPI 的解析器能转成地址的
 /// `CommentAssetReference`（见 SECURITY-MODEL §4），视频卡片不拿解析器。主体不是视频的动态没有卡片：「视频」列表只返回
 /// 视频主体，其他主体只在「全部」列表里出现。同一个视频可能出现在两条动态里（列表按动态 ID 去重），网格按卡片 ID
@@ -56,7 +56,8 @@ enum DynamicVideoCard {
             },
             footerLeadingText: author.name,
             footerTrailingText: published,
-            accessibilityLabel: ListFormatter.localizedString(byJoining: spoken)
+            accessibilityLabel: ListFormatter.localizedString(byJoining: spoken),
+            owner: author.memberID.map { NativeVideoCardOwner(memberID: $0, name: author.name) }
         )
     }
 }

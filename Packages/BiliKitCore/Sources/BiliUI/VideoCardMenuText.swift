@@ -5,6 +5,7 @@ import Foundation
 /// 菜单的构造在 BiliVideoCollectionUI 的 `NativeVideoCardMenu`，这里只拥有文案。App 的播放器动作菜单也用其中
 /// 「拷贝链接」「在浏览器中打开」「添加到稍后再看」三项，所以这三项是 `public`。
 public enum VideoCardMenuText {
+    package static var viewSpace: String { BiliUIStrings.localized("查看空间") }
     public static var copyLink: String { BiliUIStrings.localized("拷贝链接") }
     public static var openInBrowser: String { BiliUIStrings.localized("在浏览器中打开") }
     public static var addToWatchLater: String { BiliUIStrings.localized("添加到稍后再看") }

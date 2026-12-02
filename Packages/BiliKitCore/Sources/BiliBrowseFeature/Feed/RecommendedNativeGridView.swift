@@ -15,6 +15,7 @@ struct RecommendedNativeGridView: View {
     @Environment(\.locale) private var locale
     @Environment(\.openURL) private var openURL
     @Environment(\.videoCardAccountWriting) private var accountWriting
+    @Environment(\.openUploaderSpace) private var openUploaderSpace
     let content: LoadedFeedContent<RecommendedVideo>
     let disliked: [String: RecommendationFeedback]
     let host: NativeVideoGridHostContext
@@ -49,6 +50,7 @@ struct RecommendedNativeGridView: View {
                     for: card,
                     openURL: openURL,
                     writing: accountWriting,
+                    openOwnerSpace: openUploaderSpace,
                     recommendation: disliked[card.id].map { .disliked($0) }
                         ?? videos[card.id].map { .notDisliked($0) }
                 )
@@ -89,7 +91,8 @@ struct RecommendedNativeGridView: View {
             accessibilityLabel: dislikedBadge.map {
                 ListFormatter.localizedString(byJoining: [$0, presentation.accessibilityLabel])
             } ?? presentation.accessibilityLabel,
-            availability: dislikedBadge.map { .unavailable(badge: $0) } ?? .available
+            availability: dislikedBadge.map { .unavailable(badge: $0) } ?? .available,
+            owner: NativeVideoCardOwner(memberID: video.owner.id, name: video.owner.name)
         )
     }
 }

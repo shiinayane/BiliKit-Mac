@@ -173,14 +173,14 @@ final class DynamicCardView: NativeInteractiveCardView {
         }
     }
 
-    /// 点按落在自己接收点按的子视图上（`DynamicCardPressableView.ownsClicks`）时交给它（转发框打开原动态），其余都落在
+    /// 点按落在自己接收点按的子视图上（`NativeCardPressableView.ownsClicks`）时交给它（转发框打开原动态），其余都落在
     /// 卡片上：列表里标题、正文的非链接处、原动态失效的转发框与「在浏览器中打开」卡片都是打开这条动态；详情页里标题与
     /// 正文可选择，点按归文字本身。
     override func hitTest(_ point: NSPoint) -> NSView? {
         guard let hit = super.hitTest(point) else { return nil }
         var view: NSView? = hit
         while let current = view, current !== self {
-            if DynamicCardPressableView.ownsClicks(current) { return current }
+            if NativeCardPressableView.ownsClicks(current) { return current }
             view = current.superview
         }
         return self
@@ -213,7 +213,7 @@ private final class DynamicCardBackgroundView: NSView {
 
 /// 头部的头像：圆形、缺图时是剪影占位；作者有空间时可点，读屏只经名字按钮进入空间（两处去向相同，不重复读）。
 @MainActor
-private final class DynamicCardAvatarButton: DynamicCardPressableView {
+private final class DynamicCardAvatarButton: NativeCardPressableView {
     private let image = NativeVideoLayerImageView(
         placeholderSystemSymbolName: NativeAvatarPlaceholder.systemSymbolName,
         placeholderTintColor: NativeAvatarPlaceholder.tintColor

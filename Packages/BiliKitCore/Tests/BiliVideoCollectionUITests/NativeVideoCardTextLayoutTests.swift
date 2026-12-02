@@ -150,7 +150,8 @@ struct NativeVideoCardTextLayoutTests {
                 accessibilityHelp: "播放视频"
             ),
             hoverDidChange: { _ in },
-            activation: {}
+            activation: {},
+            ownerSpace: (isAvailable: { false }, open: {})
         )
 
         #expect(card.accessibilityRole() == .button)

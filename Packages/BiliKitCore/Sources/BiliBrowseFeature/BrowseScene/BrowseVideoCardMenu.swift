@@ -6,7 +6,7 @@ import SwiftUI
 
 /// 首页推荐、热门与搜索网格的卡片菜单：三个来源的网格包装都把它交给 `NativeVideoGridView` 的 `cardMenu`。
 ///
-/// 「添加到稍后再看」「收藏到…」一组（`writing` 为 App 从环境注入的写入口，未登录或复核中时禁用）加「拷贝链接」「在
+/// 「查看空间」一组（卡片有 UP 主入口、App 注入了 `openOwnerSpace` 时），「添加到稍后再看」「收藏到…」一组（`writing` 为 App 从环境注入的写入口，未登录或复核中时禁用）加「拷贝链接」「在
 /// 浏览器中打开」一组，规则在共用的 `NativeVideoCardMenu.video`；卡片 ID 就是 BVID，不合法时没有菜单。首页推荐另给
 /// `recommendation`，写操作一组末尾多出「不感兴趣 ▸」或「撤销不感兴趣」。`openURL` 是网格包装从环境取得的系统
 /// `OpenURLAction`。无状态。
@@ -22,6 +22,7 @@ enum BrowseVideoCardMenu {
         for card: NativeVideoCardPresentation,
         openURL: OpenURLAction,
         writing: VideoCardAccountWriting?,
+        openOwnerSpace: OpenUploaderSpaceAction?,
         recommendation: RecommendationFeedbackState? = nil
     ) -> NativeVideoCardMenu? {
         NativeVideoCardMenu.video(
@@ -31,7 +32,8 @@ enum BrowseVideoCardMenu {
             openURL: openURL,
             writing: writing,
             watchLater: .add,
-            additionalWriteItems: recommendation.map { feedbackItems($0, writing: writing) } ?? []
+            additionalWriteItems: recommendation.map { feedbackItems($0, writing: writing) } ?? [],
+            ownerSpace: NativeVideoCardMenu.Item.ownerSpace(for: card, open: openOwnerSpace)
         )
     }
 

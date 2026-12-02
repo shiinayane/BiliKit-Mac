@@ -143,6 +143,7 @@ struct AppShellView: View {
         }
         // 来源网格、相关推荐横排与它们的卡片菜单都在这棵树里；写入口只转发意图，门槛与请求在 `AccountWriteCoordinator`。
         .environment(\.videoCardAccountWriting, accountWriting)
+        .environment(\.openUploaderSpace, openUploaderSpace)
         .environment(\.videoEngagementActions, engagementActions)
         .environment(\.uploaderFollowingMenu, followingMenu)
         .navigationSplitViewStyle(.balanced)
@@ -257,6 +258,14 @@ struct AppShellView: View {
             chooseFollowGroups: { accountWrites.chooseFollowGroups(mid: $0) },
             unfollow: { accountWrites.unfollow(mid: $0) }
         )
+    }
+
+    /// 视频卡片的头像、名字与「查看空间」：与动态卡片点头像同一个入口，压一层整页空间页。
+    private var openUploaderSpace: OpenUploaderSpaceAction {
+        let navigationCoordinator = navigationCoordinator
+        return OpenUploaderSpaceAction { mid, name in
+            navigationCoordinator.openUploaderSpacePage(memberID: mid, name: name)
+        }
     }
 
     /// 空间页头部与播放页侧栏「已关注」菜单的写入口：状态取窗口的关系存储，动作转给窗口的写入协调者。

@@ -3,9 +3,10 @@ import BiliUI
 import SwiftUI
 
 /// 卡片的菜单描述：右键／Control-点按与读屏「显示菜单」弹出的 `NSMenu`、卡片的读屏自定义操作（VoiceOver「操作」
-/// 转子）以及网格的 ⌘⌫ 都只由它生成，几处的项、顺序与标题因此一致。
+/// 转子）以及网格的 ⌘⌫ 都只由它生成，几处的项、顺序与标题因此一致；视频卡片的头像与名字也只执行其中的「查看空间」
+/// （`NativeVideoCardCollectionView.ownerSpaceItem`）。
 ///
-/// 项按分组排列，组与组之间在菜单里画分隔线（写操作一组、链接一组）。菜单与读屏自定义操作只有两处差别：禁用的项在
+/// 项按分组排列，组与组之间在菜单里画分隔线（查看空间一组、写操作一组、链接一组）。菜单与读屏自定义操作只有两处差别：禁用的项在
 /// 菜单里显示为灰色，读屏自定义操作没有“禁用”的表示，所以只列出可用的项（未登录或复核中时写操作项不进入转子）；子菜单
 /// 在读屏操作里没有层级，展开为带父项名字的各项（`actionableItems`）。
 ///
@@ -165,16 +166,17 @@ extension NativeVideoCardMenu {
         case remove
     }
 
-    /// 各来源共用的卡片菜单：写操作一组（稍后再看、收藏到…、收藏夹页的从此收藏夹移除），链接一组（拷贝链接、在浏览器
-    /// 中打开）。
+    /// 各来源共用的卡片菜单：UP 主一组（查看空间），写操作一组（稍后再看、收藏到…、收藏夹页的从此收藏夹移除），链接一组
+    /// （拷贝链接、在浏览器中打开）。
     ///
     /// 菜单只看视频 ID 与能否进入播放，网格卡片与空间投稿行都按这两项调用。
     /// `webPageURL` 由 Feature 用 BiliModels 的 `BVID.webPageURL` 按卡片 ID 构造，为 nil 表示卡片 ID 不是合法 BVID：只可能有
-    /// 「从此收藏夹移除」（收藏夹里没有 BVID 的失效视频）。链接项、「添加到稍后再看」与「收藏到…」只给可进入播放的卡片；
+    /// 「查看空间」与「从此收藏夹移除」（收藏夹里没有 BVID 的失效视频）。链接项、「添加到稍后再看」与「收藏到…」只给可进入播放的卡片；
     /// 两种移除也给不可用卡片（失效的视频只能移除）。`removeFromFavoriteFolder` 只由收藏夹页给出（视频条目才有），
     /// 带 ⌘⌫；稍后再看页的移除占用 ⌘⌫，两者不会同时出现。`additionalWriteItems` 是来源自己的写操作项（首页推荐的
     /// 「不感兴趣」，来源按 `writing` 自行决定给不给），排在写操作一组末尾，卡片 ID 不是合法 BVID 时不出现。`writing` 为 nil（没有注入写入口）时没有写操作
-    /// 项；有入口但此刻不满足门槛时写操作项显示为禁用。
+    /// 项；有入口但此刻不满足门槛时写操作项显示为禁用。`ownerSpace` 是来源按卡片给出的「查看空间」（`Item.ownerSpace`），
+    /// 不可用卡片与卡片 ID 不是合法 BVID 时也保留：UP 主仍在。
     package static func video(
         videoID: String,
         isActivatable: Bool,
@@ -183,14 +185,16 @@ extension NativeVideoCardMenu {
         writing: VideoCardAccountWriting?,
         watchLater: WatchLaterAction,
         removeFromFavoriteFolder: (@MainActor @Sendable () -> Void)? = nil,
-        additionalWriteItems: [Item] = []
+        additionalWriteItems: [Item] = [],
+        ownerSpace: [Item] = []
     ) -> NativeVideoCardMenu? {
         let folderRemoval = Item.favoriteFolderRemoval(removeFromFavoriteFolder, writing: writing)
         guard let webPageURL else {
-            return NativeVideoCardMenu(sections: [folderRemoval])
+            return NativeVideoCardMenu(sections: [ownerSpace, folderRemoval])
         }
         return NativeVideoCardMenu(
             sections: [
+                ownerSpace,
                 Item.watchLater(
                     watchLater,
                     videoID: videoID,
@@ -215,6 +219,26 @@ extension NativeVideoCardMenu {
 }
 
 extension NativeVideoCardMenu.Item {
+    /// 「查看空间」的稳定标识；卡片的头像与名字按它在此刻的菜单里找回这一项（`NativeVideoCardCollectionView.ownerSpaceItem`）。
+    static let ownerSpaceID = "ownerSpace"
+
+    /// 「查看空间」：卡片有 UP 主入口（`NativeVideoCardPresentation.owner`）且注入了 `open` 时才有，否则为空。
+    package static func ownerSpace(
+        for card: NativeVideoCardPresentation,
+        open: OpenUploaderSpaceAction?
+    ) -> [Self] {
+        guard let owner = card.owner, let open else { return [] }
+        return [
+            Self(
+                id: ownerSpaceID,
+                title: VideoCardMenuText.viewSpace,
+                systemImage: "person.crop.circle"
+            ) {
+                open(mid: owner.memberID, name: owner.name)
+            }
+        ]
+    }
+
     /// 「拷贝链接」「在浏览器中打开」两项：只给可进入的卡片（视频卡片可播放、人物卡片总是），否则为空。
     ///
     /// 拷贝经 `VideoLinkPasteboard`；打开只经系统的 `OpenURLAction`，不预取、不附加凭据，见 SECURITY-MODEL §4。
@@ -410,7 +434,20 @@ extension NativeVideoCardCollectionView {
     }
 }
 
+extension NativeVideoCardCollectionView {
+    /// 卡片 UP 主入口（头像与名字）要执行的「查看空间」：与右键、读屏操作同一份描述，每次按下与松开时按卡片 ID 重新取；
+    /// 菜单没有这一项时为 nil，点按照常落在卡片上（打开播放）。
+    func ownerSpaceItem(for item: any NativeVideoMenuTargetItem) -> NativeVideoCardMenu.Item? {
+        cardMenu(for: item)?.enabledItem(id: NativeVideoCardMenu.Item.ownerSpaceID)
+    }
+}
+
 extension NativeVideoMenuTargetItem {
+    /// 视频卡片 UP 主入口经它取「查看空间」；不在集合视图里时没有。
+    var ownerSpaceMenuItem: NativeVideoCardMenu.Item? {
+        (collectionView as? NativeVideoCardCollectionView)?.ownerSpaceItem(for: self)
+    }
+
     /// 集合项的读屏入口（视频卡片、人物卡片、空间投稿行）取操作与弹出菜单都转给所在的集合视图；不在集合视图里时没有菜单。
     package var accessibilityCardActions: [NSAccessibilityCustomAction]? {
         (collectionView as? NativeVideoCardCollectionView)?.accessibilityCustomActions(for: self)

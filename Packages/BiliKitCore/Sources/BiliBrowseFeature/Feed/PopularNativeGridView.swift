@@ -13,6 +13,7 @@ struct PopularNativeGridView: View {
     @Environment(\.locale) private var locale
     @Environment(\.openURL) private var openURL
     @Environment(\.videoCardAccountWriting) private var accountWriting
+    @Environment(\.openUploaderSpace) private var openUploaderSpace
     let content: LoadedFeedContent<PopularVideo>
     let host: NativeVideoGridHostContext
     /// 卡片展示数据按位置缓存，翻页时只格式化新追加的条目，见 `NativeVideoCardCache`。
@@ -27,7 +28,12 @@ struct PopularNativeGridView: View {
             onNearEnd: content.loadMore,
             onSelect: content.select,
             cardMenu: {
-                BrowseVideoCardMenu.menu(for: $0, openURL: openURL, writing: accountWriting)
+                BrowseVideoCardMenu.menu(
+                    for: $0,
+                    openURL: openURL,
+                    writing: accountWriting,
+                    openOwnerSpace: openUploaderSpace
+                )
             }
         )
     }
@@ -56,7 +62,8 @@ struct PopularNativeGridView: View {
             ],
             coverTrailingText: presentation.durationText,
             footerLeadingText: presentation.footerText,
-            accessibilityLabel: presentation.accessibilityLabel
+            accessibilityLabel: presentation.accessibilityLabel,
+            owner: NativeVideoCardOwner(memberID: video.owner.id, name: video.owner.name)
         )
     }
 }

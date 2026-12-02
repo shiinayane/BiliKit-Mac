@@ -65,7 +65,8 @@ struct BrowseVideoCardMenuTests {
                         opened.append(url)
                         return .handled
                     },
-                    writing: writes.writing
+                    writing: writes.writing,
+                    openOwnerSpace: nil
                 )
             )
             #expect(
@@ -99,6 +100,13 @@ struct BrowseVideoCardMenuTests {
         )
 
         let openURL = OpenURLAction { _ in .handled }
-        #expect(BrowseVideoCardMenu.menu(for: card, openURL: openURL, writing: nil) == nil)
+        #expect(
+            BrowseVideoCardMenu.menu(
+                for: card,
+                openURL: openURL,
+                writing: nil,
+                openOwnerSpace: nil
+            ) == nil
+        )
     }
 }

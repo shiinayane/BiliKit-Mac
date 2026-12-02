@@ -13,6 +13,7 @@ struct SearchNativeGridView: View {
     @Environment(\.locale) private var locale
     @Environment(\.openURL) private var openURL
     @Environment(\.videoCardAccountWriting) private var accountWriting
+    @Environment(\.openUploaderSpace) private var openUploaderSpace
     let content: LoadedFeedContent<SearchVideo>
     let decorations: NativeVideoGridDecorations
     let host: NativeVideoGridHostContext
@@ -29,7 +30,12 @@ struct SearchNativeGridView: View {
             onNearEnd: content.loadMore,
             onSelect: content.select,
             cardMenu: {
-                BrowseVideoCardMenu.menu(for: $0, openURL: openURL, writing: accountWriting)
+                BrowseVideoCardMenu.menu(
+                    for: $0,
+                    openURL: openURL,
+                    writing: accountWriting,
+                    openOwnerSpace: openUploaderSpace
+                )
             }
         )
     }
@@ -57,7 +63,8 @@ struct SearchNativeGridView: View {
             ],
             coverTrailingText: presentation.durationText,
             footerLeadingText: presentation.footerText,
-            accessibilityLabel: presentation.accessibilityLabel
+            accessibilityLabel: presentation.accessibilityLabel,
+            owner: NativeVideoCardOwner(memberID: video.owner.id, name: video.owner.name)
         )
     }
 }
