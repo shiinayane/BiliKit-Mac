@@ -130,6 +130,10 @@ final class NativeVideoCardTextRenderer {
     private var footerTrailingSymbolName: String?
     private var footerTrailingStyle: NativeVideoCardFooterTrailingStyle = .plain
     private var footerTrailingWidthCache = NativeVideoSingleLineWidthCache()
+    /// 不可用卡片变暗的不透明度（`setContentOpacity`）；页脚首段按下变淡时在它之上再乘。
+    private var contentOpacity: Float = 1
+    /// 页脚开头的 UP 主名正被按住（`NativeVideoCardOwnerHitArea`）；首段整段变淡，与按住头像时头像变淡一致。
+    private var isFooterLeadingPressed = false
 
     var showsFooterTrailing: Bool { footerTrailing != nil }
     var usesLeadingCapsule: Bool {
@@ -164,16 +168,29 @@ final class NativeVideoCardTextRenderer {
 
     /// 全部文字层（含尾部图标）的不透明度；不可用卡片变暗时由卡片设置，`reset` 恢复为 1。
     func setContentOpacity(_ opacity: Float) {
+        contentOpacity = opacity
+        applyOpacity()
+    }
+
+    func setFooterLeadingPressed(_ isPressed: Bool) {
+        isFooterLeadingPressed = isPressed
+        applyOpacity()
+    }
+
+    private func applyOpacity() {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        for layer in [titleLayer, footerLeadingLayer, footerTrailingLayer, footerTrailingIconLayer]
-        {
-            layer.opacity = opacity
+        for layer in [titleLayer, footerTrailingLayer, footerTrailingIconLayer] {
+            layer.opacity = contentOpacity
         }
+        let pressedFactor: Float =
+            isFooterLeadingPressed ? Float(NativeCardPressableView.pressedAlpha) : 1
+        footerLeadingLayer.opacity = contentOpacity * pressedFactor
         CATransaction.commit()
     }
 
     func reset() {
+        isFooterLeadingPressed = false
         setContentOpacity(1)
         title = ""
         footerLeading = ""

@@ -119,6 +119,8 @@ struct NativeVideoSingleLineWidthCache {
 /// 拥有封面与头像两个图片位（`NativeCardImageSlot`）及配置代次；不拥有图片管线与悬停仲裁（交给
 /// `NativeVideoHoverTracker`）。离屏（`invalidateImageRequests`）、复用与拆除（`invalidate`）时取消取图，图片位释放时
 /// 兜底取消；`generation` 在换视频、换封面或头像地址、头像显隐变化与 `invalidate` 时递增，晚到的结果按复用身份比对后丢弃。
+/// 卡片的 UP 主入口被按下与松开时，经它按此刻的卡片 ID 向所在集合视图取菜单里的「查看空间」（`ownerSpaceMenuItem`），
+/// 不自己持有打开空间的动作。
 @MainActor
 package final class NativeVideoCollectionItem: NativeInteractiveCardItem, NativeGridCardItem {
     package static let reuseIdentifier = NSUserInterfaceItemIdentifier.nativeVideoCard
@@ -196,7 +198,11 @@ package final class NativeVideoCollectionItem: NativeInteractiveCardItem, Native
             activation: { [weak self] in
                 guard let id = self?.reuseIdentity?.itemID else { return }
                 self?.activation?(id)
-            }
+            },
+            ownerSpace: (
+                isAvailable: { [weak self] in self?.ownerSpaceMenuItem != nil },
+                open: { [weak self] in self?.ownerSpaceMenuItem?.action() }
+            )
         )
         restartMissingImageRequests(
             presentation: presentation,
@@ -266,6 +272,8 @@ package final class NativeVideoCollectionItem: NativeInteractiveCardItem, Native
 
 /// 视频卡片视图：封面、头像与文字层的排版；交互状态与读屏按钮语义在 `NativeInteractiveCardView`。
 ///
+/// 有 UP 主入口（`NativeVideoCardPresentation.owner`）时，头像与页脚开头的名字是两块自己接收点按的子视图
+/// （`NativeVideoCardOwnerHitArea`），点按经集合项执行卡片菜单的「查看空间」；其余点按落到集合视图，选中并打开播放。
 /// 不取图，图片由 `NativeVideoCollectionItem` 设置。不可用卡片（`NativeVideoCardAvailability.unavailable`）变暗并显示
 /// 原因角标，交互上按不可激活处理（不画悬停与按下，读屏呈现为不可用的按钮且按下不激活）；网格另在自己的激活入口拦截。
 @MainActor
@@ -275,6 +283,12 @@ final class NativeVideoCardView: NativeInteractiveCardView {
         placeholderSystemSymbolName: NativeAvatarPlaceholder.systemSymbolName,
         placeholderTintColor: NativeAvatarPlaceholder.tintColor
     )
+    /// 头像的可点区域，头像图是它的子视图；没有 UP 主入口时不接管点按。
+    private let avatarHitArea = NativeVideoCardOwnerHitArea()
+    /// 页脚名字上方的透明可点区域，宽度是名字排出的宽度（不超过页脚首段）。
+    private let ownerNameHitArea = NativeVideoCardOwnerHitArea()
+    private var ownerName: String?
+    private var ownerNameWidthCache = NativeVideoSingleLineWidthCache()
     private let titleFont = NSFont.systemFont(
         ofSize: NSFont.preferredFont(forTextStyle: .title3).pointSize,
         weight: .medium
@@ -290,25 +304,39 @@ final class NativeVideoCardView: NativeInteractiveCardView {
         super.init(frame: frame)
         nowPlayingFill.cornerRadius = NativeInteractiveSurface.cornerRadius
         layer?.insertSublayer(nowPlayingFill, at: 0)
-        for subview in [cover, avatar] {
-            subview.setAccessibilityElement(false)
+        cover.setAccessibilityElement(false)
+        avatar.setAccessibilityElement(false)
+        addSubview(cover)
+        avatarHitArea.addSubview(avatar)
+        for subview in [avatarHitArea, ownerNameHitArea] {
             addSubview(subview)
         }
         if let layer { textRenderer.install(in: layer) }
+        ownerNameHitArea.pressedDidChange = { [weak self] isPressed in
+            self?.textRenderer.setFooterLeadingPressed(isPressed)
+        }
     }
 
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
     }
 
+    /// `ownerSpace` 是集合项给出的 UP 主入口：此刻菜单里有没有「查看空间」，以及执行它；只在展示值有 `owner` 时接上。
     func configure(
         presentation: NativeVideoCardPresentation,
         hoverDidChange: @escaping (Bool) -> Void,
-        activation: @escaping () -> Void
+        activation: @escaping () -> Void,
+        ownerSpace: (isAvailable: () -> Bool, open: () -> Void)
     ) {
         configureInteraction(hoverDidChange: hoverDidChange, activation: activation)
         showsAvatar = presentation.showsAvatar
-        avatar.isHidden = !showsAvatar
+        avatarHitArea.isHidden = !showsAvatar
+        ownerName = presentation.owner?.name
+        ownerNameHitArea.isHidden = ownerName == nil
+        for hitArea in [avatarHitArea, ownerNameHitArea] {
+            hitArea.onPress = presentation.owner == nil ? nil : ownerSpace.open
+            hitArea.isOwnerSpaceAvailable = ownerSpace.isAvailable
+        }
         let badgeText: String?
         if case .unavailable(let badge) = presentation.availability {
             badgeText = badge
@@ -358,7 +386,11 @@ final class NativeVideoCardView: NativeInteractiveCardView {
         isNowPlaying = false
         cover.reset()
         textRenderer.reset()
-        avatar.isHidden = false
+        avatarHitArea.isHidden = false
+        avatarHitArea.reset()
+        ownerNameHitArea.isHidden = true
+        ownerNameHitArea.reset()
+        ownerName = nil
         showsAvatar = true
         setCover(nil, animated: false)
         setAvatar(nil, animated: false)
@@ -396,7 +428,8 @@ final class NativeVideoCardView: NativeInteractiveCardView {
         let textX = VideoCardGeometry.textLeadingInset(showsAvatar: showsAvatar)
         let textY = coverHeight + VideoCardGeometry.textTopSpacing
         let avatarSize = VideoCardGeometry.avatarSize
-        avatar.frame = NSRect(x: 0, y: textY, width: avatarSize, height: avatarSize)
+        avatarHitArea.frame = NSRect(x: 0, y: textY, width: avatarSize, height: avatarSize)
+        avatar.frame = avatarHitArea.bounds
         avatar.layer?.cornerRadius = avatarSize / 2
         let titleFrame = NSRect(
             x: textX,
@@ -460,6 +493,7 @@ final class NativeVideoCardView: NativeInteractiveCardView {
                 height: footerHeight
             )
         }
+        layoutOwnerNameHitArea(in: footerLeadingFrame)
         textRenderer.layout(
             titleFrame: titleFrame,
             footerLeadingFrame: footerLeadingFrame,
@@ -468,6 +502,24 @@ final class NativeVideoCardView: NativeInteractiveCardView {
             footerFont: footerFont,
             appearance: effectiveAppearance,
             contentsScale: contentsScale
+        )
+    }
+
+    /// 名字从页脚首段左缘排起（推荐理由胶囊排在它前面时也是），宽度用与文字层同一个字体测出，首段被截断时不超过首段。
+    private func layoutOwnerNameHitArea(in footerLeadingFrame: NSRect) {
+        guard let ownerName else { return }
+        let font = footerFont
+        let nameWidth = ownerNameWidthCache.width(
+            for: ownerName,
+            variant: "\(font.fontName)|\(font.pointSize)"
+        ) {
+            NativeVideoCardTextLayout.singleLineWidth(ownerName, font: font)
+        }
+        ownerNameHitArea.frame = NSRect(
+            x: footerLeadingFrame.minX,
+            y: footerLeadingFrame.minY,
+            width: min(nameWidth, footerLeadingFrame.width),
+            height: footerLeadingFrame.height
         )
     }
 

@@ -277,6 +277,11 @@ layer 挂在时钟层下，由 item timebase 直接驱动；哪些弹幕在屏�
   展示值要可比较、可跨线程，渲染器与闭包都不是；也不放宽取图 port：封面与头像仍经网格包过的 `imagePipeline`（保活摘下时
   能留图），context 里的取图只给它分不出的用途（评论图片）。集合项的交互外观基类（`NativeInteractiveCardView`、
   `NativeInteractiveCardItem`）为此是 `open`，跨模块继承只能这样。
+- 视频卡片的 UP 主入口（头像与页脚开头的名字）执行卡片菜单里的「查看空间」：点按时集合项按卡片 ID 向所在集合视图取此刻
+  的菜单（`NativeVideoCardMenu.Item.ownerSpace`），与右键、读屏操作、⌘⌫ 同一份描述，菜单没有这一项时点按落在卡片上。
+  能否打开只看展示值的 `owner`（MID 为正、名字是页脚开头）；打开的动作由 App 经环境 `openUploaderSpace` 注入，与动态卡片
+  点头像是同一个导航入口（整页空间页）。卡片里自己接收点按的区域共用 `NativeCardPressableView`。不采用给网格加回调或
+  context：网格只对展示值变了的卡片重配，回调得另做稳定转发；菜单本来就按卡片 ID 每次重新取。
 - 网格有两种排法（`NativeGridLayoutStyle`）：等高卡片的多列网格，与按内容测高、限宽居中的单列（动态信息流）。单列的
   布局是与播放侧栏同一个 `NativeMeasuredColumnLayout`（不用组合布局：它做不到先估算、再分批精测并在批间恢复锚点），
   行高由卡片种类测量并自己缓存；改宽度后会被画出来的卡片当场精测并按视口锚点恢复，其余等宽度停稳后分批精测，批间按

@@ -323,6 +323,11 @@ final class AppNavigationCoordinator {
         pushBrowsePage(.uploaderSpace(destination))
     }
 
+    /// 视频卡片的 UP 主入口（经环境 `openUploaderSpace`，App 壳不认识 `VideoOwner`）：头像由空间页的名片补上。
+    func openUploaderSpacePage(memberID: Int64, name: String) {
+        openUploaderSpacePage(owner: VideoOwner(id: memberID, name: name))
+    }
+
     /// 压一层搜索结果页，以默认排序与筛选搜索 `keyword`（按搜索规则规范化）；被盖住的活视频暂停，还在加载的直接停止。
     ///
     /// 栈顶已是搜索页时原地换成新的搜索；页内再搜不经过这里，由搜索会话在这一页里原地替换。

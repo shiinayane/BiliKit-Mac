@@ -29,6 +29,20 @@ package enum NativeVideoCardAvailability: Equatable, Sendable {
     case unavailable(badge: String)
 }
 
+/// 卡片上的 UP 主入口：页脚首段开头的 UP 主名与 UP 主 MID。
+///
+/// 卡片按 `name` 在页脚里排出的宽度划出可点的名字区域（显示头像时头像也可点）；点按执行卡片菜单里的「查看空间」
+/// （`NativeVideoCardMenu.Item.ownerSpace`），菜单没有这一项时点按照常落在卡片上。
+package struct NativeVideoCardOwner: Equatable, Sendable {
+    package let memberID: Int64
+    package let name: String
+
+    package init(memberID: Int64, name: String) {
+        self.memberID = memberID
+        self.name = name
+    }
+}
+
 /// AppKit 卡片唯一消费的、无业务语义的展示值。
 ///
 /// Feature 的网格与横排包装（Browse、Library 与 VideoDetail）负责图片缩略地址、
@@ -51,6 +65,10 @@ package struct NativeVideoCardPresentation: NativeGridCardPresentation {
     package let availability: NativeVideoCardAvailability
     /// 正在播放时的标记文字（调用方已本地化）；非 nil 时卡片画正在播放底色，页脚尾部换成这个标记。
     package let nowPlayingText: String?
+    /// UP 主入口；只有 MID 为正、名字非空且是 `footerLeadingText` 的开头时才有，否则为 nil。
+    ///
+    /// 为 nil 时头像与名字都算卡片的一部分。观看历史等接口会给出 MID 为 0 的作者，这里是“能不能打开空间”的唯一判断。
+    package let owner: NativeVideoCardOwner?
 
     /// 可进入播放；网格的激活入口与卡片的读屏按下都只看它。
     package var isActivatable: Bool { availability == .available }
@@ -70,7 +88,8 @@ package struct NativeVideoCardPresentation: NativeGridCardPresentation {
         accessibilityLabel: String,
         accessibilityHelp: String? = nil,
         availability: NativeVideoCardAvailability = .available,
-        nowPlayingText: String? = nil
+        nowPlayingText: String? = nil,
+        owner: NativeVideoCardOwner? = nil
     ) {
         self.id = id
         self.title = title
@@ -88,6 +107,10 @@ package struct NativeVideoCardPresentation: NativeGridCardPresentation {
         self.accessibilityHelp = accessibilityHelp
         self.availability = availability
         self.nowPlayingText = nowPlayingText
+        self.owner = owner.flatMap { owner in
+            owner.memberID > 0 && !owner.name.isEmpty && footerLeadingText.hasPrefix(owner.name)
+                ? owner : nil
+        }
     }
 }
 

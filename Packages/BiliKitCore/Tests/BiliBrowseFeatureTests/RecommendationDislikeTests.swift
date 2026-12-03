@@ -105,6 +105,7 @@ struct RecommendationDislikeTests {
                 for: card,
                 openURL: OpenURLAction { _ in .handled },
                 writing: writes.writing,
+                openOwnerSpace: nil,
                 recommendation: .disliked(feedback)
             )
         )
@@ -123,6 +124,7 @@ struct RecommendationDislikeTests {
                 for: card,
                 openURL: OpenURLAction { _ in .handled },
                 writing: writes.writing,
+                openOwnerSpace: nil,
                 recommendation: .notDisliked(video)
             )
         )
@@ -152,6 +154,7 @@ struct RecommendationDislikeTests {
                 for: card,
                 openURL: OpenURLAction { _ in .handled },
                 writing: writes.writing,
+                openOwnerSpace: nil,
                 recommendation: .notDisliked(video)
             )
         )

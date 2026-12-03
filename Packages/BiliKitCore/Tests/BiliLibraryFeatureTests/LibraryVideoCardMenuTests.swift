@@ -40,6 +40,7 @@ struct LibraryVideoCardMenuTests {
                         return .handled
                     },
                     writing: writes.writing,
+                    openOwnerSpace: nil,
                     watchLater: action
                 )
             )
@@ -75,6 +76,7 @@ struct LibraryVideoCardMenuTests {
                 for: card,
                 openURL: OpenURLAction { _ in .handled },
                 writing: writes.writing,
+                openOwnerSpace: nil,
                 watchLater: .remove
             )
         )
@@ -104,6 +106,7 @@ struct LibraryVideoCardMenuTests {
                 for: $0,
                 openURL: OpenURLAction { _ in .handled },
                 writing: writing,
+                openOwnerSpace: nil,
                 watchLater: .add,
                 removeFromFavoriteFolder: removal
             )
@@ -143,6 +146,7 @@ struct LibraryVideoCardMenuTests {
                     for: card,
                     openURL: openURL,
                     writing: writes.writing,
+                    openOwnerSpace: nil,
                     watchLater: .add
                 ) == nil
             )

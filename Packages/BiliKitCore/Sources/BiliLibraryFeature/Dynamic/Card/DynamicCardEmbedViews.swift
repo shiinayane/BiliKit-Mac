@@ -16,7 +16,7 @@ struct DynamicCardImageContext {
 /// 拥有封面的图片位（`NativeCardImageSlot`），取消与清空由集合项经 `cancelImageRequest`、`releaseImage` 驱动；
 /// 晚到的封面按集合项的复用身份丢弃。
 @MainActor
-final class DynamicCardVideoView: DynamicCardPressableView {
+final class DynamicCardVideoView: NativeCardPressableView {
     private let cover = NativeVideoLayerImageView(
         placeholderSystemSymbolName: "play.rectangle",
         placeholderTintColor: .quaternaryLabelColor

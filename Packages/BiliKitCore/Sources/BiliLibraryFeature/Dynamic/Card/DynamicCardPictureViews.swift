@@ -114,7 +114,7 @@ final class DynamicCardPicturesView: NSView {
 /// 拥有取图 Task 与代次 `imageGeneration`：每次换图、释放或复位时递增并取消在途请求；到达的图只在代次未变、且集合项的
 /// 复用身份仍是发起时的那一个时显示。新到的图按 `fadesIn` 经共用的 `NativeImageFadeAnimation` 淡入。
 @MainActor
-final class DynamicPictureTileView: DynamicCardPressableView {
+final class DynamicPictureTileView: NativeCardPressableView {
     private let imageLayer = CALayer()
     private let badge = NSTextField(labelWithString: "")
     private let imageFade = NativeImageFadeAnimation(key: "dynamic-card-picture.fade")

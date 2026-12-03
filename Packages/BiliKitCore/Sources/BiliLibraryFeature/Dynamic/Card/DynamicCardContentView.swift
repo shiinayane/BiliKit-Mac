@@ -280,7 +280,7 @@ private final class DynamicCardEmbedViews {
 /// 条目）；框里自己接收点按的部分（「@作者」、图片、内嵌视频、链接，详情页里可选的文字）先于框本身，「全文」也打开原动态。
 /// 原动态失效或接口没给 ID 时框不可点，点按落到卡片上。读屏把框读作「某人的原动态」按钮，里面的按钮照常可达。
 @MainActor
-final class DynamicCardForwardView: DynamicCardPressableView {
+final class DynamicCardForwardView: NativeCardPressableView {
     private let authorButton = NativePlaybackCommentFooterAction(
         font: DynamicCardGeometry.forwardAuthorFont
     )

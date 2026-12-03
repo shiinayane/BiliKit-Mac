@@ -15,6 +15,7 @@ struct FavoriteFolderContentView: View {
     @Environment(\.locale) private var locale
     @Environment(\.openURL) private var openURL
     @Environment(\.videoCardAccountWriting) private var accountWriting
+    @Environment(\.openUploaderSpace) private var openUploaderSpace
     let model: FavoriteFolderViewModel
     let gridHost: NativeVideoGridHostContext
     let onSelect: (String) -> Void
@@ -182,6 +183,7 @@ struct FavoriteFolderContentView: View {
                     for: card,
                     openURL: openURL,
                     writing: accountWriting,
+                    openOwnerSpace: openUploaderSpace,
                     watchLater: .add,
                     removeFromFavoriteFolder: folderRemoval(cardID: card.id, in: items)
                 )
