@@ -21,6 +21,10 @@ enum PlaybackShelfTab: Hashable, CaseIterable {
 struct PlaybackShelf: View {
     private typealias Shelf = VideoCardShelfGeometry
 
+    /// 播放页在收起动画结束后卸载卡片和标题行，分页等视图状态仍由横排持有。
+    let showsContent: Bool
+    /// 原生横排开始挂载时通知播放页，好让它从底边开始展开。
+    let onContentAppear: () -> Void
     /// 选集投影；视频不属于合集（`showsCollection` 为 false）时由调用方传 nil。
     let collection: PlaybackSelectionProjection?
     /// 当前分 P 的分段章节；没有章节时为 nil，「章节」分页不出现。
@@ -49,14 +53,21 @@ struct PlaybackShelf: View {
     /// 协调器在请求新视频时就改了列表，正在播放的那一项却要等新详情到了才换；
     /// 不停在这里，卡片会先少一张、详情到了再插回来，横排动两次。
     @State private var settledRecent: [RecentlyWatchedVideo] = []
-    /// 用户切过分页之后新建的一排淡入；换视频时清掉，加载完出现的相关视频照常直接显示。
+    /// 用户切过分页之后新建的一排淡入；换视频或卸载横排内容时清掉。
     @State private var fadesInNewShelf = false
 
     var body: some View {
-        RelatedVideoShelfFrame {
-            header
-        } content: {
-            content
+        // 保留布局容器，让换集和最近观看的观察在卡片卸载时持续生效。
+        ZStack(alignment: .topLeading) {
+            if showsContent {
+                RelatedVideoShelfFrame {
+                    header
+                } content: {
+                    content
+                }
+                .transition(.identity)
+                .onAppear(perform: onContentAppear)
+            }
         }
         .onChange(
             of: RecentSettlement(entries: recentlyWatched, isReplacing: isReplacingVideo),
@@ -66,6 +77,9 @@ struct PlaybackShelf: View {
         }
         .onChange(of: relatedContentIdentity) {
             fadesInNewShelf = false
+        }
+        .onChange(of: showsContent) { _, showsContent in
+            if !showsContent { fadesInNewShelf = false }
         }
         .onChange(of: collection?.selectedEpisodeID) {
             browsedSectionID = nil
