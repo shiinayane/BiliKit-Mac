@@ -7,10 +7,16 @@ import BiliModels
 ///
 /// 可让指定 BVID 的 load 失败、让第 `failingLoads` 次 load 失败（从 1 开始）、让第 `heldLoad` 次 load 挂起到测试放行，
 /// 或让首个 load 先发布失败再等到 stop 才返回；换源可挂起到测试放行（`holdsRefreshes`）。
+/// load 失败与 `fail` 发布的失败都与生产 engine 一样带诊断（`failureDiagnostic`）。
 /// 失败与换源事件与生产 engine 一样经 `AsyncBroadcast` 发布：不回放、每个订阅独立，所以 ViewModel 必须在发起 load
 /// 前订阅；测试可等 ViewModel 回来请求下一个事件。
 @MainActor
 final class PlayerStub: PlaybackControlling {
+    static let failureDiagnostic = PlaybackFailureDiagnostic(
+        stage: .index,
+        details: [.source(.pcdn, .httpStatus(403)), .source(.upos, .timedOut)]
+    )
+
     private let startOutcome: PlaybackStartOutcome
     private let restartSucceeds: Bool
     private let holdsRestarts: Bool
@@ -121,7 +127,7 @@ final class PlayerStub: PlaybackControlling {
         loadedIntents.append(intent)
         loadWaiters.resume(reaching: loadedIdentities.count)
         if identity.bvid == failingBVID || failingLoads.contains(loadedIdentities.count) {
-            throw PlayerStubFailure()
+            throw PlaybackPreparationError(diagnostic: Self.failureDiagnostic)
         }
         if failsFirstLoadUntilStopped, loadedIdentities.count == 1 {
             failures.yield(
@@ -183,7 +189,8 @@ final class PlayerStub: PlaybackControlling {
             PlaybackFailureEvent(
                 identity: identity,
                 intent: loadedIntents[index],
-                positionSeconds: positionSeconds
+                positionSeconds: positionSeconds,
+                diagnostic: Self.failureDiagnostic
             )
         )
     }
@@ -285,5 +292,3 @@ private final class CountingEventSubscription<Event: Sendable> {
         return event
     }
 }
-
-private struct PlayerStubFailure: Error {}

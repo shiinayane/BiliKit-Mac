@@ -12,6 +12,8 @@ private typealias Comment = Testing.Comment
 
 extension AVPlayerEngineSuites {
     /// 固定起播契约：DASH→HLS item 就绪即位于 playlist 起播位置；主阶梯在就绪前失败时换回退阶梯重建一次；
+    /// 准备失败抛出带诊断短码的 `PlaybackPreparationError`，短码只有节点类别、不含地址，item 就绪前失败时带上
+    /// loopback 记下的上游失败；
     /// 自动起播受 intent、identity、用户暂停与 seek 约束，每个 intent 最多一次，续播 token 只允许一次从头
     /// 播放；重播只在停在结尾时成立。
     @Suite(.serialized, .timeLimit(.minutes(2)))
@@ -145,6 +147,95 @@ extension AVPlayerEngineSuites {
             let requestedPaths = await transport.requests.map(\.url.path)
             #expect(requestedPaths.contains("/broken-video"))
             #expect(requestedPaths.contains(fixture.video.primaryURL.path))
+        }
+
+        /// 媒体索引的全部候选都失败时，短码按候选顺序写出节点类别与原因，host 与 query 不出现。
+        @Test
+        @MainActor
+        func indexFailureCarriesDiagnosticWithoutAddresses() async throws {
+            let fixture = try makeFourSecondMedia(host: "diagnostic.fixture.bilivideo.com")
+            let videoData = try #require(fixture.media[fixture.video.primaryURL])
+            let primary = try #require(
+                URL(string: "https://upos-diagnostic.fixture.bilivideo.com/video?upsig=fixture")
+            )
+            let backup = try #require(
+                URL(string: "https://edge-diagnostic.fixture.bilivideo.com/video?upsig=fixture")
+            )
+            let video = try makeFixtureTrack(
+                id: 80,
+                kind: .video,
+                codecs: "avc1.4d400c",
+                bandwidth: 100_000,
+                data: videoData,
+                primaryURL: primary,
+                backupURLs: [backup],
+                videoAttributes: fixture.video.videoAttributes
+            ).representation
+            let engine = makeFixtureEngine(
+                bridge: makeFixtureBridge(
+                    FixtureRangeTransport(media: fixture.media, failingURLs: [primary, backup])
+                )
+            )
+            defer { engine.stop() }
+            let request = PlaybackRequest(
+                media: .dash(
+                    PlaybackManifest(
+                        videoRepresentations: [video],
+                        audioTracks: [.original(representations: [fixture.audio])]
+                    )
+                )
+            )
+
+            let error = await #expect(throws: PlaybackPreparationError.self) {
+                try await engine.load(
+                    request,
+                    identity: PlaybackItemIdentity(bvid: "BV1DiagnosticFixture", cid: 900_013),
+                    intent: PlaybackLoadIntent()
+                )
+            }
+
+            #expect(error?.diagnostic.code == "INDEX UPOS:HTTP403 EDGE:HTTP403")
+            #expect(engine.currentTimelineSnapshot.state == .failed)
+        }
+
+        /// 媒体索引读取成功、之后的媒体 Range 失败时 item 在就绪前失败：短码是播放器阶段，并带上这次 loopback
+        /// 会话记下的上游失败（必须在释放会话之前读出）。
+        ///
+        /// 依赖文档没写的系统行为：AVPlayer 对 loopback 的 502 会重试约 30 秒后才让 item 失败，所以这个测试较慢。
+        @Test
+        @MainActor
+        func mediaFailureBeforeReadyCarriesUpstreamFailures() async throws {
+            let fixture = try makeFourSecondMedia(host: "upos-media-failure.fixture.bilivideo.com")
+            let engine = makeFixtureEngine(
+                bridge: makeFixtureBridge(
+                    FixtureRangeTransport(
+                        media: fixture.media,
+                        failingURLIndexRanges: [
+                            fixture.video.primaryURL: fixture.video.segmentBase.index
+                        ]
+                    )
+                )
+            )
+            defer { engine.stop() }
+            let request = PlaybackRequest(
+                media: .dash(
+                    PlaybackManifest(
+                        videoRepresentations: [fixture.video],
+                        audioTracks: [.original(representations: [fixture.audio])]
+                    )
+                )
+            )
+
+            let error = await #expect(throws: PlaybackPreparationError.self) {
+                try await engine.load(
+                    request,
+                    identity: PlaybackItemIdentity(bvid: "BV1MediaFailureFixture", cid: 900_014),
+                    intent: PlaybackLoadIntent()
+                )
+            }
+
+            #expect(error?.diagnostic.stage == .player)
+            #expect(error?.diagnostic.details.contains(.source(.upos, .httpStatus(403))) == true)
         }
 
         @Test

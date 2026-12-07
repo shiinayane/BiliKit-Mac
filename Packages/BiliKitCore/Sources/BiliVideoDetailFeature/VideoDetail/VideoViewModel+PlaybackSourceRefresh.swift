@@ -56,7 +56,7 @@ extension VideoViewModel {
                     self.recordAuthenticationInvalidationIfNeeded(error)
                     failure = .content(error)
                 } else {
-                    failure = .playback
+                    failure = .playback((error as? PlaybackPreparationError)?.diagnostic)
                 }
                 self.presentPlaybackFailure(
                     of: event.identity,

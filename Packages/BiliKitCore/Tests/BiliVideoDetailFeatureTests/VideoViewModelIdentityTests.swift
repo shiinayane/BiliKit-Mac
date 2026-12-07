@@ -191,8 +191,13 @@ struct VideoViewModelIdentityTests {
             model.state
                 == .failed(
                     bvid: replacement.bvid,
-                    failure: .playback
+                    failure: .playback(PlayerStub.failureDiagnostic)
                 )
+        )
+        // adapter 的诊断短码原样出现在失败文案里，用户截图能据此区分失败原因。
+        #expect(
+            VideoLoadFailure.playback(PlayerStub.failureDiagnostic).message
+                .contains("INDEX PCDN:HTTP403 UPOS:TIMEOUT")
         )
         #expect(model.presentedContext?.detail.bvid == replacement.bvid)
     }
@@ -385,10 +390,11 @@ struct VideoViewModelIdentityTests {
         await player.fail(identity)
         await player.waitForStopCallCount(1)
 
-        guard case .failedPage(_, let targetPage, .playback) = model.state else {
+        guard case .failedPage(_, let targetPage, .playback(let diagnostic)) = model.state else {
             Issue.record("ready 后失败未进入当前 CID 的失败状态")
             return
         }
+        #expect(diagnostic == PlayerStub.failureDiagnostic)
         #expect(targetPage.cid == identity.cid)
         #expect(model.requestedPlaybackIdentity == identity)
         #expect(model.presentedPlaybackIdentity == nil)

@@ -304,9 +304,7 @@ private final class RangeStreamingOperation: URLSessionRangeOperation, Sendable 
         if let error {
             finish(
                 .failure(
-                    HTTPRangeResponseError.transport(
-                        errorType: String(reflecting: type(of: error))
-                    )
+                    HTTPRangeResponseError.transportFailure(error)
                 )
             )
             return

@@ -1,3 +1,4 @@
+import BiliApplication
 import BiliModels
 import BiliNetworking
 import Foundation
@@ -37,6 +38,11 @@ public final class PreparedPlaybackAsset: Sendable {
 
     public func stop() {
         server.stop()
+    }
+
+    /// 本会话最近的上游媒体请求失败；stop 之后仍可读，调用方应在释放会话前读取。
+    var recentUpstreamFailures: [PlaybackFailureDiagnostic.Detail] {
+        server.upstreamFailures.recent
     }
 }
 

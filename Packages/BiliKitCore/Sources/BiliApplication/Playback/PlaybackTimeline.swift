@@ -63,15 +63,19 @@ public struct PlaybackFailureEvent: Sendable, Equatable {
     public let intent: PlaybackLoadIntent
     /// 失败时时间线上的播放位置；重试据此从原处继续。
     public let positionSeconds: Double
+    /// adapter 对这次失败的分类；不是 adapter 观察到的失败（例如开播前到期的地址）为 nil。
+    public let diagnostic: PlaybackFailureDiagnostic?
 
     public init(
         identity: PlaybackItemIdentity,
         intent: PlaybackLoadIntent,
-        positionSeconds: Double
+        positionSeconds: Double,
+        diagnostic: PlaybackFailureDiagnostic? = nil
     ) {
         self.identity = identity
         self.intent = intent
         self.positionSeconds = positionSeconds
+        self.diagnostic = diagnostic
     }
 }
 
@@ -220,14 +224,15 @@ public protocol PlaybackControlling: AnyObject {
     /// 音轨与字幕选择，identity 与 intent 不变。
     ///
     /// identity 或 intent 已不是当前 item 时抛 `CancellationError`，什么也不动；重建失败时抛错，此时当前 item
-    /// 已经释放，调用方按播放失败处理。
+    /// 已经释放，调用方按播放失败处理；失败带诊断时抛 `PlaybackPreparationError`。
     func refreshSource(
         _ playback: VideoPlayback,
         identity: PlaybackItemIdentity,
         intent: PlaybackLoadIntent
     ) async throws
     /// 准备并安装播放项目；`startPositionSeconds` 为续播位置，就绪时 item 即位于该处
-    /// （不支持起播位置的媒体忽略它、从头播放）。
+    /// （不支持起播位置的媒体忽略它、从头播放）。取消时抛 `CancellationError`，其余失败抛带诊断的
+    /// `PlaybackPreparationError`。
     func load(
         _ playback: VideoPlayback,
         identity: PlaybackItemIdentity,

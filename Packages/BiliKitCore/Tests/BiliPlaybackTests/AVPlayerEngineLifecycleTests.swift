@@ -13,7 +13,8 @@ import Testing
 enum AVPlayerEngineSuites {}
 
 extension AVPlayerEngineSuites {
-    /// 固定引擎生命周期契约：时间线随播放、倍速、seek、替换与停止发布，就绪后的失败通知去重，
+    /// 固定引擎生命周期契约：时间线随播放、倍速、seek、替换与停止发布，就绪后的失败通知去重并带上播放器错误链的
+    /// 诊断，
     /// 每次 `playbackFailureEvents()` 是独立订阅、取消其中一个不影响其他订阅，progressive item 就绪时
     /// 带有效的正向结束时间，替换 load 取消旧媒体请求，替换与释放停止此前所有 loopback 会话；地址过期后
     /// 播放中的失败与拖动改为请求换源，换源在原处接续且每个 item 只兜底一次。
@@ -195,22 +196,35 @@ extension AVPlayerEngineSuites {
             )
             let item = try #require(engine.player.currentItem)
 
-            NotificationCenter.default.post(
-                name: AVPlayerItem.failedToPlayToEndTimeNotification,
-                object: item
+            let playerError = NSError(
+                domain: AVFoundationErrorDomain,
+                code: -11_800,
+                userInfo: [
+                    NSUnderlyingErrorKey: NSError(domain: NSOSStatusErrorDomain, code: -12_345)
+                ]
             )
-            NotificationCenter.default.post(
-                name: AVPlayerItem.failedToPlayToEndTimeNotification,
-                object: item
-            )
+            for _ in 0..<2 {
+                NotificationCenter.default.post(
+                    name: AVPlayerItem.failedToPlayToEndTimeNotification,
+                    object: item,
+                    userInfo: [AVPlayerItemFailedToPlayToEndTimeErrorKey: playerError]
+                )
+            }
 
             await failureRecorder.waitForEvents(1)
             try await waitForTimeline(of: engine) { $0.state == .failed }
             let failureIdentities = await failureRecorder.identities()
+            let diagnostic = try #require(await failureRecorder.diagnostics().first ?? nil)
 
             #expect(engine.currentTimelineSnapshot.state == .failed)
             #expect(failureIdentities == [identity])
             #expect(engine.player.currentItem == nil)
+            // 通知带的错误与它的底层错误在 item 释放前读出；之后可能还有错误日志项，这里不固定。
+            #expect(diagnostic.stage == .player)
+            #expect(
+                diagnostic.details.prefix(2)
+                    == [.system(.avFoundation, code: -11_800), .system(.osStatus, code: -12_345)]
+            )
         }
 
         @Test

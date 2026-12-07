@@ -17,7 +17,17 @@ public enum HTTPRangeResponseError: Error, Sendable, Equatable {
     case unsupportedContentType(String)
     case bodyLengthMismatch(expected: UInt64, actual: UInt64)
     case rejectedBody
-    case transport(errorType: String)
+    /// 上游传输失败：只留错误类型名与 `NSURLErrorDomain` 的错误码（其余域为 nil），不留错误文本或 URL。
+    case transport(errorType: String, urlErrorCode: Int? = nil)
+
+    /// 把 URLSession 等上游报告的错误归为 `.transport`；所有 Range client 都经这里，错误码的取法只有一处。
+    static func transportFailure(_ error: any Error) -> HTTPRangeResponseError {
+        let nsError = error as NSError
+        return .transport(
+            errorType: String(reflecting: type(of: error)),
+            urlErrorCode: nsError.domain == NSURLErrorDomain ? nsError.code : nil
+        )
+    }
 }
 
 /// Range 响应头的唯一验证：精确 `206` 与 `Content-Range` 起止，按用途再要求完整长度、

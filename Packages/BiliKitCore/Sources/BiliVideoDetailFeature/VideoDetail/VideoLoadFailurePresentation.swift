@@ -27,8 +27,13 @@ extension VideoLoadFailure {
         switch self {
         case .content(let error):
             error.videoDetailFailureText.message
-        case .playback:
+        case .playback(nil):
             VideoDetailFeatureStrings.localized("当前媒体轨道或网络响应无法交给系统播放器。")
+        case .playback(let diagnostic?):
+            // 短码不本地化，与报告和 issue 里的说法一致，见 SECURITY-MODEL §8。
+            VideoDetailFeatureStrings.localized(
+                "当前媒体轨道或网络响应无法交给系统播放器（代码 \(diagnostic.code)）。"
+            )
         }
     }
 }

@@ -50,6 +50,8 @@ public final class LoopbackPlaybackServer: Sendable {
     private let queue: DispatchQueue
     private let state = Mutex(State())
     private let rangeStreamer: any HTTPRangeStreaming
+    /// 本会话上游媒体请求的失败类别，item 失败时由 engine 读取。
+    let upstreamFailures = LoopbackUpstreamFailureLog()
     /// 每实例随机的 session path 段，只有它下面的 route 可访问，见 SECURITY-MODEL §5。
     private let sessionToken: String
 
@@ -587,7 +589,9 @@ public final class LoopbackPlaybackServer: Sendable {
         var lastError: (any Error)?
         for sourceURL in sourceURLs {
             try Task.checkCancellation()
+            let requestStart = ContinuousClock.now
             let responseStarted = LockedFlag()
+            let sourceRejected = LockedFlag()
             do {
                 let result = try await rangeStreamer.stream(
                     from: sourceURL,
@@ -598,9 +602,11 @@ public final class LoopbackPlaybackServer: Sendable {
                     allowedContentTypes: allowedUpstreamContentTypes,
                     requiresContentLength: requiresUpstreamContentLength,
                     onResponse: { [weak connection] _ in
-                        guard selectSource(sourceURL), let connection else {
+                        guard selectSource(sourceURL) else {
+                            sourceRejected.set()
                             throw CancellationError()
                         }
+                        guard let connection else { throw CancellationError() }
                         try await Self.sendChunk(head, on: connection)
                         responseStarted.set()
                     },
@@ -618,9 +624,17 @@ public final class LoopbackPlaybackServer: Sendable {
                 connection.cancel()
                 return
             } catch is CancellationError {
+                // 来源被别的连接选定而放弃的候选不是卡住。
+                if !responseStarted.value, !sourceRejected.value {
+                    upstreamFailures.recordCancellation(
+                        from: sourceURL,
+                        waited: ContinuousClock.now - requestStart
+                    )
+                }
                 throw CancellationError()
             } catch {
                 lastError = error
+                upstreamFailures.record(error, from: sourceURL)
                 if responseStarted.value {
                     throw LoopbackResponseAlreadyStartedError()
                 }
