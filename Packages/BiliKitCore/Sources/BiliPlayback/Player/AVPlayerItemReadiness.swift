@@ -2,6 +2,8 @@
 import Foundation
 
 /// 等待 item 到 `readyToPlay`；失败时只报告错误类型名，不带 URL 等细节（见 SECURITY-MODEL §8）。
+///
+/// 诊断短码不从这里的错误取：engine 在释放 item 之前经 `PlaybackFailureClassifier` 从 item 本身读取。
 enum AVPlayerItemReadiness {
     static func wait(untilReady item: AVPlayerItem) async throws {
         let (statuses, continuation) = AsyncStream.makeStream(of: AVPlayerItem.Status.self)

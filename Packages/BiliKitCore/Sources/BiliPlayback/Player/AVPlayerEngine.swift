@@ -95,8 +95,8 @@ public final class AVPlayerEngine:
         // AUTOSELECT=NO，与这里共同保证起播是原声。
         player.appliesMediaSelectionCriteriaAutomatically = false
         timeline = AVPlayerTimelineAdapter(player: player)
-        timeline.onFailed = { [weak self] in
-            self?.handleCurrentItemFailure()
+        timeline.onFailed = { [weak self] error in
+            self?.handleCurrentItemFailure(error)
         }
         timeline.recoversFromFailure = { [weak self] snapshot in
             self?.recoverFromExpiredSourceFailure(snapshot) ?? false
@@ -155,6 +155,8 @@ public final class AVPlayerEngine:
     }
 
     /// load 与换源（`continuation` 非 nil）共用的安装入口；调用方取消时按 generation 清理。
+    ///
+    /// 取消原样抛出，其余失败一律包成带诊断的 `PlaybackPreparationError`（`PlaybackControlling` 的契约）。
     func install(
         _ request: PlaybackRequest,
         identity: PlaybackItemIdentity,
@@ -164,13 +166,24 @@ public final class AVPlayerEngine:
         let generation = UUID()
         try await withTaskCancellationHandler {
             try Task.checkCancellation()
-            try await performLoad(
-                request,
-                identity: identity,
-                intent: intent,
-                generation: generation,
-                continuing: continuation
-            )
+            do {
+                try await performLoad(
+                    request,
+                    identity: identity,
+                    intent: intent,
+                    generation: generation,
+                    continuing: continuation
+                )
+            } catch let error as CancellationError {
+                throw error
+            } catch let error as PlaybackPreparationError {
+                throw error
+            } catch {
+                // 释放 item 之前抛出的错误（媒体选择、准备被新 load 取代后的迟到失败）只按错误本身分类。
+                throw PlaybackPreparationError(
+                    diagnostic: PlaybackFailureClassifier.preparationDiagnostic(for: error)
+                )
+            }
         } onCancel: {
             Task { @MainActor [weak self] in
                 self?.cancelLoad(generation: generation)
@@ -275,6 +288,7 @@ public final class AVPlayerEngine:
             startPositionSeconds: startPositionSeconds
         )
 
+        var rebuiltWithFallback = false
         do {
             let item: AVPlayerItem
             do {
@@ -289,6 +303,7 @@ public final class AVPlayerEngine:
                     throw CancellationError()
                 }
                 discardFailedItem()
+                rebuiltWithFallback = true
                 item = try await installReadyItem(
                     preparation.replacingVideos(fallbackVideos),
                     generation: generation
@@ -319,13 +334,36 @@ public final class AVPlayerEngine:
             }
             throw CancellationError()
         } catch {
-            if loadGeneration == generation {
-                releaseCurrentPlayback()
-                timeline.markFailed()
-                _ = enqueueSubtitleReset()
-            }
-            throw error
+            guard loadGeneration == generation else { throw error }
+            // 诊断要读失败的 item 与 loopback 会话，必须在释放它们之前取得。
+            let diagnostic = failureDiagnostic(for: error, rebuiltWithFallback: rebuiltWithFallback)
+            releaseCurrentPlayback()
+            timeline.markFailed()
+            _ = enqueueSubtitleReset()
+            throw PlaybackPreparationError(diagnostic: diagnostic)
         }
+    }
+
+    /// 本次准备失败的诊断：item 就绪前失败时读当前 item 与会话，其余按错误本身分类；换过回退阶梯时在最前标出。
+    private func failureDiagnostic(
+        for error: any Error,
+        rebuiltWithFallback: Bool
+    ) -> PlaybackFailureDiagnostic {
+        let diagnostic =
+            if case AVPlayerEngineError.itemFailed = error {
+                PlaybackFailureClassifier.playerDiagnostic(
+                    item: player.currentItem,
+                    error: nil,
+                    upstreamFailures: preparedAsset?.recentUpstreamFailures ?? []
+                )
+            } else {
+                PlaybackFailureClassifier.preparationDiagnostic(for: error)
+            }
+        guard rebuiltWithFallback else { return diagnostic }
+        return PlaybackFailureDiagnostic(
+            stage: diagnostic.stage,
+            details: [.fallbackLadder] + diagnostic.details
+        )
     }
 
     /// 准备 loopback 会话、安装 item 并等到就绪，返回就绪的 item。
@@ -573,18 +611,26 @@ public final class AVPlayerEngine:
         }
     }
 
-    private func handleCurrentItemFailure() {
+    /// 播放中的 item 失败；`error` 是 failedToPlayToEnd 通知带的错误，status 失败时为 nil（改读 `item.error`）。
+    private func handleCurrentItemFailure(_ error: (any Error)?) {
         let snapshot = timeline.currentSnapshot
         guard let identity = snapshot.identity,
             let intent = loadIntent
         else { return }
+        // 诊断要读失败的 item 与 loopback 会话，必须在释放它们之前取得。
+        let diagnostic = PlaybackFailureClassifier.playerDiagnostic(
+            item: player.currentItem,
+            error: error,
+            upstreamFailures: preparedAsset?.recentUpstreamFailures ?? []
+        )
         releaseCurrentPlayback()
         _ = enqueueSubtitleReset()
         failureEvents.yield(
             PlaybackFailureEvent(
                 identity: identity,
                 intent: intent,
-                positionSeconds: snapshot.positionSeconds
+                positionSeconds: snapshot.positionSeconds,
+                diagnostic: diagnostic
             )
         )
     }

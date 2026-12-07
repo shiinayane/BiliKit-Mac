@@ -1,3 +1,4 @@
+import BiliApplication
 import BiliModels
 import BiliNetworking
 import Foundation
@@ -5,7 +6,8 @@ import Testing
 
 @testable import BiliPlayback
 
-/// progressive 路由原样转发单一 Range，固定首个通过验证的来源，下游断开即取消上游。
+/// progressive 路由原样转发单一 Range，固定首个通过验证的来源，下游断开即取消上游；上游失败只按节点类别与原因
+/// 记下，供播放失败的诊断短码使用。
 ///
 /// 对应 SECURITY-MODEL §5：上游请求去除 Cookie，构造时拒绝白名单外或非 MP4 的来源，206 之后的上游失败只能断开连接，
 /// server 停止后不再生成路由地址。
@@ -75,6 +77,7 @@ struct LoopbackProgressiveStreamingTests {
         _ = try await request(localURL, range: "bytes=2-3")
 
         #expect(await streamer.requests.map(\.url) == [primary, backup, backup])
+        #expect(server.upstreamFailures.recent == [.source(.edge, .httpStatus(403))])
     }
 
     /// AVPlayer 在响应头之前断开时立即取消上游请求，且不把断开当成来源失败去请求备用线路。
@@ -181,6 +184,19 @@ struct LoopbackProgressiveStreamingTests {
         await #expect(throws: (any Error).self) {
             _ = try await URLSession.shared.data(for: request)
         }
+    }
+
+    /// 上游响应头迟迟不到、播放器先断开时记为卡住，才能看出是哪类节点卡住；拖动等很快的取消不记。
+    @Test
+    func onlyALongWaitBeforeCancellationIsRecordedAsStall() throws {
+        let log = LoopbackUpstreamFailureLog()
+        let source = try #require(URL(string: "https://upos-stall.fixture.bilivideo.com/video.m4s"))
+
+        log.recordCancellation(from: source, waited: .milliseconds(200))
+        #expect(log.recent.isEmpty)
+
+        log.recordCancellation(from: source, waited: .seconds(30))
+        #expect(log.recent == [.source(.upos, .stalled)])
     }
 
     private func request(_ url: URL, range: String) async throws -> Data {

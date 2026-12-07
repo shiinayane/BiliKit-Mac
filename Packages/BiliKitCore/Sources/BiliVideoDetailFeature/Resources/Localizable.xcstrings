@@ -953,6 +953,34 @@
         }
       }
     },
+    "当前媒体轨道或网络响应无法交给系统播放器（代码 %@）。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The current media tracks or network response could not be passed to the system player (code %@)."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "現在のメディアトラックまたはネットワーク応答をシステムプレーヤーに渡せません（コード %@）。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "当前媒体轨道或网络响应无法交给系统播放器（代码 %@）。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法將目前的媒體軌或網路回應交給系統播放器（代碼 %@）。"
+          }
+        }
+      }
+    },
     "排序" : {
       "localizations" : {
         "en" : {

@@ -192,7 +192,7 @@ public struct HTTPRangeClient: Sendable {
                     HTTPRangeAttempt(
                         url: url,
                         failure: error as? HTTPRangeResponseError
-                            ?? .transport(errorType: String(reflecting: type(of: error)))
+                            ?? .transportFailure(error)
                     )
                 )
             }

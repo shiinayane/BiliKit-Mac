@@ -41,7 +41,8 @@ final class AVPlayerTimelineAdapter {
         let rate: Float
     }
 
-    var onFailed: (@MainActor () -> Void)?
+    /// 当前 item 失败时调用；参数是 failedToPlayToEnd 通知带的错误，status 失败时为 nil。
+    var onFailed: (@MainActor ((any Error)?) -> Void)?
     var onSeekSupersededByExternalJump: (@MainActor (UUID) -> Void)?
     /// 当前 item 失败时、写 failed 之前调用，参数是失败前的快照；返回 true 表示 engine 改为换源接手，时间线不写
     /// failed、也不调用 `onFailed`，失败前的位置与状态留给 engine 读取。
@@ -256,7 +257,7 @@ final class AVPlayerTimelineAdapter {
                     let self,
                     let item
                 else { return }
-                self.fail(item: item, token: token)
+                self.fail(item: item, token: token, error: nil)
             }
         }
 
@@ -264,10 +265,12 @@ final class AVPlayerTimelineAdapter {
             forName: AVPlayerItem.failedToPlayToEndTimeNotification,
             object: item,
             queue: .main
-        ) { [weak self, weak item] _ in
+        ) { [weak self, weak item] notification in
+            let error =
+                notification.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? NSError
             MainActor.assumeIsolated {
                 guard let self, let item else { return }
-                self.fail(item: item, token: token)
+                self.fail(item: item, token: token, error: error)
             }
         }
 
@@ -621,7 +624,8 @@ final class AVPlayerTimelineAdapter {
 
     private func fail(
         item: AVPlayerItem,
-        token: PlaybackTimelineItemToken
+        token: PlaybackTimelineItemToken,
+        error: (any Error)?
     ) {
         guard player.currentItem === item,
             self.token == token,
@@ -634,7 +638,7 @@ final class AVPlayerTimelineAdapter {
         observers.reset()
         if recoversFromFailure?(store.currentSnapshot) == true { return }
         store.markFailed(token: token)
-        onFailed?()
+        onFailed?(error)
     }
 
     private nonisolated static func seconds(from time: CMTime) -> Double? {

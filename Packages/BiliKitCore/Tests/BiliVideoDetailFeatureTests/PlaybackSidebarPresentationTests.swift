@@ -36,7 +36,7 @@ struct PlaybackSidebarPresentationTests: PlaybackSidebarFixtures {
     @MainActor
     func retainedFailedPageKeepsSelectionAvailableAsARecoveryPath() {
         let context = context(bvid: "BVCurrent")
-        let failure = VideoLoadFailure.playback
+        let failure = VideoLoadFailure.playback(nil)
 
         #expect(
             NativePlaybackSidebarOverlay.resolve(

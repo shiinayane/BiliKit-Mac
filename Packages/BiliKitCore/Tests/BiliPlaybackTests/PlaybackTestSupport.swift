@@ -460,7 +460,7 @@ extension Array where Element == CheckedContinuation<Void, Never> {
 /// 读取（`HTTPRangeClient`）与 loopback 媒体转发。
 ///
 /// 按 URL 返回精确 206 Range；可让整个 URL 或指定 Range 头失败、隐藏完整长度、在响应头后
-/// 截断正文，或让某些 URL 除 SIDX index 以外的 Range 挂起到调用方取消。
+/// 截断正文，或让某些 URL 除 SIDX index 以外的 Range 挂起到调用方取消或直接 403。
 actor FixtureRangeTransport: HTTPRangeStreaming {
     private let media: [URL: Data]
     private let failingURLs: Set<URL>
@@ -468,6 +468,7 @@ actor FixtureRangeTransport: HTTPRangeStreaming {
     private let unknownLengthURLs: Set<URL>
     private let truncatedBodyLengths: [URL: Int]
     private let blockingURLIndexRanges: [URL: MediaByteRange]
+    private let failingURLIndexRanges: [URL: MediaByteRange]
     private(set) var requests: [HTTPRequest] = []
     private(set) var startedBlockedRequestCount = 0
     private(set) var cancelledBlockedRequestCount = 0
@@ -480,7 +481,8 @@ actor FixtureRangeTransport: HTTPRangeStreaming {
         failingRangeHeaders: [URL: Set<String>] = [:],
         unknownLengthURLs: Set<URL> = [],
         truncatedBodyLengths: [URL: Int] = [:],
-        blockingURLIndexRanges: [URL: MediaByteRange] = [:]
+        blockingURLIndexRanges: [URL: MediaByteRange] = [:],
+        failingURLIndexRanges: [URL: MediaByteRange] = [:]
     ) {
         self.media = media
         self.failingURLs = failingURLs
@@ -488,6 +490,7 @@ actor FixtureRangeTransport: HTTPRangeStreaming {
         self.unknownLengthURLs = unknownLengthURLs
         self.truncatedBodyLengths = truncatedBodyLengths
         self.blockingURLIndexRanges = blockingURLIndexRanges
+        self.failingURLIndexRanges = failingURLIndexRanges
     }
 
     /// 与真实 streamer 一样先确认完整长度再放行响应头，并把正文分两个 chunk 交给下游。
@@ -575,7 +578,8 @@ actor FixtureRangeTransport: HTTPRangeStreaming {
         guard !failingURLs.contains(url),
             failingRangeHeaders[url]?.contains(rangeHeader) != true,
             let data = media[url],
-            range.endInclusive < Int64(data.count)
+            range.endInclusive < Int64(data.count),
+            failingURLIndexRanges[url].map({ $0 == range }) != false
         else { return nil }
         if let indexRange = blockingURLIndexRanges[url], range != indexRange {
             try await blockUntilCancelled()
@@ -757,5 +761,9 @@ actor PlaybackFailureRecorder {
 
     func identities() -> [PlaybackItemIdentity] {
         recordedEvents.map(\.identity)
+    }
+
+    func diagnostics() -> [PlaybackFailureDiagnostic?] {
+        recordedEvents.map(\.diagnostic)
     }
 }

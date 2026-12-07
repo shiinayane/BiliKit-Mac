@@ -383,6 +383,12 @@ Sparkle 更新网络，以及任何 redirect 后的主机。只认精确主机�
 - 内容类失败文案在「请求受到限制」时附带受限信号的固定短码（`RequestRestriction.code`：`HTTP 403`／`HTTP 412`、
   `-352`／`-403`／`-412`、`v_voucher`、`non-JSON`、`non-protobuf`），让用户报告时能区分 IP 拦截、指纹校验、挑战与
   拦截页。短码只来自这张固定表，不含服务端 message、URL、请求参数或响应正文，也不写进任何日志。
+- 「无法准备播放」附带播放诊断短码（`PlaybackFailureDiagnostic.code`），让报告能区分失败阶段、上游节点类别与原因：
+  阶段（`INDEX` 媒体索引读取、`BRIDGE` 本地转换、`PLAYER` 系统播放器、`OTHER`），每个失败候选或上游媒体请求记成
+  「节点类别:原因」，节点类别按 host 归入 `AKAM`／`UPOS`／`EDGE`／`PCDN`／`CDN` 而不带 host 本身，原因是 HTTP 状态码、
+  固定的网络错误名或 URL 错误码；系统播放器错误记成「固定域缩写:整数码」。短码只由这些枚举与整数组成，不含 URL、
+  host、路径、query、系统错误文本或内容身份，只出现在失败文案里，不写进日志。Loopback server 只在本次会话内存里保留
+  最近几条上游失败的类别，随会话停止释放。
 - fixture 只用手写假值与 `example.invalid`（媒体地址用虚构的 `*.fixture.bilivideo.com`，生产 allowlist 不为测试开口），不录制现场响应；`Scripts/check-secrets.sh` 在 static Gate
   中扫描已知秘密模式。
 - 现场探针只输出字段名、类型、长度、计数、状态与分类。

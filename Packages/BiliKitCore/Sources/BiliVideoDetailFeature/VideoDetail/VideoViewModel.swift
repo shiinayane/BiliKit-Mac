@@ -2,10 +2,11 @@ import BiliApplication
 import BiliModels
 import Observation
 
-/// 播放页失败的来源：内容读取失败或播放准备失败；措辞与是否可重试见 VideoLoadFailurePresentation.swift。
+/// 播放页失败的来源：内容读取失败，或播放准备／播放中失败（附播放器 adapter 给的诊断，没有时为 nil）；
+/// 措辞与是否可重试见 VideoLoadFailurePresentation.swift。
 public enum VideoLoadFailure: Sendable, Equatable {
     case content(ContentApplicationError)
-    case playback
+    case playback(PlaybackFailureDiagnostic?)
 }
 
 /// 当前视频意图的阶段；`loadingPage`／`failedPage` 保留已呈现的视频，只针对目标分 P。
@@ -672,7 +673,7 @@ public final class VideoViewModel: AccountRevalidationParticipant {
             recordAuthenticationInvalidationIfNeeded(error)
             state = failedState(.content(error))
         default:
-            state = failedState(.playback)
+            state = failedState(.playback((error as? PlaybackPreparationError)?.diagnostic))
         }
     }
 
@@ -694,7 +695,7 @@ public final class VideoViewModel: AccountRevalidationParticipant {
         }
         presentPlaybackFailure(
             of: event.identity,
-            failure: .playback,
+            failure: .playback(event.diagnostic),
             retryPositionSeconds: retryPositionSeconds
         )
     }
