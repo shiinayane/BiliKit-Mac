@@ -54,11 +54,13 @@ struct DanmakuSessionPresentationTests {
         session.setMergesDuplicates(true)
         session.setMergesDuplicates(true)
         session.setModeVisibility(scrolling: true, top: true, bottom: true)
+        session.setTintsCountBadges(true)
         #expect(
             sink.filters == [
                 DanmakuFilter(showsScrolling: false),
                 DanmakuFilter(showsScrolling: false, mergesDuplicates: true),
-                DanmakuFilter(mergesDuplicates: true)
+                DanmakuFilter(mergesDuplicates: true),
+                DanmakuFilter(mergesDuplicates: true, tintsCountBadges: true)
             ]
         )
 

@@ -16,6 +16,7 @@ public final class DanmakuControlsViewModel: AccountRevalidationParticipant {
     public private(set) var displayArea: DanmakuDisplayArea
     public private(set) var density: DanmakuDensity
     public private(set) var mergesDuplicates: Bool
+    public private(set) var tintsCountBadges: Bool
     public private(set) var authenticationRevalidationGeneration = 0
 
     public var canAdjustDensity: Bool {
@@ -34,6 +35,8 @@ public final class DanmakuControlsViewModel: AccountRevalidationParticipant {
     private let saveDensity: @MainActor (DanmakuDensity) -> Void
     @ObservationIgnored
     private let saveMergesDuplicates: @MainActor (Bool) -> Void
+    @ObservationIgnored
+    private let saveTintsCountBadges: @MainActor (Bool) -> Void
 
     public init(
         presentation: any DanmakuSessionControlling,
@@ -42,11 +45,13 @@ public final class DanmakuControlsViewModel: AccountRevalidationParticipant {
         initialDisplayArea: DanmakuDisplayArea = .default,
         initialDensity: DanmakuDensity = .default,
         initialMergesDuplicates: Bool = DanmakuDuplicateMerging.defaultIsEnabled,
+        initialTintsCountBadges: Bool = DanmakuDuplicateMerging.defaultTintsCountBadges,
         saveSpeedLevel: @escaping @MainActor (DanmakuSpeedLevel) -> Void = { _ in },
         saveOpacity: @escaping @MainActor (DanmakuOpacity) -> Void = { _ in },
         saveDisplayArea: @escaping @MainActor (DanmakuDisplayArea) -> Void = { _ in },
         saveDensity: @escaping @MainActor (DanmakuDensity) -> Void = { _ in },
-        saveMergesDuplicates: @escaping @MainActor (Bool) -> Void = { _ in }
+        saveMergesDuplicates: @escaping @MainActor (Bool) -> Void = { _ in },
+        saveTintsCountBadges: @escaping @MainActor (Bool) -> Void = { _ in }
     ) {
         self.presentation = presentation
         self.speedLevel = initialSpeedLevel
@@ -54,16 +59,19 @@ public final class DanmakuControlsViewModel: AccountRevalidationParticipant {
         self.displayArea = initialDisplayArea
         self.density = initialDensity
         self.mergesDuplicates = initialMergesDuplicates
+        self.tintsCountBadges = initialTintsCountBadges
         self.saveSpeedLevel = saveSpeedLevel
         self.saveOpacity = saveOpacity
         self.saveDisplayArea = saveDisplayArea
         self.saveDensity = saveDensity
         self.saveMergesDuplicates = saveMergesDuplicates
+        self.saveTintsCountBadges = saveTintsCountBadges
         presentation.setSpeedLevel(initialSpeedLevel)
         presentation.setOpacity(initialOpacity)
         presentation.setDisplayArea(initialDisplayArea)
         presentation.setDensity(initialDensity)
         presentation.setMergesDuplicates(initialMergesDuplicates)
+        presentation.setTintsCountBadges(initialTintsCountBadges)
         presentation.setAuthenticationInvalidationHandler { [weak self] in
             self?.authenticationRevalidationGeneration &+= 1
         }
@@ -142,6 +150,14 @@ public final class DanmakuControlsViewModel: AccountRevalidationParticipant {
         mergesDuplicates = merges
         presentation.setMergesDuplicates(merges)
         saveMergesDuplicates(merges)
+    }
+
+    /// 计数胶囊是否按条数着色；合并关闭时设置里不可改，这里照样记下并交给会话（会话里没有胶囊，不影响画面）。
+    public func setTintsCountBadges(_ tints: Bool) {
+        guard tintsCountBadges != tints else { return }
+        tintsCountBadges = tints
+        presentation.setTintsCountBadges(tints)
+        saveTintsCountBadges(tints)
     }
 
     private func applyModeVisibility() {

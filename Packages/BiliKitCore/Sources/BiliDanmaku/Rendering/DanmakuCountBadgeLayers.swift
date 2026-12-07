@@ -1,7 +1,7 @@
 import AppKit
 import QuartzCore
 
-/// 计数胶囊的 Core Animation 层：半透明黑底胶囊，里面是“×”与逐位数字，条数随媒体时间直接切换，不带动画。
+/// 计数胶囊的 Core Animation 层：按条数分档着色的半透明胶囊，里面是“×”与逐位数字，条数随媒体时间直接切换，不带动画。
 ///
 /// 由 `CoreAnimationDanmakuRenderer` 在挂上或更新一条弹幕时调用，胶囊作为子层挂在正文 layer 右侧。子层的局部时间
 /// 就是媒体时间（继承时钟层），所以条数、胶囊宽度与显隐都写成从弹幕自己的时间点开始、`removedOnCompletion` 为
@@ -49,7 +49,8 @@ final class DanmakuCountBadgeLayers {
 
         let geometry = DanmakuCountBadgeGeometry.geometry(forFontSize: badge.fontSize)
         let glyphImages = glyphImages(for: geometry, fontSize: badge.fontSize, scale: backingScale)
-        let finalDigits = String(steps.last?.count ?? badge.finalCount).count
+        let shownMaximum = steps.last?.count ?? badge.finalCount
+        let finalDigits = String(shownMaximum).count
 
         let pill = CALayer()
         pill.name = Self.layerName
@@ -64,8 +65,12 @@ final class DanmakuCountBadgeLayers {
         )
         pill.cornerRadius = geometry.height / 2
         pill.masksToBounds = true
-        pill.backgroundColor =
-            NSColor.black.withAlphaComponent(DanmakuCountBadgeGeometry.backgroundOpacity).cgColor
+        // 底色按这一份在屏期间的最大条数定档、出现时就是这一档：刚出现的 ×2 也能看出这组会刷多少条。不分档时一律最低档。
+        let tier =
+            badge.isTinted
+            ? DanmakuCountBadgeGeometry.backgroundTier(forCount: shownMaximum)
+            : DanmakuCountBadgeGeometry.backgroundTiers[0]
+        pill.backgroundColor = tier.color
         // 模型不透明度为 0：第二条到达之前与动画区间之外都看不见，到达后由动画撑起。
         pill.opacity = 0
 

@@ -42,6 +42,10 @@ public enum DanmakuDuplicateMerging {
     ///
     /// 刷屏时把同文弹幕并成一条带条数，多数视频画面更干净；设置、控件与 presentation 初值都从这里读取。
     public static let defaultIsEnabled = true
+    /// 计数胶囊底色是否按条数分档的唯一默认值：开启。
+    ///
+    /// 只在合并开启时有胶囊，所以与合并开关联动：合并关闭时这一项不起作用，设置里也不可改。
+    public static let defaultTintsCountBadges = true
 }
 
 /// 经过校验的弹幕不透明度，只能由 `allowedRange` 内的有限值构造；持久化值越界时播放偏好回退默认。
@@ -86,6 +90,8 @@ public protocol DanmakuSessionControlling: AnyObject {
     func setDensity(_ density: DanmakuDensity)
     /// 是否合并重复弹幕；变化时整张重排。
     func setMergesDuplicates(_ merges: Bool)
+    /// 合并弹幕的计数胶囊底色是否按条数分档；关闭时一律半透明黑。变化时整张重排，合并关闭时不影响画面。
+    func setTintsCountBadges(_ tints: Bool)
     /// 本窗口刚发出成功的弹幕在本地立即上屏；`identity` 不是当前会话的视频时丢弃。
     ///
     /// `event.isOwn` 为 true，ID 是服务端给的弹幕 ID：之后重新读到的分段里有同 ID 的弹幕时换成这一条，保留“自己发的”

@@ -69,19 +69,27 @@ struct DanmakuControlsViewModelTests {
     func duplicateMergingStartsFromThePreferenceAndOnlyChangesAreSaved() {
         let presentation = RecordingDanmakuPresentation()
         var saved: [Bool] = []
+        var savedTints: [Bool] = []
         let model = DanmakuControlsViewModel(
             presentation: presentation,
             initialMergesDuplicates: true,
-            saveMergesDuplicates: { saved.append($0) }
+            initialTintsCountBadges: true,
+            saveMergesDuplicates: { saved.append($0) },
+            saveTintsCountBadges: { savedTints.append($0) }
         )
 
         model.setMergesDuplicates(true)
         model.setMergesDuplicates(false)
         model.setMergesDuplicates(false)
+        model.setTintsCountBadges(true)
+        model.setTintsCountBadges(false)
 
         #expect(presentation.mergesDuplicatesValues == [true, false])
         #expect(saved == [false])
         #expect(!model.mergesDuplicates)
+        #expect(presentation.tintsCountBadgesValues == [true, false])
+        #expect(savedTints == [false])
+        #expect(!model.tintsCountBadges)
     }
 
     @Test
@@ -127,6 +135,7 @@ final class RecordingDanmakuPresentation:
     private(set) var displayAreas: [DanmakuDisplayArea] = []
     private(set) var densities: [DanmakuDensity] = []
     private(set) var mergesDuplicatesValues: [Bool] = []
+    private(set) var tintsCountBadgesValues: [Bool] = []
     private(set) var stopCount = 0
     private(set) var ownDanmaku: [(event: DanmakuEvent, identity: PlaybackItemIdentity)] = []
     private var authenticationInvalidationHandler: (@MainActor () -> Void)?
@@ -169,6 +178,10 @@ final class RecordingDanmakuPresentation:
 
     func setMergesDuplicates(_ merges: Bool) {
         mergesDuplicatesValues.append(merges)
+    }
+
+    func setTintsCountBadges(_ tints: Bool) {
+        tintsCountBadgesValues.append(tints)
     }
 
     func setModeVisibility(

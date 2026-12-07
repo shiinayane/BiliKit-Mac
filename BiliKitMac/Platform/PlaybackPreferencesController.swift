@@ -116,7 +116,7 @@ final class UserDefaultsPlaybackPreferencesStore:
     }
 }
 
-/// 弹幕显示的设备级偏好：速度档位、透明度、显示区域、密度与是否合并重复弹幕。
+/// 弹幕显示的设备级偏好：速度档位、透明度、显示区域、密度、是否合并重复弹幕与合并计数是否按条数着色。
 ///
 /// `defaults` 是没有存储值或存储值无效时的回退；持久化范围见 SECURITY-MODEL §6。
 struct DanmakuPreferences: Equatable, Sendable {
@@ -125,7 +125,8 @@ struct DanmakuPreferences: Equatable, Sendable {
         opacity: .fullyOpaque,
         displayArea: .default,
         density: .default,
-        mergesDuplicates: DanmakuDuplicateMerging.defaultIsEnabled
+        mergesDuplicates: DanmakuDuplicateMerging.defaultIsEnabled,
+        tintsCountBadges: DanmakuDuplicateMerging.defaultTintsCountBadges
     )
 
     let speedLevel: DanmakuSpeedLevel
@@ -133,6 +134,7 @@ struct DanmakuPreferences: Equatable, Sendable {
     let displayArea: DanmakuDisplayArea
     let density: DanmakuDensity
     let mergesDuplicates: Bool
+    let tintsCountBadges: Bool
 }
 
 /// 弹幕偏好的持久化 port：窗口组装弹幕控制模型时读取一次初值，用户每次调整写回一项。
@@ -143,6 +145,7 @@ protocol DanmakuPreferencesStoring: AnyObject, Sendable {
     func saveDisplayArea(_ displayArea: DanmakuDisplayArea)
     func saveDensity(_ density: DanmakuDensity)
     func saveMergesDuplicates(_ merges: Bool)
+    func saveTintsCountBadges(_ tints: Bool)
 }
 
 /// 弹幕偏好的 `UserDefaults` 实现：只保存设备级弹幕显示意图，不保存视频 identity、正文或播放位置。
@@ -159,6 +162,7 @@ final class UserDefaultsDanmakuPreferencesStore:
         static let displayArea = "danmaku.displayArea"
         static let density = "danmaku.density"
         static let mergesDuplicates = "danmaku.mergesDuplicates"
+        static let tintsCountBadges = "danmaku.tintsCountBadges"
     }
 
     private let defaults: UserDefaults
@@ -174,7 +178,9 @@ final class UserDefaultsDanmakuPreferencesStore:
             displayArea: loadDisplayArea(),
             density: loadDensity(),
             mergesDuplicates: defaults.strictBool(forKey: Key.mergesDuplicates)
-                ?? DanmakuPreferences.defaults.mergesDuplicates
+                ?? DanmakuPreferences.defaults.mergesDuplicates,
+            tintsCountBadges: defaults.strictBool(forKey: Key.tintsCountBadges)
+                ?? DanmakuPreferences.defaults.tintsCountBadges
         )
     }
 
@@ -196,6 +202,10 @@ final class UserDefaultsDanmakuPreferencesStore:
 
     func saveMergesDuplicates(_ merges: Bool) {
         defaults.set(merges, forKey: Key.mergesDuplicates)
+    }
+
+    func saveTintsCountBadges(_ tints: Bool) {
+        defaults.set(tints, forKey: Key.tintsCountBadges)
     }
 
     private func loadSpeedLevel() -> DanmakuSpeedLevel {

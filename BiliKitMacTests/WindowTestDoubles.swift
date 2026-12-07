@@ -96,6 +96,7 @@ final class RecordingDanmakuPresentation: DanmakuSessionControlling {
     func setDisplayArea(_ displayArea: DanmakuDisplayArea) {}
     func setDensity(_ density: DanmakuDensity) {}
     func setMergesDuplicates(_ merges: Bool) {}
+    func setTintsCountBadges(_ tints: Bool) {}
     func setModeVisibility(scrolling: Bool, top: Bool, bottom: Bool) {}
     func setAuthenticationInvalidationHandler(_ handler: @escaping @MainActor () -> Void) {}
     func presentOwnDanmaku(_ event: DanmakuEvent, for identity: PlaybackItemIdentity) {}
@@ -237,6 +238,7 @@ final class DefaultDanmakuPreferencesStore: DanmakuPreferencesStoring {
     func saveDisplayArea(_ displayArea: DanmakuDisplayArea) {}
     func saveDensity(_ density: DanmakuDensity) {}
     func saveMergesDuplicates(_ merges: Bool) {}
+    func saveTintsCountBadges(_ tints: Bool) {}
 }
 
 extension SystemNowPlayingPlaybackConnection {
