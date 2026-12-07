@@ -23,6 +23,8 @@ final class ProcessComposition {
     let searchHistory: SearchHistoryStore
     /// 专栏阅读栏的正文字号，所有窗口共用。
     let articleReaderFontSize: ArticleReaderFontSizeStore
+    /// 播放横排开合偏好，所有窗口共用。
+    let playbackShelfVisibility: PlaybackShelfVisibilityStore
     let updater: AppUpdater
     /// 侧栏「动态」行尾的新动态数：同一账户的各窗口共用一个数，任一窗口读了动态列表一起清零；读取由各窗口的轮询发出。
     let dynamicUnread = DynamicUnreadCounter()
@@ -39,6 +41,7 @@ final class ProcessComposition {
         nowPlaying: SystemNowPlayingController,
         searchHistory: SearchHistoryStore,
         articleReaderFontSize: ArticleReaderFontSizeStore,
+        playbackShelfVisibility: PlaybackShelfVisibilityStore,
         updater: AppUpdater
     ) {
         self.accountSession = accountSession
@@ -48,6 +51,7 @@ final class ProcessComposition {
         self.nowPlaying = nowPlaying
         self.searchHistory = searchHistory
         self.articleReaderFontSize = articleReaderFontSize
+        self.playbackShelfVisibility = playbackShelfVisibility
         self.updater = updater
     }
 
@@ -74,6 +78,7 @@ final class ProcessComposition {
             nowPlaying: SystemNowPlayingController(),
             searchHistory: SearchHistoryStore(),
             articleReaderFontSize: ArticleReaderFontSizeStore(),
+            playbackShelfVisibility: PlaybackShelfVisibilityStore(),
             updater: AppUpdater()
         )
     }

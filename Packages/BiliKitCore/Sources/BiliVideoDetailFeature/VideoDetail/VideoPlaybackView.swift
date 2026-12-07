@@ -13,8 +13,7 @@ import SwiftUI
 /// `VideoEngagementModel` 重读互动状态（窗口账户变化由 App 另行交给它）。
 public struct VideoPlaybackView<PlayerContent: View>: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var isLocalShelfExpanded = true
-    private let shelfExpansionPreference: Binding<Bool>?
+    @Binding private var isShelfExpanded: Bool
     private let model: VideoViewModel
     private let danmakuModel: DanmakuControlsViewModel
     private let chapterModel: VideoChapterModel
@@ -34,7 +33,7 @@ public struct VideoPlaybackView<PlayerContent: View>: View {
 
     public init(
         model: VideoViewModel,
-        isShelfExpanded: Binding<Bool>? = nil,
+        isShelfExpanded: Binding<Bool>,
         danmakuModel: DanmakuControlsViewModel,
         chapterModel: VideoChapterModel,
         onlineViewerModel: VideoOnlineViewerModel,
@@ -50,7 +49,7 @@ public struct VideoPlaybackView<PlayerContent: View>: View {
         @ViewBuilder playerContent: @escaping () -> PlayerContent
     ) {
         self.model = model
-        self.shelfExpansionPreference = isShelfExpanded
+        _isShelfExpanded = isShelfExpanded
         self.danmakuModel = danmakuModel
         self.chapterModel = chapterModel
         self.onlineViewerModel = onlineViewerModel
@@ -150,11 +149,6 @@ public struct VideoPlaybackView<PlayerContent: View>: View {
         }
     }
 
-    /// App 提供偏好时由它保存；独立使用播放视图时，横排仍可在视图生命周期内开合。
-    private var shelfExpansion: Binding<Bool> {
-        shelfExpansionPreference ?? $isLocalShelfExpanded
-    }
-
     private var detailSurface: some View {
         detailSurfaceContent
             .overlay {
@@ -166,7 +160,7 @@ public struct VideoPlaybackView<PlayerContent: View>: View {
     private var detailSurfaceContent: some View {
         if let currentContext {
             VideoDetailView(
-                isShelfExpanded: shelfExpansion,
+                isShelfExpanded: $isShelfExpanded,
                 context: currentContext,
                 accessNotice: model.playableVideo?.accessNotice,
                 danmakuModel: danmakuModel,
@@ -199,7 +193,7 @@ public struct VideoPlaybackView<PlayerContent: View>: View {
             .accessibilityHidden(blocksRetainedContext)
         } else {
             VideoDetailSkeleton(
-                isShelfExpanded: shelfExpansion.wrappedValue,
+                isShelfExpanded: isShelfExpanded,
                 loadingLabel: initialLoadingLabel
             )
         }

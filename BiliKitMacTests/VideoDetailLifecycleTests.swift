@@ -35,6 +35,7 @@ struct VideoDetailLifecycleTests {
             AnyView(
                 VideoPlaybackView(
                     model: videoModel,
+                    isShelfExpanded: .constant(true),
                     danmakuModel: danmakuModel,
                     chapterModel: VideoChapterModel(
                         useCase: VideoChapterUseCase(repository: EmptyVideoChapterRepository()),

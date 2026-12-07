@@ -25,6 +25,7 @@ struct BiliKitMacApp: App {
             AppUpdateCommands(updater: process.updater)
             AppNavigationCommands()
             ArticleReaderCommands(fontSize: process.articleReaderFontSize)
+            PlaybackShelfCommands()
         }
 
         Settings {

@@ -8,8 +8,8 @@ import Synchronization
 
 /// 测试用的进程级组装：与生产同一个类型，换成不碰网络、系统 Now Playing 与真实偏好的替身。
 ///
-/// 搜索历史与专栏字号用一份 `ScratchDefaults`，两者在构造时读完初值后即丢弃。经它构造的窗口不写入搜索历史
-/// （测试的搜索会话各自注入写入闭包）。
+/// 搜索历史、专栏字号与播放横排偏好共用一份 `ScratchDefaults`；进程构造完成即清理这份测试域。
+/// 经它构造的窗口不写入搜索历史（测试的搜索会话各自注入写入闭包）。
 @MainActor
 func makeTestProcess() -> ProcessComposition {
     guard let scratch = ScratchDefaults() else {
@@ -33,6 +33,7 @@ func makeTestProcess() -> ProcessComposition {
         ),
         searchHistory: SearchHistoryStore(defaults: scratch.defaults),
         articleReaderFontSize: ArticleReaderFontSizeStore(defaults: scratch.defaults),
+        playbackShelfVisibility: PlaybackShelfVisibilityStore(defaults: scratch.defaults),
         updater: AppUpdater()
     )
 }

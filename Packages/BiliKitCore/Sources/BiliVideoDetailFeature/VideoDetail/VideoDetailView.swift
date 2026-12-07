@@ -83,6 +83,11 @@ struct VideoDetailView<PlayerContent: View>: View {
         .onChange(of: reduceMotion) { _, reducesMotion in
             if reducesMotion { shelfTransition = nil }
         }
+        .focusedSceneValue(
+            \.playbackShelfCommand,
+            blocksPlayerHitTesting
+                ? nil : PlaybackShelfCommand(title: shelfToggleTitle, perform: toggleShelf)
+        )
         .navigationTitle(context.detail.title)
         .navigationSubtitle(toolbarSubtitle)
         .toolbar {
@@ -109,17 +114,18 @@ struct VideoDetailView<PlayerContent: View>: View {
         }
     }
 
-    private var shelfToggle: some View {
-        let title =
-            isShelfExpanded
+    private var shelfToggleTitle: String {
+        isShelfExpanded
             ? VideoDetailFeatureStrings.localized("收起播放横排", locale: locale)
             : VideoDetailFeatureStrings.localized("展开播放横排", locale: locale)
+    }
 
-        return Button(action: toggleShelf) {
-            Label(title, systemImage: isShelfExpanded ? "chevron.up" : "chevron.down")
+    private var shelfToggle: some View {
+        Button(action: toggleShelf) {
+            Label(shelfToggleTitle, systemImage: "inset.filled.bottomthird.rectangle")
                 .labelStyle(.iconOnly)
         }
-        .help(title)
+        .help(shelfToggleTitle)
     }
 
     private func toggleShelf() {

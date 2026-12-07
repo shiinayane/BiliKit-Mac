@@ -42,6 +42,7 @@ struct AppShellView: View {
     let searchSuggestionSource: SearchSuggestionSource
     /// 专栏阅读栏的正文字号（进程级，所有窗口共用）。
     let articleReaderFontSize: ArticleReaderFontSizeStore
+    let playbackShelfVisibility: PlaybackShelfVisibilityStore
     let playerContent: AnyView
     let commentAssetURLResolver: CommentAssetURLResolver
     let commentLinkRouter: CommentLinkRouter
@@ -577,6 +578,7 @@ struct AppShellView: View {
 
     private var playbackDestination: PlaybackDestinationView {
         PlaybackDestinationView(
+            shelfVisibility: playbackShelfVisibility,
             model: videoModel,
             danmakuModel: danmakuModel,
             chapterModel: chapterModel,

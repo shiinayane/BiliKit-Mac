@@ -54,7 +54,7 @@ struct PlaybackDetailLayout<Player: View, Related: View>: View {
     }
 }
 
-/// 标记播放页按钮发起的动画事务，供 `PlaybackDetailLayout` 保留横排动画。
+/// 标记播放页开关发起的动画事务，供 `PlaybackDetailLayout` 保留横排动画。
 enum PlaybackShelfToggleTransaction: TransactionKey {
     static let defaultValue = false
 }
@@ -70,12 +70,21 @@ private struct PlaybackShelfRevealLayout: Layout {
         set { progress = newValue }
     }
 
+    // 补回随横排一起移走的底边留白。把这段空间放在横排前面，横排收起时才能继续退到窗口外。
+    private var bottomPaddingCompensation: CGFloat {
+        (PlaybackPageLayout.verticalContentPadding - PlaybackPageLayout.relatedBottomPadding)
+            * (1 - progress)
+    }
+
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        guard let shelf = subviews.first else { return .zero }
+        guard let shelf = subviews.first else {
+            return CGSize(width: 0, height: bottomPaddingCompensation)
+        }
         let size = shelf.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
         return CGSize(
             width: size.width,
-            height: (PlaybackPageLayout.sectionSpacing + size.height) * progress
+            height: bottomPaddingCompensation
+                + (PlaybackPageLayout.sectionSpacing + size.height) * progress
         )
     }
 
@@ -86,7 +95,10 @@ private struct PlaybackShelfRevealLayout: Layout {
         cache: inout ()
     ) {
         subviews.first?.place(
-            at: CGPoint(x: bounds.minX, y: bounds.minY + PlaybackPageLayout.sectionSpacing),
+            at: CGPoint(
+                x: bounds.minX,
+                y: bounds.minY + bottomPaddingCompensation + PlaybackPageLayout.sectionSpacing
+            ),
             anchor: .topLeading,
             proposal: ProposedViewSize(width: bounds.width, height: nil)
         )

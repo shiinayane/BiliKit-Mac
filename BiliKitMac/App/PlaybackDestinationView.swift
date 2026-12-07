@@ -1,21 +1,9 @@
 import BiliVideoDetailFeature
 import SwiftUI
 
-/// 装配播放页的依赖，并将应用级横排偏好绑定给 Feature；视频状态由各播放模型持有。
+/// 播放页的横排开合偏好由进程持有，本视图将它绑定给 Feature；视频状态由各播放模型持有。
 struct PlaybackDestinationView: View {
-    /// 所有窗口共用上次的开合选择，见 SECURITY-MODEL §6。
-    @AppStorage("playbackShelf.visibility") private var shelfVisibility = ShelfVisibility.expanded
-
-    /// 偏好的存储值以及播放页使用的开合绑定；缺失或未知值由 AppStorage 回退到展开。
-    private enum ShelfVisibility: String {
-        case expanded
-        case collapsed
-
-        var isExpanded: Bool {
-            get { self == .expanded }
-            set { self = newValue ? .expanded : .collapsed }
-        }
-    }
+    @Bindable var shelfVisibility: PlaybackShelfVisibilityStore
 
     let model: VideoViewModel
     let danmakuModel: DanmakuControlsViewModel
