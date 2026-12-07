@@ -96,7 +96,7 @@ struct DanmakuDuplicateMergerTests {
         #expect(DanmakuDuplicateMerger.merged(events).map(\.laterArrivalTimes.count) == [1, 1, 1])
     }
 
-    /// 开关打开时同一段内合并、不跨分段，整条宽度按最终条数预留胶囊；关闭时与原来的布局一致。
+    /// 开关打开时同一段内合并、不跨分段，整条宽度按最终条数预留胶囊，胶囊是否着色随偏好；关闭时与原来的布局一致。
     @Test
     func plannerMergesWithinASegmentOnlyWhenEnabled() throws {
         let boundary = DanmakuSegmentCache.segmentDurationSeconds
@@ -120,13 +120,17 @@ struct DanmakuDuplicateMergerTests {
         #expect(request.width == textWidth + badge.reservedWidth)
         #expect(abs(request.textWidth - textWidth) < 1e-9)
         #expect(merged[2]?.placements.map(\.request.countBadge) == [nil])
+        #expect(!badge.isTinted)
+        let tinted = try #require(layouts(segments, mergesDuplicates: true, tintsCountBadges: true))
+        #expect(tinted[1]?.placements.first?.request.countBadge?.isTinted == true)
         #expect(plain[1]?.placements.map(\.request.event.id) == ["a", "b"])
         #expect(plain[2]?.placements.map(\.request.event.id) == ["c"])
     }
 
     private func layouts(
         _ segments: [Int: [DanmakuEvent]],
-        mergesDuplicates: Bool
+        mergesDuplicates: Bool,
+        tintsCountBadges: Bool = false
     ) -> [Int: DanmakuSegmentLayout]? {
         DanmakuLayoutPlanner.layouts(
             for: segments,
@@ -135,7 +139,10 @@ struct DanmakuDuplicateMergerTests {
                 configuration: BiliDanmakuTests.configuration(),
                 speedLevel: .default,
                 backingScale: 2,
-                filter: DanmakuFilter(mergesDuplicates: mergesDuplicates)
+                filter: DanmakuFilter(
+                    mergesDuplicates: mergesDuplicates,
+                    tintsCountBadges: tintsCountBadges
+                )
             ),
             measure: fixtureMetrics
         )

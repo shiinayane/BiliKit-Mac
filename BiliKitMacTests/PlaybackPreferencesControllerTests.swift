@@ -122,6 +122,7 @@ struct PlaybackPreferencesControllerTests {
             store.saveDisplayArea(.threeQuarters)
             store.saveDensity(.overlapping)
             store.saveMergesDuplicates(false)
+            store.saveTintsCountBadges(false)
             #expect(
                 store.load()
                     == DanmakuPreferences(
@@ -129,13 +130,18 @@ struct PlaybackPreferencesControllerTests {
                         opacity: opacity,
                         displayArea: .threeQuarters,
                         density: .overlapping,
-                        mergesDuplicates: false
+                        mergesDuplicates: false,
+                        tintsCountBadges: false
                     )
             )
-            for invalidMerging: Any in [2, "false"] {
-                defaults.set(invalidMerging, forKey: "danmaku.mergesDuplicates")
+            for invalidBoolean: Any in [2, "false"] {
+                defaults.set(invalidBoolean, forKey: "danmaku.mergesDuplicates")
+                defaults.set(invalidBoolean, forKey: "danmaku.tintsCountBadges")
                 #expect(
                     store.load().mergesDuplicates == DanmakuPreferences.defaults.mergesDuplicates
+                )
+                #expect(
+                    store.load().tintsCountBadges == DanmakuPreferences.defaults.tintsCountBadges
                 )
             }
 

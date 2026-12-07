@@ -120,6 +120,12 @@ public final class DanmakuSession: DanmakuSessionControlling {
         applyFilter(filter)
     }
 
+    public func setTintsCountBadges(_ tints: Bool) {
+        var filter = presentationFilter
+        filter.tintsCountBadges = tints
+        applyFilter(filter)
+    }
+
     public func setSpeedLevel(_ speedLevel: DanmakuSpeedLevel) {
         presentationSink?.setSpeedLevel(speedLevel)
     }

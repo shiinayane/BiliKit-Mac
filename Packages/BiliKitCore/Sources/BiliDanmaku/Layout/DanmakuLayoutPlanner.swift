@@ -145,7 +145,8 @@ enum DanmakuLayoutPlanner {
             guard let metrics = measure(event) else { continue }
             let countBadge = DanmakuCountBadge(
                 laterArrivalTimes: group.laterArrivalTimes,
-                fontSize: event.fontSize
+                fontSize: event.fontSize,
+                isTinted: parameters.filter.tintsCountBadges
             )
             // 按最终条数预留胶囊宽度，滚动时长与追尾都按整条宽度算；条数在预留的空间里增长。
             let width = metrics.width + (countBadge?.reservedWidth ?? 0)

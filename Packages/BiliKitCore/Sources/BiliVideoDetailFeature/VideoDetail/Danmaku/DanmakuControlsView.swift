@@ -48,6 +48,9 @@ private struct DanmakuSettingsPopover: View {
         case bottom
     }
 
+    /// 从属选项相对上级复选框的缩进：约为复选框本身加标题前的间距，从属选项的复选框与上级的标题左缘对齐。
+    private static let nestedOptionIndent: CGFloat = 20
+
     let model: DanmakuControlsViewModel
 
     var body: some View {
@@ -223,6 +226,23 @@ private struct DanmakuSettingsPopover: View {
             Text(VideoDetailFeatureStrings.localized("4 秒内内容相同的弹幕只显示一条，并在末尾标出条数"))
                 .font(.caption)
                 .foregroundStyle(.secondary)
+
+            // 着色只作用于合并后的条数，所以挂在合并下面，合并关闭时不可改。
+            Toggle(
+                VideoDetailFeatureStrings.localized("按条数给计数着色"),
+                isOn: Binding(
+                    get: { model.tintsCountBadges },
+                    set: { model.setTintsCountBadges($0) }
+                )
+            )
+            .toggleStyle(.checkbox)
+            .disabled(!model.mergesDuplicates)
+            .padding(.leading, Self.nestedOptionIndent)
+
+            Text(VideoDetailFeatureStrings.localized("条数越多，底色越接近粉色"))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .padding(.leading, Self.nestedOptionIndent)
         }
     }
 
