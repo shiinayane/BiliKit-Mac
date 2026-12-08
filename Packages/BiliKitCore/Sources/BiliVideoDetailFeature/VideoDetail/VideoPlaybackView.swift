@@ -8,11 +8,12 @@ import SwiftUI
 ///
 /// 详情上下文一旦可用就为同一 BVID/CID 选择弹幕、章节与人数；状态回到 idle/loading/failed 时 identity 变为
 /// `nil`，由 `.task(id:)` 完整 reset 这三者。原生字幕由 AVPlayerEngine 随媒体 load 拥有。
-/// 下方横排（相关视频、刚才看过、章节、合集）由本 Feature 直接渲染，App 只注入窗口图片管线（经卡片取图 port）、「刚才看过」
-/// 列表、选择与跳转回调。展示的详情变化时交给
+/// 下方横排（相关视频、刚才看过、章节、合集）由本 Feature 渲染，App 注入开合偏好绑定、窗口图片管线（经卡片取图 port）、
+/// 「刚才看过」列表、选择与跳转回调。展示的详情变化时交给
 /// `VideoEngagementModel` 重读互动状态（窗口账户变化由 App 另行交给它）。
 public struct VideoPlaybackView<PlayerContent: View>: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Binding private var isShelfExpanded: Bool
     private let model: VideoViewModel
     private let danmakuModel: DanmakuControlsViewModel
     private let chapterModel: VideoChapterModel
@@ -32,6 +33,7 @@ public struct VideoPlaybackView<PlayerContent: View>: View {
 
     public init(
         model: VideoViewModel,
+        isShelfExpanded: Binding<Bool>,
         danmakuModel: DanmakuControlsViewModel,
         chapterModel: VideoChapterModel,
         onlineViewerModel: VideoOnlineViewerModel,
@@ -47,6 +49,7 @@ public struct VideoPlaybackView<PlayerContent: View>: View {
         @ViewBuilder playerContent: @escaping () -> PlayerContent
     ) {
         self.model = model
+        _isShelfExpanded = isShelfExpanded
         self.danmakuModel = danmakuModel
         self.chapterModel = chapterModel
         self.onlineViewerModel = onlineViewerModel
@@ -157,6 +160,7 @@ public struct VideoPlaybackView<PlayerContent: View>: View {
     private var detailSurfaceContent: some View {
         if let currentContext {
             VideoDetailView(
+                isShelfExpanded: $isShelfExpanded,
                 context: currentContext,
                 accessNotice: model.playableVideo?.accessNotice,
                 danmakuModel: danmakuModel,
@@ -188,7 +192,10 @@ public struct VideoPlaybackView<PlayerContent: View>: View {
             .disabled(blocksRetainedContext)
             .accessibilityHidden(blocksRetainedContext)
         } else {
-            VideoDetailSkeleton(loadingLabel: initialLoadingLabel)
+            VideoDetailSkeleton(
+                isShelfExpanded: isShelfExpanded,
+                loadingLabel: initialLoadingLabel
+            )
         }
     }
 

@@ -42,6 +42,7 @@ struct AppShellView: View {
     let searchSuggestionSource: SearchSuggestionSource
     /// 专栏阅读栏的正文字号（进程级，所有窗口共用）。
     let articleReaderFontSize: ArticleReaderFontSizeStore
+    let playbackShelfVisibility: PlaybackShelfVisibilityStore
     let playerContent: AnyView
     let commentAssetURLResolver: CommentAssetURLResolver
     let commentLinkRouter: CommentLinkRouter
@@ -577,6 +578,7 @@ struct AppShellView: View {
 
     private var playbackDestination: PlaybackDestinationView {
         PlaybackDestinationView(
+            shelfVisibility: playbackShelfVisibility,
             model: videoModel,
             danmakuModel: danmakuModel,
             chapterModel: chapterModel,
@@ -738,47 +740,6 @@ private struct SourceGridScrollStates {
     subscript(tab: AppTab) -> SourceGridScrollState {
         get { states[tab] ?? SourceGridScrollState() }
         set { states[tab] = newValue }
-    }
-}
-
-private struct PlaybackDestinationView: View {
-    let model: VideoViewModel
-    let danmakuModel: DanmakuControlsViewModel
-    let chapterModel: VideoChapterModel
-    let onlineViewerModel: VideoOnlineViewerModel
-    let danmakuComposer: DanmakuComposerModel
-    let engagementModel: VideoEngagementModel
-    let playerContent: AnyView
-    let imagePipeline: NativeVideoImagePipeline
-    let onRetry: () -> Void
-    let onSelectRelatedVideo: (String, Int64?) -> Void
-    let onSelectPlayback: (String, Int64?) -> Void
-    /// 在本视图的 body 里读，让「刚才看过」的变化只刷新播放页（见 ARCHITECTURE「播放页」对 detail 观察的要求）。
-    let recentlyWatched: () -> [RecentlyWatchedVideo]
-    let onSelectRecentlyWatched: (PlaybackSelectionIntent) -> Void
-    let onSeek: @MainActor (String, Int) -> Void
-
-    var body: some View {
-        VideoPlaybackView(
-            model: model,
-            danmakuModel: danmakuModel,
-            chapterModel: chapterModel,
-            onlineViewerModel: onlineViewerModel,
-            danmakuComposer: danmakuComposer,
-            engagementModel: engagementModel,
-            onRetry: onRetry,
-            onSelectRelatedVideo: onSelectRelatedVideo,
-            onSelectPlayback: onSelectPlayback,
-            recentlyWatched: recentlyWatched(),
-            onSelectRecentlyWatched: onSelectRecentlyWatched,
-            relatedImageLoader: imagePipeline,
-            onSeek: onSeek
-        ) {
-            playerContent
-        }
-        .historyPageBackground()
-        .navigationTitle("播放")
-        .toolbarBackgroundVisibility(.visible, for: .windowToolbar)
     }
 }
 

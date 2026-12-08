@@ -55,6 +55,7 @@ struct AppRootView: View {
             searchHistory: window.process.searchHistory,
             searchSuggestionSource: window.searchSuggestionSource,
             articleReaderFontSize: window.process.articleReaderFontSize,
+            playbackShelfVisibility: window.process.playbackShelfVisibility,
             playerContent: playerContent,
             commentAssetURLResolver: window.commentAssetURLResolver,
             commentLinkRouter: window.commentLinkRouter,

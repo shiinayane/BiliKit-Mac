@@ -192,6 +192,8 @@ EXTRA_ALLOWED = {
     "BiliKitMac/Platform/AppUpdater.swift": {"Sparkle"},
     # 专栏正文字号偏好是进程级、所有窗口的阅读栏与「显示」菜单共同观察的状态。
     "BiliKitMac/Platform/ArticleReaderFontSizeStore.swift": {"Observation"},
+    # 播放横排的开合偏好由各窗口的真实播放页和骨架共同观察。
+    "BiliKitMac/Platform/PlaybackShelfVisibilityStore.swift": {"Observation"},
     # 弹幕 overlay 按播放 item 换绑时钟，并把 renderer 的 layer 挂在时钟层下；时钟层由 item timebase 的
     # 通知在后台队列上驱动，弹幕动画随它运行。
     "BiliKitMac/Platform/DanmakuOverlayView.swift": {"AVFoundation", "BiliDanmaku"},

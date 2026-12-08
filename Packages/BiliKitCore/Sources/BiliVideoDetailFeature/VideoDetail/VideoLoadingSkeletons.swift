@@ -3,20 +3,23 @@ import SwiftUI
 
 /// 详情尚未到达时的播放页骨架：与真实页面共用 `PlaybackDetailLayout`，读屏只读加载说明。
 struct VideoDetailSkeleton: View {
+    let isShelfExpanded: Bool
     let loadingLabel: String
 
     var body: some View {
-        PlaybackDetailLayout {
+        PlaybackDetailLayout(isShelfExpanded: isShelfExpanded) {
             Rectangle()
                 .fill(.black)
                 .overlay {
                     PlayerLoadingIndicator()
                 }
         } related: {
-            RelatedVideoShelfFrame {
-                PlaybackShelfHeaderSkeleton()
-            } content: {
-                RelatedVideoShelfLoadingRow()
+            if isShelfExpanded {
+                RelatedVideoShelfFrame {
+                    PlaybackShelfHeaderSkeleton()
+                } content: {
+                    RelatedVideoShelfLoadingRow()
+                }
             }
         }
         .accessibilityElement(children: .ignore)

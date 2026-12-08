@@ -5,13 +5,31 @@ import BiliVideoCollectionUI
 import Foundation
 import SwiftUI
 
-/// 已有详情时的播放页主区：播放器、下方横排（`PlaybackShelf`），以及工具栏标题、副标题和两组按钮：点赞投币收藏一组，
-/// 发送弹幕与弹幕设置一组。
+/// 已有详情时的播放页主区：播放器、可收起的下方横排（`PlaybackShelf`），以及工具栏上的互动、弹幕和横排开关。
 ///
-/// macOS 26 起相邻的工具栏项会并进同一块玻璃，两组之间用固定宽度的 `ToolbarSpacer` 断开；更早的系统每项各自独立，
-/// 不需要分隔。
+/// 主区持有横排动画的状态，开合偏好经绑定交给 App 保存，播放和横排分页分别交给播放器和 `PlaybackShelf`。
+/// macOS 26 起相邻的工具栏项会并进同一块玻璃，用固定宽度的 `ToolbarSpacer` 分开按钮组。
 struct VideoDetailView<PlayerContent: View>: View {
     @Environment(\.locale) private var locale
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Binding var isShelfExpanded: Bool
+    @State private var shelfTransition: ShelfTransition?
+
+    /// 横排挂载时与布局动画分两步，避免偏好更新先把布局推到最终位置。
+    private enum ShelfTransition: Equatable {
+        case mounting
+        /// 每次动画分配新标识，只有对应的完成回调可以回到偏好驱动的稳态。
+        case animating(expands: Bool, id: UUID)
+    }
+
+    private var isShelfLayoutExpanded: Bool {
+        switch shelfTransition {
+        case .mounting: false
+        case .animating(let expands, _): expands
+        case nil: isShelfExpanded
+        }
+    }
+
     let context: VideoContext
     /// 充电专属或试看提示；取决于播放清单，开播前为 nil，副标题这时不带这一项。
     let accessNotice: PlaybackAccessNotice?
@@ -40,10 +58,12 @@ struct VideoDetailView<PlayerContent: View>: View {
     let playerContent: () -> PlayerContent
 
     var body: some View {
-        PlaybackDetailLayout {
+        PlaybackDetailLayout(isShelfExpanded: isShelfLayoutExpanded) {
             player
         } related: {
             PlaybackShelf(
+                showsContent: shelfTransition != nil || isShelfExpanded,
+                onContentAppear: animateMountedShelf,
                 collection: collectionShelf,
                 chapters: chapterShelf,
                 recentlyWatched: recentlyWatched,
@@ -57,6 +77,17 @@ struct VideoDetailView<PlayerContent: View>: View {
                 imageLoader: relatedImageLoader
             )
         }
+        .onChange(of: isShelfExpanded) { _, expands in
+            synchronizeShelfTransition(expands: expands)
+        }
+        .onChange(of: reduceMotion) { _, reducesMotion in
+            if reducesMotion { shelfTransition = nil }
+        }
+        .focusedSceneValue(
+            \.playbackShelfCommand,
+            blocksPlayerHitTesting
+                ? nil : PlaybackShelfCommand(title: shelfToggleTitle, perform: toggleShelf)
+        )
         .navigationTitle(context.detail.title)
         .navigationSubtitle(toolbarSubtitle)
         .toolbar {
@@ -74,7 +105,76 @@ struct VideoDetailView<PlayerContent: View>: View {
             ToolbarItem(placement: .primaryAction) {
                 DanmakuControlsView(model: danmakuModel)
             }
+            if #available(macOS 26.0, *) {
+                ToolbarSpacer(.fixed, placement: .primaryAction)
+            }
+            ToolbarItem(placement: .primaryAction) {
+                shelfToggle
+            }
         }
+    }
+
+    private var shelfToggleTitle: String {
+        isShelfExpanded
+            ? VideoDetailFeatureStrings.localized("收起播放横排", locale: locale)
+            : VideoDetailFeatureStrings.localized("展开播放横排", locale: locale)
+    }
+
+    private var shelfToggle: some View {
+        Button(action: toggleShelf) {
+            Label(shelfToggleTitle, systemImage: "inset.filled.bottomthird.rectangle")
+                .labelStyle(.iconOnly)
+        }
+        .help(shelfToggleTitle)
+    }
+
+    private func toggleShelf() {
+        let expands = !isShelfExpanded
+        if shelfTransition != nil {
+            synchronizeShelfTransition(expands: expands)
+        } else if !reduceMotion {
+            if expands {
+                // 横排先在底边外挂载，再由它的 onAppear 启动布局动画。
+                shelfTransition = .mounting
+            } else {
+                animateShelf(expands: false)
+            }
+        }
+        isShelfExpanded = expands
+    }
+
+    private func synchronizeShelfTransition(expands: Bool) {
+        // 本窗口没有过渡时直接跟随偏好；本地按钮已设好的目标不需要再启动一次。
+        switch shelfTransition {
+        case .mounting where !expands:
+            shelfTransition = nil
+        case .animating(let target, _) where target != expands:
+            if reduceMotion {
+                shelfTransition = nil
+            } else {
+                animateShelf(expands: expands)
+            }
+        default:
+            break
+        }
+    }
+
+    private func animateMountedShelf() {
+        guard shelfTransition == .mounting, isShelfExpanded, !reduceMotion else { return }
+        animateShelf(expands: true)
+    }
+
+    private func animateShelf(expands: Bool) {
+        let next = ShelfTransition.animating(expands: expands, id: UUID())
+        var transaction = Transaction(
+            animation: .easeInOut(duration: PlaybackPageLayout.shelfToggleDuration)
+        )
+        transaction[PlaybackShelfToggleTransaction.self] = true
+        transaction.addAnimationCompletion(criteria: .removed) {
+            guard shelfTransition == next else { return }
+            shelfTransition = nil
+        }
+        withTransaction(transaction) { shelfTransition = next }
     }
 
     private var shelfState: RelatedVideoShelfState {

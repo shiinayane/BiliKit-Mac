@@ -386,15 +386,17 @@ layer 挂在时钟层下，由 item timebase 直接驱动；哪些弹幕在屏�
 
 ### 播放页布局
 
-- 主区固定不滚动：视频取剩余空间里最大的 16:9，下方是固定高度的横排；真实页面与加载骨架
-  共用 `PlaybackDetailLayout`。布局交给 SwiftUI，不测量 frame。横排分「相关视频」「刚才看过」「章节」「合集」
+- 主区固定不滚动：视频取剩余空间里最大的 16:9，下方是可由工具栏和「显示」菜单收起的固定高度横排。进程持有一份开合偏好，
+  各窗口的真实页面与加载骨架都用同一绑定和 `PlaybackDetailLayout`，重新进入播放页时直接按偏好布局。收起时卸载横排内容，保留当前分页和选中的
+  合集分区，播放器使用腾出的空间。横排分「相关视频」「刚才看过」「章节」「合集」
   （`PlaybackShelf`）：合集的分区与选集只在横排，侧栏只留分 P；“当前是哪一集”只由 `PlaybackSelectionProjection`
   判断，横排与侧栏都读它。「刚才看过」由导航协调器按窗口持有（见下文历史栈）。分段章节与“当前是哪一章”只由
   `VideoChapterModel` 按时间线维护，横排、动作菜单的「章节」子菜单与播放器上的章节提示（AVKit 的
   `flashChapterNumber`）都读它；提示只在播放落定到另一章时发出，跳转方（横排、菜单）不各自提示。AVKit 在 macOS 上没有
   章节导航与进度条缩略图，章节不画在原生进度条上；不按固定间隔铺缩略图做时间轴：普通视频的等距截图看不出内容。
-- 骨架与内容切换只在外层交叉淡化，`PlaybackDetailLayout` 内部整体不参与动画：新建的 AppKit 视图会随布局
-  动画从初始 frame 移到最终位置，看起来像“飞入”。
+- 骨架与内容切换只在外层交叉淡化，防止新建的 AppKit 视图随布局从初始 frame 飞入。「显示」菜单从前台窗口的播放详情取得
+  与工具栏共用的动作。`PlaybackDetailLayout` 只保留该动作发起的动画事务：逐渐改变横排占用的高度，横排按完整尺寸从窗口底边进出。展开时先在底边外挂载原生卡片，收起动画完成后再卸载，
+  保存开合偏好与这段布局动画分开处理。启用「减少动态效果」时直接切换。
 - 横排用 `NSScrollView.automaticallyAdjustsContentInsets` 延伸到侧栏下。不用 SwiftUI 纵向 `ScrollView` 承载
   详情：它延伸进安全区后不再向内容传递横向安全区，只能靠测量 frame 模拟。同一原因，横排外面不加会让 SwiftUI 给 AppKit
   视图套容器的修饰符或过渡：换视频途中挡住旧详情的 `.allowsHitTesting(false)` 只挂在播放器上（挂在整页时横排被套进一层不
@@ -417,7 +419,7 @@ layer 挂在时钟层下，由 item timebase 直接驱动；哪些弹幕在屏�
   侧栏内容的旧状态，旧侧栏不交叉淡出，但换页大多同时改变侧栏宽度，外层的淡入把玻璃底的宽度变化也一起淡过去，比挂在
   内容层（内容交叉淡化、玻璃底硬跳）柔和。上下文层的推不改宽度，挂在 `NSGlassEffectView.contentView` 上（见下文）。
   工具栏不在两栏里，转场开始时就换成新页面的。压一层、返回、⌂ 与画中画「还原」转场；同类替换、换来源、登出与关窗不
-  转场。不采用 SwiftUI 自带转场：`PlaybackDetailLayout` 为防新建的 AppKit 视图“飞入”而关掉的事务动画会连整页位移一起关掉，AppKit 列表不随 SwiftUI 位移，`geometryGroup()`／`clipped()` 会打乱横排与网格依
+  转场。不采用 SwiftUI 自带转场：`PlaybackDetailLayout` 为防新建的 AppKit 视图“飞入”而在换页时关掉的事务动画会连整页位移一起关掉，AppKit 列表不随 SwiftUI 位移，`geometryGroup()`／`clipped()` 会打乱横排与网格依
   赖的自动内容边距，`.animation(_:value:)` 在 detail 列里不触发；也不采用自己拍快照（`cacheDisplay` 拍不到图层内容，
   `CALayer.render` 把侧栏的玻璃材质画成白板）。
 - 离开活视频所在的播放页时旧页面要带着当前画面离开，所以：播放器宿主随窗口常驻（`PlayerHostOwner`），页面卸载只把它
