@@ -198,6 +198,106 @@ extension AVPlayerEngineSuites {
             #expect(engine.currentTimelineSnapshot.state == .failed)
         }
 
+        /// 默认音轨只有调度地址时，先读换到普通镜像的同一地址并固定为它的来源，调度地址的 302 不再让起播失败。
+        @Test
+        @MainActor
+        func dispatchOnlyAudioStartsFromRewrittenMirror() async throws {
+            let fixture = try makeFourSecondMedia(host: "dispatch.fixture.bilivideo.com")
+            let audioData = try #require(fixture.media[fixture.audio.primaryURL])
+            let dispatch = try #require(
+                URL(
+                    string: "https://upos-sz-302fixture.bilivideo.com/upgcxcode/a.m4s?upsig=fixture"
+                )
+            )
+            let mirror = try #require(
+                URL(
+                    string: "https://upos-sz-mirrorali.bilivideo.com/upgcxcode/a.m4s?upsig=fixture"
+                )
+            )
+            let audio = try makeFixtureTrack(
+                id: 30_280,
+                kind: .audio,
+                codecs: "mp4a.40.2",
+                bandwidth: 32_000,
+                data: audioData,
+                primaryURL: dispatch
+            ).representation
+            var media = fixture.media
+            media[mirror] = audioData
+            let transport = FixtureRangeTransport(media: media, failingURLs: [dispatch])
+            let engine = makeFixtureEngine(bridge: makeFixtureBridge(transport))
+            engine.player.isMuted = true
+            defer { engine.stop() }
+            let request = PlaybackRequest(
+                media: .dash(
+                    PlaybackManifest(
+                        videoRepresentations: [fixture.video],
+                        audioTracks: [.original(representations: [audio])]
+                    )
+                )
+            )
+
+            try await engine.load(
+                request,
+                identity: PlaybackItemIdentity(bvid: "BV1DispatchFixture", cid: 900_015),
+                intent: PlaybackLoadIntent()
+            )
+
+            let requestedURLs = await transport.requests.map(\.url)
+            #expect(requestedURLs.contains(mirror))
+            #expect(!requestedURLs.contains(dispatch))
+        }
+
+        /// 只有 `os=mcdn` 调度地址的默认音轨跟随一跳重定向到来源策略允许的节点，之后的 Range 只发往那个节点，
+        /// 不再经过调度地址（同一路媒体的字节不来自两个节点）。
+        @Test
+        @MainActor
+        func redirectedAudioPinsResolvedNodeForLaterRanges() async throws {
+            let fixture = try makeFourSecondMedia(host: "redirect.fixture.bilivideo.com")
+            let audioData = try #require(fixture.media[fixture.audio.primaryURL])
+            let dispatch = try #require(
+                URL(
+                    string:
+                        "https://upos-sz-mirrorcos.fixture.bilivideo.com/upgcxcode/a.m4s?os=mcdn&upsig=fixture"
+                )
+            )
+            let node = try #require(
+                URL(string: "https://node.mcdn.fixture.bilivideo.com/upgcxcode/a.m4s?upsig=fixture")
+            )
+            let audio = try makeFixtureTrack(
+                id: 30_280,
+                kind: .audio,
+                codecs: "mp4a.40.2",
+                bandwidth: 32_000,
+                data: audioData,
+                primaryURL: dispatch
+            ).representation
+            var media = fixture.media
+            media[node] = audioData
+            let transport = FixtureRangeTransport(media: media, redirects: [dispatch: [node]])
+            let engine = makeFixtureEngine(bridge: makeFixtureBridge(transport))
+            engine.player.isMuted = true
+            defer { engine.stop() }
+            let request = PlaybackRequest(
+                media: .dash(
+                    PlaybackManifest(
+                        videoRepresentations: [fixture.video],
+                        audioTracks: [.original(representations: [audio])]
+                    )
+                )
+            )
+
+            try await engine.load(
+                request,
+                identity: PlaybackItemIdentity(bvid: "BV1RedirectFixture", cid: 900_016),
+                intent: PlaybackLoadIntent()
+            )
+
+            let requestedURLs = await transport.requests.map(\.url)
+            #expect(requestedURLs.filter { $0 == dispatch }.count == 1)
+            #expect(requestedURLs.filter { $0 == node }.count > 1)
+        }
+
         /// 媒体索引读取成功、之后的媒体 Range 失败时 item 在就绪前失败：短码是播放器阶段，并带上这次 loopback
         /// 会话记下的上游失败（必须在释放会话之前读出）。
         ///

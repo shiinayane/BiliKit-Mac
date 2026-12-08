@@ -155,14 +155,16 @@ public struct HTTPRangeClient: Sendable {
         self.streamer = streamer
     }
 
-    /// 按顺序尝试来源并返回首个完全验证的响应。
+    /// 按顺序尝试来源并返回首个完全验证的响应；`followsMediaRedirects` 的含义见 `HTTPRangeStreaming`，
+    /// 结果的 `sourceURL` 是实际回了 206 的地址。
     ///
-    /// 失败记录包含候选 URL 与分类结果，但不保留响应正文或底层 Error 文本；因此不能直接
+    /// 失败记录包含候选 URL 与分类结果（跟随过的重定向目标也在其中），但不保留响应正文或底层 Error 文本；因此不能直接
     /// 把 `HTTPRangeAttempt` 当作可公开日志，调用方仍须按敏感远端 URL 处理。
     public func fetch(
         from candidateURLs: [URL],
         range: HTTPByteRange,
         headers additionalHeaders: [String: String] = [:],
+        followsMediaRedirects: Bool,
         validateBody: (@Sendable (Data) -> Bool)? = nil
     ) async throws -> HTTPRangeFetchResult {
         guard !candidateURLs.isEmpty else {
@@ -176,7 +178,8 @@ public struct HTTPRangeClient: Sendable {
                 let result = try await fetch(
                     from: url,
                     range: range,
-                    headers: additionalHeaders
+                    headers: additionalHeaders,
+                    followsMediaRedirects: followsMediaRedirects
                 )
                 if let validateBody, !validateBody(result.body) {
                     throw HTTPRangeResponseError.rejectedBody
@@ -204,7 +207,8 @@ public struct HTTPRangeClient: Sendable {
     private func fetch(
         from url: URL,
         range: HTTPByteRange,
-        headers: [String: String]
+        headers: [String: String],
+        followsMediaRedirects: Bool
     ) async throws -> HTTPRangeFetchResult {
         let collected = CollectedRangeBody()
         _ = try await streamer.stream(
@@ -213,13 +217,14 @@ public struct HTTPRangeClient: Sendable {
             expectedRange: range,
             expectedCompleteLength: nil,
             headers: headers,
+            followsMediaRedirects: followsMediaRedirects,
             allowedContentTypes: nil,
             requiresContentLength: false,
-            onResponse: { collected.accept($0.contentRange) },
+            onResponse: { collected.accept($0) },
             onChunk: { collected.append($0) }
         )
-        let (contentRange, body) = collected.snapshot
-        guard let contentRange else {
+        let (response, body) = collected.snapshot
+        guard let response else {
             throw HTTPRangeResponseError.missingContentRange
         }
         guard UInt64(body.count) == range.length else {
@@ -229,8 +234,8 @@ public struct HTTPRangeClient: Sendable {
             )
         }
         return HTTPRangeFetchResult(
-            sourceURL: url,
-            contentRange: contentRange,
+            sourceURL: response.sourceURL,
+            contentRange: response.contentRange,
             body: body
         )
     }
@@ -238,14 +243,14 @@ public struct HTTPRangeClient: Sendable {
 
 /// 单个候选已验证的响应头与正文；streamer 保证正文不超过请求区间。
 private final class CollectedRangeBody: Sendable {
-    private let state = Mutex((contentRange: HTTPContentRange?.none, body: Data()))
+    private let state = Mutex((response: HTTPRangeStreamResponse?.none, body: Data()))
 
-    var snapshot: (HTTPContentRange?, Data) {
-        state.withLock { ($0.contentRange, $0.body) }
+    var snapshot: (HTTPRangeStreamResponse?, Data) {
+        state.withLock { ($0.response, $0.body) }
     }
 
-    func accept(_ contentRange: HTTPContentRange) {
-        state.withLock { $0.contentRange = contentRange }
+    func accept(_ response: HTTPRangeStreamResponse) {
+        state.withLock { $0.response = response }
     }
 
     func append(_ chunk: Data) {

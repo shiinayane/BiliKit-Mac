@@ -3,7 +3,6 @@ import BiliApplication
 import BiliModels
 import BiliNetworking
 import Foundation
-@preconcurrency import Network
 import Synchronization
 import Testing
 
@@ -335,88 +334,6 @@ func waitForAppliedMediaSelection(
     _ = try await awaitFirst(in: matches) { _ in true }
 }
 
-// MARK: - 原始 TCP 客户端
-
-/// 直连 loopback 端口的进程内 TCP 客户端，用来观察 server 主动关闭连接的时机。
-final class RawLoopbackClient: Sendable {
-    private let connection: NWConnection
-    private let queue = DispatchQueue(label: "BiliPlaybackTests.raw-loopback-client")
-
-    init(port: Int) throws {
-        guard let port = NWEndpoint.Port(rawValue: UInt16(port)) else {
-            throw PlaybackFixtureError.missingPort
-        }
-        // 显式要求 127.0.0.1 的任意本地端口。默认参数下，若 listener 的 `.any` 端口恰好落在本进程
-        // 早先某条 NWConnection 用过的临时端口上，Network.framework 会给连向它的新连接沿用那条旧连接的
-        // 对端端口作本地端口，四元组撞上旧连接的 TIME_WAIT 或已有连接，connect 经 `.waiting` 报
-        // EADDRINUSE；显式指定后新连接拿到的是新的临时端口。URLSession 与独立进程的客户端不受影响。
-        let parameters = NWParameters.tcp
-        parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
-        connection = NWConnection(host: "127.0.0.1", port: port, using: parameters)
-    }
-
-    /// 等到本端 TCP 握手完成；server 尚未处理该连接也会返回。
-    func connect() async throws {
-        let ready = OneShotResult<Void>()
-        connection.stateUpdateHandler = { state in
-            switch state {
-            case .ready:
-                ready.resolve(.success(()))
-            case .failed(let error), .waiting(let error):
-                ready.resolve(.failure(error))
-            case .cancelled:
-                ready.resolve(.failure(CancellationError()))
-            default:
-                break
-            }
-        }
-        connection.start(queue: queue)
-        try await ready.value()
-    }
-
-    func send(_ data: Data) async throws {
-        try await withCheckedThrowingContinuation {
-            (continuation: CheckedContinuation<Void, any Error>) in
-            connection.send(
-                content: data,
-                completion: .contentProcessed { error in
-                    if let error {
-                        continuation.resume(throwing: error)
-                    } else {
-                        continuation.resume()
-                    }
-                }
-            )
-        }
-    }
-
-    /// 读到 server 关闭（EOF 或连接错误）为止，返回期间收到的全部字节。
-    func receiveUntilClosed() async -> Data {
-        var received = Data()
-        while true {
-            let chunk = await withCheckedContinuation {
-                (continuation: CheckedContinuation<(Data?, Bool), Never>) in
-                connection.receive(
-                    minimumIncompleteLength: 1,
-                    maximumLength: 64 * 1_024
-                ) { data, _, isComplete, error in
-                    continuation.resume(returning: (data, isComplete || error != nil))
-                }
-            }
-            if let data = chunk.0 {
-                received.append(data)
-            }
-            if chunk.1 {
-                return received
-            }
-        }
-    }
-
-    func cancel() {
-        connection.cancel()
-    }
-}
-
 // MARK: - 替身
 
 /// 由持有者在自己的隔离域内同步使用的计数等待表；计数本身由持有者保存与推进。
@@ -460,7 +377,8 @@ extension Array where Element == CheckedContinuation<Void, Never> {
 /// 读取（`HTTPRangeClient`）与 loopback 媒体转发。
 ///
 /// 按 URL 返回精确 206 Range；可让整个 URL 或指定 Range 头失败、隐藏完整长度、在响应头后
-/// 截断正文，或让某些 URL 除 SIDX index 以外的 Range 挂起到调用方取消或直接 403。
+/// 截断正文，或让某些 URL 除 SIDX index 以外的 Range 挂起到调用方取消或直接 403；也可以让最先的几个响应头
+/// 在交给下游前挂起到 `releaseHeldResponses()`，用来固定并发请求的先后。
 actor FixtureRangeTransport: HTTPRangeStreaming {
     private let media: [URL: Data]
     private let failingURLs: Set<URL>
@@ -469,6 +387,12 @@ actor FixtureRangeTransport: HTTPRangeStreaming {
     private let truncatedBodyLengths: [URL: Int]
     private let blockingURLIndexRanges: [URL: MediaByteRange]
     private let failingURLIndexRanges: [URL: MediaByteRange]
+    private let redirects: [URL: [URL]]
+    private let heldResponseLimit: Int
+    private var redirectTurns: [URL: Int] = [:]
+    private var heldResponses: [CheckedContinuation<Void, Never>] = []
+    private var heldResponseCount = 0
+    private var heldResponseWaiters = CountWaiters()
     private(set) var requests: [HTTPRequest] = []
     private(set) var startedBlockedRequestCount = 0
     private(set) var cancelledBlockedRequestCount = 0
@@ -482,7 +406,9 @@ actor FixtureRangeTransport: HTTPRangeStreaming {
         unknownLengthURLs: Set<URL> = [],
         truncatedBodyLengths: [URL: Int] = [:],
         blockingURLIndexRanges: [URL: MediaByteRange] = [:],
-        failingURLIndexRanges: [URL: MediaByteRange] = [:]
+        failingURLIndexRanges: [URL: MediaByteRange] = [:],
+        redirects: [URL: [URL]] = [:],
+        heldResponseLimit: Int = 0
     ) {
         self.media = media
         self.failingURLs = failingURLs
@@ -491,15 +417,22 @@ actor FixtureRangeTransport: HTTPRangeStreaming {
         self.truncatedBodyLengths = truncatedBodyLengths
         self.blockingURLIndexRanges = blockingURLIndexRanges
         self.failingURLIndexRanges = failingURLIndexRanges
+        self.redirects = redirects
+        self.heldResponseLimit = heldResponseLimit
     }
 
     /// 与真实 streamer 一样先确认完整长度再放行响应头，并把正文分两个 chunk 交给下游。
+    ///
+    /// `redirects` 里的地址回 302，目标按列表轮流取：调用方要求跟随且目标过媒体来源策略时跟一跳，响应报告
+    /// 目标地址；否则与真实 streamer 一样以带目标的 `.redirected` 失败。跳数上限与逐跳校验由 BiliNetworking
+    /// 的测试固定。
     func stream(
         from url: URL,
         rangeHeader: String,
         expectedRange: HTTPByteRange,
         expectedCompleteLength: Int64?,
         headers: [String: String],
+        followsMediaRedirects: Bool,
         allowedContentTypes: Set<String>?,
         requiresContentLength: Bool,
         onResponse: @escaping @Sendable (HTTPRangeStreamResponse) async throws -> Void,
@@ -508,6 +441,26 @@ actor FixtureRangeTransport: HTTPRangeStreaming {
         var requestHeaders = headers
         requestHeaders["Range"] = rangeHeader
         requests.append(HTTPRequest(url: url, headers: requestHeaders))
+        if let targets = redirects[url], !targets.isEmpty {
+            let turn = redirectTurns[url, default: 0]
+            redirectTurns[url] = turn + 1
+            let target = targets[turn % targets.count]
+            guard followsMediaRedirects, BiliMediaCDNURLPolicy().allows(target) else {
+                throw HTTPRangeResponseError.redirected(statusCode: 302, location: target)
+            }
+            return try await stream(
+                from: target,
+                rangeHeader: rangeHeader,
+                expectedRange: expectedRange,
+                expectedCompleteLength: expectedCompleteLength,
+                headers: headers,
+                followsMediaRedirects: false,
+                allowedContentTypes: allowedContentTypes,
+                requiresContentLength: requiresContentLength,
+                onResponse: onResponse,
+                onChunk: onChunk
+            )
+        }
         let range = try MediaByteRange(
             start: expectedRange.start,
             endInclusive: expectedRange.endInclusive
@@ -528,8 +481,14 @@ actor FixtureRangeTransport: HTTPRangeStreaming {
                 )
             }
         }
+        if heldResponseCount < heldResponseLimit {
+            heldResponseCount += 1
+            heldResponseWaiters.resume(reaching: heldResponseCount)
+            await withCheckedContinuation { heldResponses.append($0) }
+        }
         try await onResponse(
             HTTPRangeStreamResponse(
+                sourceURL: url,
                 contentRange: try HTTPContentRange(
                     start: expectedRange.start,
                     endInclusive: expectedRange.endInclusive,
@@ -555,6 +514,17 @@ actor FixtureRangeTransport: HTTPRangeStreaming {
             try await onChunk(body.suffix(from: body.startIndex + midpoint))
         }
         return HTTPRangeStreamResult(byteCount: UInt64(body.count))
+    }
+
+    /// 等到 `count` 个响应头挂起（不超过 `heldResponseLimit`）。
+    func waitForHeldResponses(_ count: Int) async {
+        await withCheckedContinuation {
+            heldResponseWaiters.add($0, until: count, current: heldResponseCount)
+        }
+    }
+
+    func releaseHeldResponses() {
+        heldResponses.resumeAll()
     }
 
     func waitForBlockedRequest(count: Int = 1) async {

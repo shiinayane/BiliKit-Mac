@@ -31,7 +31,8 @@ public struct LoopbackRemoteResource: Sendable, Equatable {
 
 /// 单个 progressive item 的来源选择状态。
 ///
-/// 首个通过响应头验证的完整 URL 会固定给后续 Range；选中的来源只经 `Mutex` 读写。
+/// 首个通过响应头验证的上游地址（候选或它重定向到的最后一跳）会固定给后续 Range，之后不再跟随重定向；
+/// 选中的来源只经 `Mutex` 读写。
 public final class LoopbackProgressiveResource: Sendable, Equatable {
     public let candidateURLs: [URL]
     public let contentLength: Int64
@@ -80,24 +81,26 @@ public final class LoopbackProgressiveResource: Sendable, Equatable {
         lhs === rhs
     }
 
-    /// 已固定来源时只剩它，否则按顺序返回全部候选。
-    var eligibleSourceURLs: [URL] {
+    /// 已固定来源时只剩它且不跟随重定向，否则按顺序返回全部候选并允许跟随；同一次锁内读出。
+    var eligibleSources: (urls: [URL], followsRedirects: Bool) {
         selectedSourceURL.withLock { selectedSourceURL in
-            selectedSourceURL.map { [$0] } ?? candidateURLs
+            selectedSourceURL.map { ([$0], false) } ?? (candidateURLs, true)
         }
     }
 
-    /// 由 server 在上游响应头通过验证、向 AVPlayer 发出 206 之前调用。
+    /// 由 server 在上游响应头通过验证、向 AVPlayer 发出 206 之前调用；`resolved` 是实际回了 206 的地址。
     ///
-    /// 首个调用的候选胜出并固定给后续 Range，之后只有同一 URL 返回 true；返回 false 时 server
-    /// 取消本次响应。
-    func select(_ url: URL) -> Bool {
+    /// 首个调用胜出，`resolved` 固定给后续 Range，之后只有同一地址返回 true；返回 false 时 server
+    /// 放弃这个上游响应，改向已固定的地址重放一次同一 Range。`resolved` 可能来自重定向，固定前再过一次媒体来源策略，见 SECURITY-MODEL §4。
+    func select(candidate: URL, resolved: URL) -> Bool {
         selectedSourceURL.withLock { selectedSourceURL in
             if let selectedSourceURL {
-                return selectedSourceURL == url
+                return selectedSourceURL == resolved
             }
-            guard candidateURLs.contains(url) else { return false }
-            selectedSourceURL = url
+            guard candidateURLs.contains(candidate),
+                BiliMediaCDNURLPolicy().allows(resolved)
+            else { return false }
+            selectedSourceURL = resolved
             return true
         }
     }

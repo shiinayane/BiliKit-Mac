@@ -7,6 +7,7 @@ import Testing
 /// 正文回调。
 ///
 /// 请求去掉 Cookie 与 Authorization、只带自己的 Range（见 SECURITY-MODEL §4）；被拒绝的重定向不等 3xx 正文；
+/// 要求跟随时只跟到媒体来源策略允许的目标、不超过跳数上限，并报告实际回了 206 的地址；
 /// 正文长度必须与区间完全一致；只有要求时才拒绝缺少 Content-Length 的响应；下游阻塞时回调串行、正文完整有序；
 /// 取消会停掉上游任务。
 @Suite(.serialized, .timeLimit(.minutes(1)))
@@ -33,6 +34,7 @@ struct HTTPRangeStreamingClientTests {
                 "Authorization": "must-not-leave",
                 "Referer": "https://www.bilibili.com/"
             ],
+            followsMediaRedirects: false,
             allowedContentTypes: ["video/mp4"],
             onResponse: { _ in await events.append("response") },
             onChunk: { data in await events.append("chunk:\(data.count)") }
@@ -65,7 +67,7 @@ struct HTTPRangeStreamingClientTests {
         #expect(await events.values.isEmpty)
     }
 
-    /// 被拒绝的重定向在重定向回调里就以它的状态码失败并取消上游，不等 3xx 正文传完。
+    /// 被拒绝的重定向在重定向回调里就以它的状态码与目标失败并取消上游，不等 3xx 正文传完。
     @Test
     func rejectedRedirectFailsWithoutWaitingForItsBody() async throws {
         StreamingRangeURLProtocol.state.configure(
@@ -75,11 +77,93 @@ struct HTTPRangeStreamingClientTests {
             withholdsBody: true
         )
         let events = StreamEventRecorder()
-        await #expect(throws: HTTPRangeResponseError.statusCode(302)) {
+        await #expect(
+            throws: HTTPRangeResponseError.redirected(
+                statusCode: 302,
+                location: URL(string: "https://redirect.example/video.mp4")
+            )
+        ) {
             try await streamFourBytes(events: events)
         }
         #expect(await events.values.isEmpty)
         await StreamingRangeURLProtocol.state.waitUntilStopped()
+    }
+
+    /// 每一跳都是新请求（同样去掉凭据头）；最后一跳回 206 时报告它的地址，超过跳数上限的那一跳不发出，
+    /// 错误按跳嵌套记下跟随过的目标。
+    @Test(arguments: [false, true])
+    func followsMediaRedirectsUpToHopLimit(exceedsLimit: Bool) async throws {
+        let start = try #require(URL(string: "https://upos-sz-mirrorcos.fixture.bilivideo.com/v"))
+        let hops = try (1...HTTPRangeStreamingClient.maximumRedirectHops + 1).map {
+            try #require(URL(string: "https://hop\($0).fixture.bilivideo.com/v"))
+        }
+        let reachable = exceedsLimit ? hops : Array(hops.dropLast())
+        StreamingRangeURLProtocol.state.configure(
+            statusCode: 206,
+            headers: [
+                "Content-Range": "bytes 0-3/10", "Content-Length": "4", "Content-Type": "video/mp4"
+            ],
+            chunks: [Data([1, 2, 3, 4])]
+        )
+        for (from, to) in zip([start] + reachable.dropLast(), reachable) {
+            StreamingRangeURLProtocol.state.route(
+                from,
+                statusCode: 302,
+                headers: ["Location": to.absoluteString],
+                withholdsBody: true
+            )
+        }
+        let events = StreamEventRecorder()
+
+        do {
+            _ = try await streamFourBytes(
+                from: start,
+                headers: ["Cookie": "must-not-leave", "Referer": "https://www.bilibili.com/"],
+                followsMediaRedirects: true,
+                events: events
+            )
+            #expect(!exceedsLimit)
+            #expect(await events.values.first == "response:\(hops[hops.count - 2].host ?? "")")
+        } catch let error as HTTPRangeResponseError {
+            let refused = hops[hops.count - 1]
+            let expected = hops.dropLast().reversed().reduce(
+                HTTPRangeResponseError.redirected(statusCode: 302, location: refused)
+            ) { .followedRedirect(statusCode: 302, location: $1, then: $0) }
+            #expect(exceedsLimit)
+            #expect(error == expected)
+        }
+        let requested = StreamingRangeURLProtocol.state.requestedURLs
+        #expect(requested == [start] + hops.dropLast())
+        #expect(
+            StreamingRangeURLProtocol.state.lastRequest?.value(forHTTPHeaderField: "Cookie") == nil
+        )
+        #expect(
+            StreamingRangeURLProtocol.state.lastRequest?.value(forHTTPHeaderField: "Referer") != nil
+        )
+    }
+
+    /// 目标不过媒体来源策略（非 443 端口、IP literal、非 HTTPS、非媒体 CDN）时不跟随，也不向它发请求。
+    @Test(arguments: [
+        "https://node.fixture.bilivideo.com:4483/v",
+        "https://203.0.113.7/v",
+        "http://node.fixture.bilivideo.com/v",
+        "https://cdn.example/v"
+    ])
+    func refusesRedirectTargetOutsideMediaPolicy(location: String) async throws {
+        let start = try #require(URL(string: "https://upos-sz-mirrorcos.fixture.bilivideo.com/v"))
+        let target = try #require(URL(string: location))
+        StreamingRangeURLProtocol.state.configure(
+            statusCode: 302,
+            headers: ["Location": location],
+            chunks: [],
+            withholdsBody: true
+        )
+        await #expect(
+            throws: HTTPRangeResponseError.redirected(statusCode: 302, location: target)
+        ) {
+            try await streamFourBytes(from: start, followsMediaRedirects: true)
+        }
+        #expect(StreamingRangeURLProtocol.state.requestedURLs == [start])
     }
 
     @Test
@@ -190,6 +274,7 @@ struct HTTPRangeStreamingClientTests {
                 expectedRange: range,
                 expectedCompleteLength: 10,
                 headers: [:],
+                followsMediaRedirects: false,
                 allowedContentTypes: ["video/mp4"],
                 onResponse: { _ in },
                 onChunk: { data in await consumer.consume(data) }
@@ -225,20 +310,29 @@ struct HTTPRangeStreamingClientTests {
     }
 
     private func streamFourBytes(
+        from url: URL = URL(string: "https://cdn.example/video.mp4")!,
+        headers: [String: String] = [:],
+        followsMediaRedirects: Bool = false,
         events: StreamEventRecorder? = nil,
         allowedContentTypes: Set<String>? = ["video/mp4"],
         requiresContentLength: Bool = true
     ) async throws -> HTTPRangeStreamResult {
-        let url = try #require(URL(string: "https://cdn.example/video.mp4"))
-        return try await makeClient().stream(
+        try await makeClient().stream(
             from: url,
             rangeHeader: "bytes=0-3",
             expectedRange: try HTTPByteRange(start: 0, endInclusive: 3),
             expectedCompleteLength: 10,
-            headers: [:],
+            headers: headers,
+            followsMediaRedirects: followsMediaRedirects,
             allowedContentTypes: allowedContentTypes,
             requiresContentLength: requiresContentLength,
-            onResponse: { _ in await events?.append("response") },
+            onResponse: { response in
+                // 跟随过重定向时连同回了 206 的主机一起记下，未跟随的用例只看到 "response"。
+                await events?.append(
+                    response.sourceURL == url
+                        ? "response" : "response:\(response.sourceURL.host ?? "")"
+                )
+            },
             onChunk: { data in await events?.append("chunk:\(data.count)") }
         )
     }

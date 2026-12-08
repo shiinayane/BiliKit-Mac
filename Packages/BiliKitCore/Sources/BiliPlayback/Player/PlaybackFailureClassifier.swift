@@ -64,10 +64,14 @@ enum PlaybackFailureClassifier {
 
     static func sourceKind(for url: URL) -> Diagnostic.SourceKind {
         guard let host = url.host?.lowercased() else { return .other }
-        if host.hasSuffix(".mcdn.bilivideo.cn") || host == "szbdyd.com"
-            || host.hasSuffix(".szbdyd.com")
-        {
+        if BiliMCDNNode.isProxied(url) {
+            return .mcdnProxy
+        }
+        if BiliMCDNNode.isNode(url) {
             return .pcdn
+        }
+        if PlaybackDispatchOrdering.isDispatch(url) {
+            return .dispatch
         }
         switch PlaybackSourceClassifier.category(for: url) {
         case .akamai: return .akamai
@@ -78,8 +82,13 @@ enum PlaybackFailureClassifier {
 
     static func networkCause(for error: any Error) -> Diagnostic.NetworkCause {
         switch error {
-        case HTTPRangeResponseError.statusCode(let status):
+        case HTTPRangeResponseError.statusCode(let status),
+            HTTPRangeResponseError.redirected(let status, location: nil):
             .httpStatus(status)
+        case HTTPRangeResponseError.redirected(let status, let location?):
+            .redirected(status, to: redirectTarget(location))
+        case HTTPRangeResponseError.followedRedirect(let status, let location, let then):
+            .followed(status, to: redirectTarget(location), then: networkCause(for: then))
         case HTTPRangeResponseError.disallowedURL:
             .disallowedURL
         case HTTPRangeResponseError.transport(_, let urlErrorCode?):
@@ -93,6 +102,19 @@ enum PlaybackFailureClassifier {
         default:
             .transport
         }
+    }
+
+    /// 重定向目标未经来源策略复核，scheme、IP literal 与端口都可能是任意值，先于节点类别判定。
+    private static func redirectTarget(_ url: URL) -> Diagnostic.RedirectTarget {
+        let host: Diagnostic.RedirectTarget.Host =
+            if url.scheme?.lowercased() != "https" {
+                .insecure
+            } else if url.host.map(PublicHTTPSURLPolicy.isIPAddress) == true {
+                .ipLiteral
+            } else {
+                .source(sourceKind(for: url))
+            }
+        return Diagnostic.RedirectTarget(host: host, port: url.port)
     }
 
     private static func urlErrorCause(_ code: Int) -> Diagnostic.NetworkCause {

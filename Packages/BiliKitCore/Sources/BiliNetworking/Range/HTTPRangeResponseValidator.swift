@@ -5,6 +5,13 @@ public enum HTTPRangeResponseError: Error, Sendable, Equatable {
     case disallowedURL
     case invalidRangeHeader
     case statusCode(Int)
+    /// 上游回了 3xx 且没有跟随；`location` 是 URLSession 解析出的目标，未经任何来源策略复核。
+    ///
+    /// 只有 `HTTPRangeStreamingClient` 在它通过媒体来源策略后拿来发下一跳，其余只供诊断归类。没有可解析的
+    /// `Location` 时 URLSession 不报告重定向，按 `.statusCode` 失败。
+    case redirected(statusCode: Int, location: URL?)
+    /// 跟随了一次重定向之后，下一跳以 `then` 失败；多跳时逐层嵌套，最外层是第一跳。
+    indirect case followedRedirect(statusCode: Int, location: URL, then: HTTPRangeResponseError)
     case missingContentRange
     case invalidContentRange
     case mismatchedContentRange(expected: HTTPByteRange, actual: HTTPContentRange)
@@ -33,6 +40,8 @@ public enum HTTPRangeResponseError: Error, Sendable, Equatable {
 /// Range 响应头的唯一验证：精确 `206` 与 `Content-Range` 起止，按用途再要求完整长度、
 /// `Content-Length` 与 `Content-Type`。
 struct HTTPRangeResponseValidator: Sendable {
+    /// 发出这次请求的地址，原样放进验证结果。
+    let sourceURL: URL
     let expectedRange: HTTPByteRange
     /// nil 表示不要求 `Content-Range` 的完整长度。
     var expectedCompleteLength: Int64?
@@ -114,6 +123,7 @@ struct HTTPRangeResponseValidator: Sendable {
             }
         }
         return HTTPRangeStreamResponse(
+            sourceURL: sourceURL,
             contentRange: contentRange,
             contentLength: expectedRange.length,
             contentType: contentType

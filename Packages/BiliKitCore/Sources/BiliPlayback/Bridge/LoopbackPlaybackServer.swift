@@ -4,6 +4,8 @@ import Foundation
 import Synchronization
 
 private struct LoopbackResponseAlreadyStartedError: Error {}
+/// 上游响应已通过校验，但 progressive 资源已被别的连接固定到另一个地址；还没有向 AVPlayer 发送任何字节。
+private struct LoopbackSourceSupersededError: Error {}
 
 /// 向 AVPlayer 暴露最小、会话隔离的 HTTP/1.1 HLS/Range surface。
 ///
@@ -409,9 +411,7 @@ public final class LoopbackPlaybackServer: Sendable {
                     with: resource,
                     on: connection
                 )
-            } catch is CancellationError {
-                connection.cancel()
-            } catch is LoopbackResponseAlreadyStartedError {
+            } catch is CancellationError, is LoopbackResponseAlreadyStartedError {
                 connection.cancel()
             } catch {
                 self.sendStatus(502, reason: "Bad Gateway", on: connection)
@@ -530,11 +530,11 @@ public final class LoopbackPlaybackServer: Sendable {
                 requestedRange,
                 rangeHeader: requestedRange.headerValue,
                 of: resource,
-                sourceURLs: [remote.sourceURL],
+                sources: ([remote.sourceURL], followsRedirects: false),
                 headers: remote.headers,
                 allowedUpstreamContentTypes: nil,
                 requiresUpstreamContentLength: false,
-                selectSource: { _ in true },
+                selectSource: { _, _ in true },
                 on: connection
             )
         case .progressive(let progressive):
@@ -542,18 +542,23 @@ public final class LoopbackPlaybackServer: Sendable {
                 sendStatus(400, reason: "Range Required", on: connection)
                 return
             }
-            // progressive 保留 AVPlayer 原始的单一 Range 头。
-            try await streamRange(
-                requestedRange,
-                rangeHeader: requestedRangeHeader,
-                of: resource,
-                sourceURLs: progressive.eligibleSourceURLs,
-                headers: progressive.headers,
-                allowedUpstreamContentTypes: progressive.allowedUpstreamContentTypes,
-                requiresUpstreamContentLength: true,
-                selectSource: progressive.select,
-                on: connection
-            )
+            // progressive 保留 AVPlayer 原始的单一 Range 头。固定来源前同时发出的 Range 可能被重定向到
+            // 不同节点，落选的那个按已固定的来源重放一次，而不是断开让 AVPlayer 报错。
+            for attempt in 0..<2 {
+                do {
+                    return try await streamRange(
+                        requestedRange,
+                        rangeHeader: requestedRangeHeader,
+                        of: resource,
+                        sources: progressive.eligibleSources,
+                        headers: progressive.headers,
+                        allowedUpstreamContentTypes: progressive.allowedUpstreamContentTypes,
+                        requiresUpstreamContentLength: true,
+                        selectSource: progressive.select(candidate:resolved:),
+                        on: connection
+                    )
+                } catch is LoopbackSourceSupersededError where attempt == 0 {}
+            }
         case .generated:
             preconditionFailure("Generated resource was not resolved")
         }
@@ -562,16 +567,17 @@ public final class LoopbackPlaybackServer: Sendable {
     /// 按候选顺序把上游 Range 逐 chunk 转发给 AVPlayer，每个 chunk 等待 send completion。
     ///
     /// 只有尚未发送响应头的候选在上游失败时才会尝试下一个来源；已发送 206 后失败只能断开连接。
+    /// `sources.followsRedirects` 只在来源尚未固定时为 true；`selectSource` 收到候选与实际回了 206 的地址。
     /// 下游发送失败按取消处理，不换备用线路。
     private func streamRange(
         _ range: HTTPByteRange,
         rangeHeader: String,
         of resource: LoopbackPlaybackResource,
-        sourceURLs: [URL],
+        sources: (urls: [URL], followsRedirects: Bool),
         headers: [String: String],
         allowedUpstreamContentTypes: Set<String>?,
         requiresUpstreamContentLength: Bool,
-        selectSource: @escaping @Sendable (URL) -> Bool,
+        selectSource: @escaping @Sendable (_ candidate: URL, _ resolved: URL) -> Bool,
         on connection: NWConnection
     ) async throws {
         var headHeaders = responseHeaders(
@@ -587,7 +593,7 @@ public final class LoopbackPlaybackServer: Sendable {
             headers: headHeaders
         )
         var lastError: (any Error)?
-        for sourceURL in sourceURLs {
+        for sourceURL in sources.urls {
             try Task.checkCancellation()
             let requestStart = ContinuousClock.now
             let responseStarted = LockedFlag()
@@ -599,10 +605,11 @@ public final class LoopbackPlaybackServer: Sendable {
                     expectedRange: range,
                     expectedCompleteLength: resource.contentLength,
                     headers: headers,
+                    followsMediaRedirects: sources.followsRedirects,
                     allowedContentTypes: allowedUpstreamContentTypes,
                     requiresContentLength: requiresUpstreamContentLength,
-                    onResponse: { [weak connection] _ in
-                        guard selectSource(sourceURL) else {
+                    onResponse: { [weak connection] response in
+                        guard selectSource(sourceURL, response.sourceURL) else {
                             sourceRejected.set()
                             throw CancellationError()
                         }
@@ -625,7 +632,8 @@ public final class LoopbackPlaybackServer: Sendable {
                 return
             } catch is CancellationError {
                 // 来源被别的连接选定而放弃的候选不是卡住。
-                if !responseStarted.value, !sourceRejected.value {
+                if sourceRejected.value { throw LoopbackSourceSupersededError() }
+                if !responseStarted.value {
                     upstreamFailures.recordCancellation(
                         from: sourceURL,
                         waited: ContinuousClock.now - requestStart

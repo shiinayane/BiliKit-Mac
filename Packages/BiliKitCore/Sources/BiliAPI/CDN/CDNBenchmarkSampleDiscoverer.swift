@@ -246,7 +246,11 @@ public actor CDNBenchmarkSampleDiscoverer {
     /// 这里的后缀匹配只做线路分类；候选地址在 DTO 映射时已经过 `BiliMediaCDNURLPolicy`
     /// 来源校验（见 SECURITY-MODEL §4）。
     private func hasComparableOrigins(_ video: MediaRepresentation) -> Bool {
-        let hosts = video.urlCandidates.compactMap { $0.host?.lowercased() }
+        // P2P 节点与 proxy-tf 代理地址不能当镜像模板，不算 bilivideo 来源，与 BiliPlayback 的
+        // `PlaybackSourceClassifier.routeTemplate` 一致；否则测速拿到样本后找不到模板而失败。
+        let hosts = video.urlCandidates
+            .filter { !BiliMCDNNode.isNode($0) && !BiliMCDNNode.isProxied($0) }
+            .compactMap { $0.host?.lowercased() }
         let hasAkamai = hosts.contains {
             $0 == "akamaized.net" || $0.hasSuffix(".akamaized.net")
                 || $0 == "akamaihd.net" || $0.hasSuffix(".akamaihd.net")
