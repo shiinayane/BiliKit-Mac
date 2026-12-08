@@ -9,13 +9,13 @@ import Foundation
 /// 这一步之前处理。由 `RepresentationIndexLoader` 在读 SIDX 前、bridge 构造 progressive 资源时调用，规则见
 /// docs/ARCHITECTURE.md「播放线路偏好与测速」。
 enum PlaybackDispatchOrdering {
-    /// 候选只剩调度地址时，按调度地址换 host 插在它们之前的镜像。
+    /// 候选里没有普通地址时，把调度地址或节点的源站路径换 host 插在最前的镜像。
     ///
-    /// 与 PiliPlus 只剩调度地址时的默认替换一致，是大陆常用的源站镜像；换成别的镜像只影响这种情形下第一个
+    /// 与 PiliPlus 没有普通地址时的默认替换一致，是大陆常用的源站镜像；换成别的镜像只影响这种情形下第一个
     /// 尝试的节点，服务端给了普通地址时不起作用。
     static let fallbackMirror: BilivideoRoute = .alibabaMainland
 
-    /// 普通地址按原序在前；没有普通地址时先插入一个由调度地址换到 `fallbackMirror` 的地址；然后依次是 P2P 节点、
+    /// 普通地址按原序在前；没有普通地址时先插入一个换到 `fallbackMirror` 的源站路径地址；然后依次是 P2P 节点、
     /// proxy-tf 代理地址与调度地址，各组内保持原序。
     ///
     /// 代理地址排在调度地址之前：调度地址多半 302 到来源策略不收的节点端口，必然失败。不丢弃任何服务端候选：
@@ -28,7 +28,10 @@ enum PlaybackDispatchOrdering {
         var reordered = candidates.filter {
             !isDispatch($0) && !BiliMCDNNode.isNode($0) && !BiliMCDNNode.isProxied($0)
         }
-        if reordered.isEmpty, let rewritten = rewrittenDirectCandidate(from: dispatch),
+        if reordered.isEmpty,
+            let rewritten = rewrittenDirectCandidate(
+                from: dispatch + p2pNodes + proxied.map(BiliMCDNNode.mediaOrigin(of:))
+            ),
             !candidates.contains(rewritten)
         {
             reordered.append(rewritten)
@@ -52,13 +55,15 @@ enum PlaybackDispatchOrdering {
         }
     }
 
-    /// 只用源站路径（`upos-*` 主机上的 `/upgcxcode/`）作模板：P2P 节点的路径在镜像上不存在。
+    /// 只用源站路径 `/upgcxcode/` 作模板，来自调度地址、P2P 节点或代理包着的节点（与 PiliPlus 一致）；
+    /// 节点的 `/v1/resource/` 路径在镜像上不存在，不用。
     ///
     /// 签名覆盖 `os` 参数，不能去掉 `os=mcdn`；换 host 后仍是调度地址时插入它没有意义，返回 nil。
-    private static func rewrittenDirectCandidate(from dispatch: [URL]) -> URL? {
-        dispatch.lazy
+    private static func rewrittenDirectCandidate(from templates: [URL]) -> URL? {
+        templates.lazy
             .filter {
-                $0.host?.lowercased().hasPrefix("upos-") == true
+                let host = $0.host?.lowercased() ?? ""
+                return (host.hasPrefix("upos-") || BiliMCDNNode.isNode($0))
                     && $0.path.hasPrefix("/upgcxcode/")
             }
             .compactMap(fallbackMirror.replacingHost(in:))

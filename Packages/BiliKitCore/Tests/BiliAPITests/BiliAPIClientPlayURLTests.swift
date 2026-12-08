@@ -84,8 +84,8 @@ struct BiliAPIClientPlayURLTests {
         #expect(queryItems?.contains(URLQueryItem(name: "cid", value: "900001")) == true)
     }
 
-    /// 播放器按 `mediaExpiresAt` 决定何时重取 playurl：取所有媒体地址（含备用地址与音频）里最早的
-    /// `deadline`，不合法的值不算；没有任何地址带它时为 nil。
+    /// 播放器按 `mediaExpiresAt` 决定何时重取 playurl：取所有媒体地址（含备用地址、音频与 proxy-tf 代理包着的
+    /// 节点地址）里最早的 `deadline`，不合法的值不算；没有任何地址带它时为 nil。
     @Test
     func playURLRecordsTheEarliestMediaDeadline() async throws {
         let response = try mutatedFixture("playurl") { data in
@@ -95,7 +95,8 @@ struct BiliAPIClientPlayURLTests {
                 "https://media.fixture.bilivideo.com/video-avc-primary.m4s?deadline=2000000000"
             videos[0]["backup_url"] = [
                 "https://backup.fixture.bilivideo.com/video-avc.m4s?deadline=1900000000",
-                "https://media.fixture.bilivideo.com/video-avc-primary.m4s?deadline=soon"
+                "https://media.fixture.bilivideo.com/video-avc-primary.m4s?deadline=soon",
+                "https://xy1x2x3x4xy.mcdn.bilivideo.cn:4483/v1/resource/v.m4s?deadline=1850000000&upsig=a"
             ]
             dash["video"] = videos
             var audios = try #require(dash["audio"] as? [[String: Any]])
@@ -119,7 +120,7 @@ struct BiliAPIClientPlayURLTests {
             )
         ).playback(for: "BV1FixtureA1", cid: 900_001)
 
-        #expect(expiring.mediaExpiresAt == Date(timeIntervalSince1970: 1_900_000_000))
+        #expect(expiring.mediaExpiresAt == Date(timeIntervalSince1970: 1_850_000_000))
         #expect(unmarked.mediaExpiresAt == nil)
     }
 

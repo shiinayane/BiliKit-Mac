@@ -370,7 +370,8 @@ extension BiliAPIClient {
     /// 清单里所有媒体地址中最早的 `deadline`；没有任何地址带合法的 `deadline` 时为 nil。
     ///
     /// 取每条表示（主阶梯、回退阶梯、HDR、各音轨及其杜比与无损版本）的全部候选，而不只是主地址：线路偏好
-    /// 会重排候选，loopback 转发用的是读到 SIDX 的那一条，取最早的才不会在它过期后仍以为有效。
+    /// 会重排候选，loopback 转发用的是读到 SIDX 的那一条，取最早的才不会在它过期后仍以为有效。proxy-tf 代理
+    /// 地址的 `deadline` 在包着的节点地址里。
     static func mediaExpiry(of media: PlaybackMedia) -> Date? {
         let urls: [URL]
         switch media {
@@ -388,7 +389,7 @@ extension BiliAPIClient {
         case .progressive(let source):
             urls = source.urlCandidates
         }
-        return urls.compactMap(mediaDeadline(of:)).min()
+        return urls.map(BiliMCDNNode.mediaOrigin(of:)).compactMap(mediaDeadline(of:)).min()
     }
 
     private static func mediaDeadline(of url: URL) -> Date? {

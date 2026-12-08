@@ -99,16 +99,11 @@ public struct DASHToHLSBridge: Sendable {
         do {
             try await server.start()
             let resource = try LoopbackProgressiveResource(
-                // 与 DASH 读 SIDX 前相同：P2P 节点与调度地址排在源站镜像之后。
+                // 与 DASH 读 SIDX 前相同：P2P 节点、代理地址与调度地址排在源站镜像之后。
                 candidateURLs: PlaybackDispatchOrdering.ordered(source.urlCandidates),
                 contentLength: source.contentLength,
                 contentType: source.contentType,
-                // 源声明为 MP4 容器且全部候选 URL 的扩展名都是 `.mp4`，才算有容器证据。
-                allowsOctetStreamWithContainerEvidence:
-                    source.container == .mp4
-                    && source.urlCandidates.allSatisfy {
-                        $0.pathExtension.lowercased() == "mp4"
-                    },
+                allowsOctetStreamWithContainerEvidence: Self.hasMP4ContainerEvidence(source),
                 headers: headers
             )
             let localURL = try server.register(
@@ -120,6 +115,17 @@ public struct DASHToHLSBridge: Sendable {
             server.stop()
             throw error
         }
+    }
+
+    /// 源声明为 MP4 容器且全部候选的扩展名都是 `.mp4`，才算有容器证据（放行 `application/octet-stream`，
+    /// 见 SECURITY-MODEL §4）。
+    ///
+    /// proxy-tf 代理地址按包着的节点地址判断：代理地址本身没有扩展名，不能因此取消其余镜像的容器证据。
+    static func hasMP4ContainerEvidence(_ source: ProgressivePlaybackSource) -> Bool {
+        source.container == .mp4
+            && source.urlCandidates.allSatisfy {
+                BiliMCDNNode.mediaOrigin(of: $0).pathExtension.lowercased() == "mp4"
+            }
     }
 
     /// 并行解析各 representation，注册随机 loopback route，并返回会话 owner。

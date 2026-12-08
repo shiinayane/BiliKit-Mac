@@ -9,8 +9,8 @@ import Testing
 /// progressive 路由原样转发单一 Range，固定首个通过验证的来源（重定向后是最后一跳），下游断开即取消上游；上游失败只按节点类别与原因
 /// 记下，供播放失败的诊断短码使用。
 ///
-/// 对应 SECURITY-MODEL §5：上游请求去除 Cookie，构造时拒绝白名单外或非 MP4 的来源，206 之后的上游失败只能断开连接，
-/// server 停止后不再生成路由地址。
+/// 对应 SECURITY-MODEL §5：上游请求去除 Cookie，构造时拒绝白名单外或非 MP4 的来源（MP4 容器证据看节点地址的扩展名），
+/// 206 之后的上游失败只能断开连接，server 停止后不再生成路由地址。
 @Suite(.serialized, .timeLimit(.minutes(1)))
 struct LoopbackProgressiveStreamingTests {
     @Test
@@ -109,6 +109,28 @@ struct LoopbackProgressiveStreamingTests {
 
         #expect(await streamer.requests.map(\.url) == [candidate, node, node])
         #expect(server.upstreamFailures.recent.isEmpty)
+    }
+
+    /// 容器证据要求全部候选是 `.mp4`；proxy-tf 代理地址按包着的节点地址判断，不因代理地址没有扩展名取消其余镜像的证据。
+    @Test(arguments: [
+        ("https://xy1x2x3x4xy.mcdn.bilivideo.cn:4483/v1/resource/video.mp4?upsig=a", true),
+        ("https://xy1x2x3x4xy.mcdn.bilivideo.cn:4483/v1/resource/video.flv?upsig=a", false)
+    ])
+    func mp4ContainerEvidenceReadsTheProxiedNodeAddress(node: String, expected: Bool) throws {
+        let nodeURL = try #require(URL(string: node))
+        let proxied = try #require(BiliMCDNNode.proxiedURL(for: nodeURL))
+        let source = ProgressivePlaybackSource(
+            primaryURL: try #require(
+                URL(string: "https://upos-sz-mirrorali.bilivideo.com/upgcxcode/video.mp4?upsig=b")
+            ),
+            backupURLs: [proxied],
+            contentLength: 4,
+            durationMilliseconds: 1_000,
+            contentType: "video/mp4",
+            container: .mp4
+        )
+
+        #expect(DASHToHLSBridge.hasMP4ContainerEvidence(source) == expected)
     }
 
     /// 固定来源之前同时发出的两个 Range 被重定向到不同节点时，后到的那个改从已固定的节点取，不断开连接。
