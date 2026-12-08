@@ -6,7 +6,7 @@ import Testing
 
 @testable import BiliPlayback
 
-/// progressive 路由原样转发单一 Range，固定首个通过验证的来源，下游断开即取消上游；上游失败只按节点类别与原因
+/// progressive 路由原样转发单一 Range，固定首个通过验证的来源（重定向后是最后一跳），下游断开即取消上游；上游失败只按节点类别与原因
 /// 记下，供播放失败的诊断短码使用。
 ///
 /// 对应 SECURITY-MODEL §5：上游请求去除 Cookie，构造时拒绝白名单外或非 MP4 的来源，206 之后的上游失败只能断开连接，
@@ -78,6 +78,37 @@ struct LoopbackProgressiveStreamingTests {
 
         #expect(await streamer.requests.map(\.url) == [primary, backup, backup])
         #expect(server.upstreamFailures.recent == [.source(.edge, .httpStatus(403))])
+    }
+
+    /// 候选重定向到允许的节点时固定的是那个节点：后续 Range 直接发往它，不再经过候选。
+    @Test
+    func redirectedSourcePinsTheResolvedAddress() async throws {
+        let candidate = URL(string: "https://upos-sz-302fixture.fixture.bilivideo.com/video.mp4")!
+        let node = URL(string: "https://node.mcdn.fixture.bilivideo.com/video.mp4")!
+        let streamer = FixtureRangeTransport(
+            media: [node: Data([0, 1, 2, 3])],
+            redirects: [candidate: node]
+        )
+        let server = LoopbackPlaybackServer(rangeStreamer: streamer)
+        try await server.start()
+        defer { server.stop() }
+        let localURL = try server.register(
+            .progressive(
+                try LoopbackProgressiveResource(
+                    candidateURLs: [candidate],
+                    contentLength: 4,
+                    contentType: "video/mp4",
+                    allowsOctetStreamWithContainerEvidence: false
+                )
+            ),
+            at: "progressive/media.mp4"
+        )
+
+        _ = try await request(localURL, range: "bytes=0-1")
+        _ = try await request(localURL, range: "bytes=2-3")
+
+        #expect(await streamer.requests.map(\.url) == [candidate, node, node])
+        #expect(server.upstreamFailures.recent.isEmpty)
     }
 
     /// AVPlayer 在响应头之前断开时立即取消上游请求，且不把断开当成来源失败去请求备用线路。

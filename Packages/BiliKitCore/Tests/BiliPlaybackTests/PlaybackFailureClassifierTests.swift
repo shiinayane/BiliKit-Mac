@@ -5,7 +5,7 @@ import Testing
 
 @testable import BiliPlayback
 
-/// 媒体请求被重定向时，诊断短码只写来源与目标的节点类别和非默认端口。
+/// 媒体请求被重定向时，诊断短码只写来源与目标的节点类别和非默认端口，跟随之后的失败接在目标后面。
 ///
 /// 目标是 IP literal 或非 HTTPS 时另记为 `IP`／`NOTLS`，不带 host、路径或 query。见 SECURITY-MODEL §8。
 @Suite
@@ -37,7 +37,7 @@ struct PlaybackFailureClassifierTests {
             "INDEX UPOS:HTTP302>AKAM"
         )
     ])
-    func redirectedCandidateNamesTargetClassWithoutAddress(
+    func refusedRedirectNamesTargetClassWithoutAddress(
         source: String,
         location: String,
         expected: String
@@ -49,5 +49,42 @@ struct PlaybackFailureClassifierTests {
             )
         ])
         #expect(PlaybackFailureClassifier.preparationDiagnostic(for: error).code == expected)
+    }
+
+    /// 跟随过的每一跳都写出目标类别，最后接上最后一跳的失败原因。
+    @Test
+    func followedRedirectAppendsTheNextHopFailure() throws {
+        let source = try #require(
+            URL(string: "https://upos-sz-mirrorcos.bilivideo.com/upgcxcode/v.m4s?os=mcdn&upsig=a")
+        )
+        let node = try #require(
+            URL(string: "https://xy1x2x3x4xy.mcdn.bilivideo.cn/upgcxcode/v.m4s")
+        )
+        let refused = try #require(URL(string: "https://203.0.113.7/v.m4s"))
+        let error = HTTPRangeClientError.allCandidatesFailed([
+            HTTPRangeAttempt(
+                url: source,
+                failure: .followedRedirect(
+                    statusCode: 302,
+                    location: node,
+                    then: .transport(
+                        errorType: "URLError",
+                        urlErrorCode: URLError.timedOut.rawValue
+                    )
+                )
+            ),
+            HTTPRangeAttempt(
+                url: source,
+                failure: .followedRedirect(
+                    statusCode: 302,
+                    location: node,
+                    then: .redirected(statusCode: 302, location: refused)
+                )
+            )
+        ])
+        #expect(
+            PlaybackFailureClassifier.preparationDiagnostic(for: error).code
+                == "INDEX DISP:HTTP302>PCDN>TIMEOUT DISP:HTTP302>PCDN>HTTP302>IP"
+        )
     }
 }

@@ -530,11 +530,11 @@ public final class LoopbackPlaybackServer: Sendable {
                 requestedRange,
                 rangeHeader: requestedRange.headerValue,
                 of: resource,
-                sourceURLs: [remote.sourceURL],
+                sources: ([remote.sourceURL], followsRedirects: false),
                 headers: remote.headers,
                 allowedUpstreamContentTypes: nil,
                 requiresUpstreamContentLength: false,
-                selectSource: { _ in true },
+                selectSource: { _, _ in true },
                 on: connection
             )
         case .progressive(let progressive):
@@ -547,11 +547,11 @@ public final class LoopbackPlaybackServer: Sendable {
                 requestedRange,
                 rangeHeader: requestedRangeHeader,
                 of: resource,
-                sourceURLs: progressive.eligibleSourceURLs,
+                sources: progressive.eligibleSources,
                 headers: progressive.headers,
                 allowedUpstreamContentTypes: progressive.allowedUpstreamContentTypes,
                 requiresUpstreamContentLength: true,
-                selectSource: progressive.select,
+                selectSource: progressive.select(candidate:resolved:),
                 on: connection
             )
         case .generated:
@@ -562,16 +562,17 @@ public final class LoopbackPlaybackServer: Sendable {
     /// 按候选顺序把上游 Range 逐 chunk 转发给 AVPlayer，每个 chunk 等待 send completion。
     ///
     /// 只有尚未发送响应头的候选在上游失败时才会尝试下一个来源；已发送 206 后失败只能断开连接。
+    /// `sources.followsRedirects` 只在来源尚未固定时为 true；`selectSource` 收到候选与实际回了 206 的地址。
     /// 下游发送失败按取消处理，不换备用线路。
     private func streamRange(
         _ range: HTTPByteRange,
         rangeHeader: String,
         of resource: LoopbackPlaybackResource,
-        sourceURLs: [URL],
+        sources: (urls: [URL], followsRedirects: Bool),
         headers: [String: String],
         allowedUpstreamContentTypes: Set<String>?,
         requiresUpstreamContentLength: Bool,
-        selectSource: @escaping @Sendable (URL) -> Bool,
+        selectSource: @escaping @Sendable (_ candidate: URL, _ resolved: URL) -> Bool,
         on connection: NWConnection
     ) async throws {
         var headHeaders = responseHeaders(
@@ -587,7 +588,7 @@ public final class LoopbackPlaybackServer: Sendable {
             headers: headHeaders
         )
         var lastError: (any Error)?
-        for sourceURL in sourceURLs {
+        for sourceURL in sources.urls {
             try Task.checkCancellation()
             let requestStart = ContinuousClock.now
             let responseStarted = LockedFlag()
@@ -599,10 +600,11 @@ public final class LoopbackPlaybackServer: Sendable {
                     expectedRange: range,
                     expectedCompleteLength: resource.contentLength,
                     headers: headers,
+                    followsMediaRedirects: sources.followsRedirects,
                     allowedContentTypes: allowedUpstreamContentTypes,
                     requiresContentLength: requiresUpstreamContentLength,
-                    onResponse: { [weak connection] _ in
-                        guard selectSource(sourceURL) else {
+                    onResponse: { [weak connection] response in
+                        guard selectSource(sourceURL, response.sourceURL) else {
                             sourceRejected.set()
                             throw CancellationError()
                         }

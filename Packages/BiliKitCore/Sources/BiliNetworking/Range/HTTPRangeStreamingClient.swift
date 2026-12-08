@@ -3,15 +3,19 @@ import Synchronization
 
 /// 通过验证的 Range 响应头：`Content-Range`、正文长度（等于请求区间长度）与上游 `Content-Type`。
 public struct HTTPRangeStreamResponse: Sendable, Equatable {
+    /// 实际回了这个 206 的地址：没有跟随重定向时就是请求地址，跟随后是最后一跳。
+    public let sourceURL: URL
     public let contentRange: HTTPContentRange
     public let contentLength: UInt64
     public let contentType: String?
 
     public init(
+        sourceURL: URL,
         contentRange: HTTPContentRange,
         contentLength: UInt64,
         contentType: String?
     ) {
+        self.sourceURL = sourceURL
         self.contentRange = contentRange
         self.contentLength = contentLength
         self.contentType = contentType
@@ -36,12 +40,16 @@ public protocol HTTPRangeStreaming: Sendable {
     /// `expectedCompleteLength` 为 nil 时不核对 `Content-Range` 的完整长度；`allowedContentTypes`
     /// 为 nil 时不限制上游 `Content-Type`；`requiresContentLength` 为 false 时允许上游省略
     /// `Content-Length`（正文长度仍按实际字节精确核对）。其余响应头逐项验证。
+    ///
+    /// `followsMediaRedirects` 为 true 时跟随通过媒体来源策略的重定向，`onResponse` 收到的 `sourceURL` 是最后
+    /// 一跳；已经固定了来源的请求必须传 false，3xx 按失败处理，不让同一路媒体的字节来自另一个节点。
     func stream(
         from url: URL,
         rangeHeader: String,
         expectedRange: HTTPByteRange,
         expectedCompleteLength: Int64?,
         headers: [String: String],
+        followsMediaRedirects: Bool,
         allowedContentTypes: Set<String>?,
         requiresContentLength: Bool,
         onResponse: @escaping @Sendable (HTTPRangeStreamResponse) async throws -> Void,
@@ -51,6 +59,7 @@ public protocol HTTPRangeStreaming: Sendable {
 
 /// 单来源媒体 Range 流。
 ///
+/// 调用方要求时最多跟随 `maximumRedirectHops` 跳通过媒体来源策略的重定向，其余 3xx 以带目标的错误结束。
 /// 响应头在正文放行前完成验证，正文按 URLSession
 /// chunk 交给下游；下游完成一个 chunk 后才恢复上游 task，避免把完整媒体积压在内存。
 /// 同一实例的请求共用一个 URLSession 与其 CDN 连接；实例释放时取消在途请求并失效 session。
@@ -60,9 +69,15 @@ public final class HTTPRangeStreamingClient: HTTPRangeStreaming, Sendable {
     static let idleTimeout: TimeInterval = 60
     /// 整次传输的上限：取 URLSession 原生的七天，开放末尾 Range 随播放持续，分钟级绝对时限会截断它。
     static let resourceTimeout: TimeInterval = 7 * 24 * 60 * 60
+    /// 一次请求最多跟随的重定向跳数。
+    ///
+    /// B 站 MCDN 调度是一跳（调度地址转到 P2P 节点），多留一跳给中间再转一次的情形。每多一跳就多一次往返和一个
+    /// 接口没有给出的主机；调大放宽连接面，调小会让多跳调度失败。
+    static let maximumRedirectHops = 2
 
     private let transport: URLSessionRangeTransport
     private let urlPolicy = PublicHTTPSURLPolicy()
+    private let redirectPolicy = BiliMediaCDNURLPolicy()
 
     public convenience init() {
         let configuration = URLSessionConfiguration.credentialFreeEphemeral()
@@ -81,8 +96,52 @@ public final class HTTPRangeStreamingClient: HTTPRangeStreaming, Sendable {
         expectedRange: HTTPByteRange,
         expectedCompleteLength: Int64?,
         headers: [String: String] = [:],
+        followsMediaRedirects: Bool,
         allowedContentTypes: Set<String>?,
         requiresContentLength: Bool = true,
+        onResponse: @escaping @Sendable (HTTPRangeStreamResponse) async throws -> Void,
+        onChunk: @escaping @Sendable (Data) async throws -> Void
+    ) async throws -> HTTPRangeStreamResult {
+        // 每一跳都是一个新请求：与首个请求走同一个入口检查与请求构造（去掉 Cookie／Authorization），目标另须
+        // 通过媒体来源策略，因为它没有经过 DTO 映射与 bridge 的检查。见 SECURITY-MODEL §4。
+        var followed: [(statusCode: Int, location: URL)] = []
+        var current = url
+        while true {
+            do {
+                return try await streamOnce(
+                    from: current,
+                    rangeHeader: rangeHeader,
+                    expectedRange: expectedRange,
+                    expectedCompleteLength: expectedCompleteLength,
+                    headers: headers,
+                    allowedContentTypes: allowedContentTypes,
+                    requiresContentLength: requiresContentLength,
+                    onResponse: onResponse,
+                    onChunk: onChunk
+                )
+            } catch HTTPRangeResponseError.redirected(let statusCode, let location?)
+                where followsMediaRedirects && followed.count < Self.maximumRedirectHops
+                && redirectPolicy.allows(location)
+            {
+                try Task.checkCancellation()
+                followed.append((statusCode, location))
+                current = location
+            } catch let error as HTTPRangeResponseError where !followed.isEmpty {
+                throw followed.reversed().reduce(error) {
+                    .followedRedirect(statusCode: $1.statusCode, location: $1.location, then: $0)
+                }
+            }
+        }
+    }
+
+    private func streamOnce(
+        from url: URL,
+        rangeHeader: String,
+        expectedRange: HTTPByteRange,
+        expectedCompleteLength: Int64?,
+        headers: [String: String],
+        allowedContentTypes: Set<String>?,
+        requiresContentLength: Bool,
         onResponse: @escaping @Sendable (HTTPRangeStreamResponse) async throws -> Void,
         onChunk: @escaping @Sendable (Data) async throws -> Void
     ) async throws -> HTTPRangeStreamResult {
@@ -99,6 +158,7 @@ public final class HTTPRangeStreamingClient: HTTPRangeStreaming, Sendable {
             .rangeGET(url, rangeHeader: rangeHeader, headers: headers),
             operation: RangeStreamingOperation(
                 validator: HTTPRangeResponseValidator(
+                    sourceURL: url,
                     expectedRange: expectedRange,
                     expectedCompleteLength: expectedCompleteLength,
                     requiresContentLength: requiresContentLength,

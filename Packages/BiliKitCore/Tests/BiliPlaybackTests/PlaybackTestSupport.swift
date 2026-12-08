@@ -469,6 +469,7 @@ actor FixtureRangeTransport: HTTPRangeStreaming {
     private let truncatedBodyLengths: [URL: Int]
     private let blockingURLIndexRanges: [URL: MediaByteRange]
     private let failingURLIndexRanges: [URL: MediaByteRange]
+    private let redirects: [URL: URL]
     private(set) var requests: [HTTPRequest] = []
     private(set) var startedBlockedRequestCount = 0
     private(set) var cancelledBlockedRequestCount = 0
@@ -482,7 +483,8 @@ actor FixtureRangeTransport: HTTPRangeStreaming {
         unknownLengthURLs: Set<URL> = [],
         truncatedBodyLengths: [URL: Int] = [:],
         blockingURLIndexRanges: [URL: MediaByteRange] = [:],
-        failingURLIndexRanges: [URL: MediaByteRange] = [:]
+        failingURLIndexRanges: [URL: MediaByteRange] = [:],
+        redirects: [URL: URL] = [:]
     ) {
         self.media = media
         self.failingURLs = failingURLs
@@ -491,15 +493,20 @@ actor FixtureRangeTransport: HTTPRangeStreaming {
         self.truncatedBodyLengths = truncatedBodyLengths
         self.blockingURLIndexRanges = blockingURLIndexRanges
         self.failingURLIndexRanges = failingURLIndexRanges
+        self.redirects = redirects
     }
 
     /// 与真实 streamer 一样先确认完整长度再放行响应头，并把正文分两个 chunk 交给下游。
+    ///
+    /// `redirects` 里的地址回 302：调用方要求跟随且目标过媒体来源策略时跟一跳，响应报告目标地址；否则与真实
+    /// streamer 一样以带目标的 `.redirected` 失败。跳数上限与逐跳校验由 BiliNetworking 的测试固定。
     func stream(
         from url: URL,
         rangeHeader: String,
         expectedRange: HTTPByteRange,
         expectedCompleteLength: Int64?,
         headers: [String: String],
+        followsMediaRedirects: Bool,
         allowedContentTypes: Set<String>?,
         requiresContentLength: Bool,
         onResponse: @escaping @Sendable (HTTPRangeStreamResponse) async throws -> Void,
@@ -508,6 +515,23 @@ actor FixtureRangeTransport: HTTPRangeStreaming {
         var requestHeaders = headers
         requestHeaders["Range"] = rangeHeader
         requests.append(HTTPRequest(url: url, headers: requestHeaders))
+        if let target = redirects[url] {
+            guard followsMediaRedirects, BiliMediaCDNURLPolicy().allows(target) else {
+                throw HTTPRangeResponseError.redirected(statusCode: 302, location: target)
+            }
+            return try await stream(
+                from: target,
+                rangeHeader: rangeHeader,
+                expectedRange: expectedRange,
+                expectedCompleteLength: expectedCompleteLength,
+                headers: headers,
+                followsMediaRedirects: false,
+                allowedContentTypes: allowedContentTypes,
+                requiresContentLength: requiresContentLength,
+                onResponse: onResponse,
+                onChunk: onChunk
+            )
+        }
         let range = try MediaByteRange(
             start: expectedRange.start,
             endInclusive: expectedRange.endInclusive
@@ -530,6 +554,7 @@ actor FixtureRangeTransport: HTTPRangeStreaming {
         }
         try await onResponse(
             HTTPRangeStreamResponse(
+                sourceURL: url,
                 contentRange: try HTTPContentRange(
                     start: expectedRange.start,
                     endInclusive: expectedRange.endInclusive,

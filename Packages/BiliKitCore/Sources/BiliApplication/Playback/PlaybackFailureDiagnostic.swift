@@ -61,8 +61,11 @@ public struct PlaybackFailureDiagnostic: Sendable, Equatable {
     /// 一次上游请求失败的原因。
     public enum NetworkCause: Sendable, Equatable {
         case httpStatus(Int)
-        /// 上游回了 3xx 并给出可解析的 `Location`；媒体请求不跟随，记下目标的类别。
+        /// 上游回了 3xx 并给出可解析的 `Location`，但没有跟随：目标不过媒体来源策略、超过跳数上限，或这次请求
+        /// 的来源已经固定。
         case redirected(Int, to: RedirectTarget)
+        /// 跟随了这次重定向，下一跳以 `then` 失败。
+        indirect case followed(Int, to: RedirectTarget, then: NetworkCause)
         case timedOut
         case dnsFailed
         case cannotConnect
@@ -83,6 +86,8 @@ public struct PlaybackFailureDiagnostic: Sendable, Equatable {
             switch self {
             case .httpStatus(let status): "HTTP\(status)"
             case .redirected(let status, let target): "HTTP\(status)>\(target.code)"
+            case .followed(let status, let target, let then):
+                "HTTP\(status)>\(target.code)>\(then.code)"
             case .timedOut: "TIMEOUT"
             case .dnsFailed: "DNS"
             case .cannotConnect: "CONNECT"
@@ -158,7 +163,8 @@ public struct PlaybackFailureDiagnostic: Sendable, Equatable {
         self.details = kept
     }
 
-    /// 不本地化的固定短码，例如 `INDEX PCDN:HTTP403 UPOS:TIMEOUT` 或 `INDEX DISP:HTTP302>PCDN:4483`。
+    /// 不本地化的固定短码，例如 `INDEX PCDN:HTTP403 UPOS:TIMEOUT`、没有跟随的 `INDEX DISP:HTTP302>PCDN:4483`
+    /// 或跟随后失败的 `INDEX DISP:HTTP302>PCDN>TIMEOUT`。
     public var code: String {
         ([stage.rawValue] + details.map(\.code)).joined(separator: " ")
     }

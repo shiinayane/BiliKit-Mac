@@ -86,6 +86,8 @@ enum PlaybackFailureClassifier {
             .httpStatus(status)
         case HTTPRangeResponseError.redirected(let status, let location?):
             .redirected(status, to: redirectTarget(location))
+        case HTTPRangeResponseError.followedRedirect(let status, let location, let then):
+            .followed(status, to: redirectTarget(location), then: networkCause(for: then))
         case HTTPRangeResponseError.disallowedURL:
             .disallowedURL
         case HTTPRangeResponseError.transport(_, let urlErrorCode?):

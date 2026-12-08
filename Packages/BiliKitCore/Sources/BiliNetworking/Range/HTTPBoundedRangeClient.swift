@@ -81,6 +81,7 @@ public struct HTTPBoundedRangeClient: HTTPBoundedRangeFetching, Sendable {
             .rangeGET(url, rangeHeader: range.headerValue, headers: headers),
             operation: BoundedRangeOperation(
                 validator: HTTPRangeResponseValidator(
+                    sourceURL: url,
                     expectedRange: range,
                     requiresContentLength: true
                 ),

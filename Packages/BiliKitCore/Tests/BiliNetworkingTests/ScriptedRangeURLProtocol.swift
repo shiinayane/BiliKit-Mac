@@ -90,6 +90,9 @@ final class ScriptedRangeURLProtocolState: Sendable {
         var stopped = false
         var delivered = 0
         var capturedRequest: URLRequest?
+        /// 按请求地址覆盖默认脚本，用于重定向链；`configure` 时清空。
+        var routes: [URL: RangeURLProtocolScript] = [:]
+        var requestedURLs: [URL] = []
         var startWaiters: [CheckedContinuation<Void, Never>] = []
         var stopWaiters: [CheckedContinuation<Void, Never>] = []
         var deliveryWaiters: [(bytes: Int, continuation: CheckedContinuation<Void, Never>)] = []
@@ -98,6 +101,8 @@ final class ScriptedRangeURLProtocolState: Sendable {
     private let state = Mutex(State())
 
     var lastRequest: URLRequest? { state.withLock { $0.capturedRequest } }
+    /// 自上次 `configure` 以来按顺序开始的请求地址。
+    var requestedURLs: [URL] { state.withLock { $0.requestedURLs } }
 
     func configure(
         statusCode: Int,
@@ -115,6 +120,26 @@ final class ScriptedRangeURLProtocolState: Sendable {
             state.stopped = false
             state.delivered = 0
             state.capturedRequest = nil
+            state.routes = [:]
+            state.requestedURLs = []
+        }
+    }
+
+    /// 在 `configure` 之后调用：请求 `url` 时改用这份脚本。
+    func route(
+        _ url: URL,
+        statusCode: Int,
+        headers: [String: String],
+        chunks: [Data] = [],
+        withholdsBody: Bool = false
+    ) {
+        state.withLock { state in
+            state.routes[url] = RangeURLProtocolScript(
+                statusCode: statusCode,
+                headers: headers,
+                chunks: chunks,
+                withholdsBody: withholdsBody
+            )
         }
     }
 
@@ -124,8 +149,12 @@ final class ScriptedRangeURLProtocolState: Sendable {
             state.capturedRequest = request
             state.latestRequestID += 1
             state.stopped = false
+            let script = request.url.flatMap { state.routes[$0] } ?? state.script
+            if let url = request.url {
+                state.requestedURLs.append(url)
+            }
             defer { state.startWaiters.removeAll() }
-            return (state.script, state.latestRequestID, state.startWaiters)
+            return (script, state.latestRequestID, state.startWaiters)
         }
         for waiter in waiters { waiter.resume() }
         return (script, requestID)

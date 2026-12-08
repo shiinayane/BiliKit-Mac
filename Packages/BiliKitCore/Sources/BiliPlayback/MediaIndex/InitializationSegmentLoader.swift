@@ -43,6 +43,8 @@ struct InitializationSegmentLoader: Sendable {
             from: [sourceURL],
             range: range,
             headers: headers,
+            // 来源已由 SIDX 读取固定，不再跟到别的节点。
+            followsMediaRedirects: false,
             validateBody: { data in
                 (try? parse(data)) != nil
             }

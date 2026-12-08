@@ -23,7 +23,7 @@
 
 不防：已控制当前用户会话、可调试进程或可读屏幕的攻击者（见 §9）。
 
-默认姿态：未知即失败关闭；失败时不降级为匿名、不跟随重定向、不换来源续传。
+默认姿态：未知即失败关闭；失败时不降级为匿名、不换来源续传；除 §4 媒体来源尚未固定时的有限跟随外不跟随重定向。
 
 ## 1. 秘密与凭据
 
@@ -273,13 +273,17 @@ Sparkle 更新网络，以及任何 redirect 后的主机。只认精确主机�
 无 Cookie 与凭据 storage、无 URL cache，默认交互式请求超时，只有用途确实不同的调用方覆盖超时；持有 session
 的一方都拒绝 redirect，`URLSessionTransport` 没有跟随选项。Range 媒体 transport 与图片管线在重定向回调里就以该 3xx 失败并取消 task：被拒绝的
 重定向要等 3xx 正文传完才作为最终响应交给 delegate，正文卡住或涓流时请求会拖到空闲超时。
+媒体 Range client 自己决定是否发下一跳：只有读 SIDX 与 progressive 尚未固定来源时跟随，最多 2 跳，每跳目标须
+通过 `BiliMediaCDNURLPolicy`（它没有经过 DTO 映射与 bridge 的检查），并按首个请求同样构造（去 `Cookie`／`Authorization`）；
+回了 206 的最后一跳成为唯一来源。已固定来源的请求（init、DASH 分段、progressive 固定之后）与 CDN 测速遇到 3xx 仍按失败处理，
+同一路媒体的字节不来自两个节点。
 `PublicHTTPSURLPolicy` 是基线：HTTPS、无 userinfo／fragment、端口缺省或 443，拒绝 IP literal 与
 `localhost`／`.local`／`.internal`／`home.arpa`。它不解析 DNS，不能证明域名不指向私网，
 所以各用途再叠加专属规则：
 
 | 用途 | 允许来源 | 其他限制 |
 | --- | --- | --- |
-| 媒体（DASH、progressive） | `BiliMediaCDNURLPolicy`：`bilivideo.com`／`bilivideo.cn`／`szbdyd.com` 及子域、`upos-*.akamaized.net` | DTO 映射时、bridge 读取 SIDX 前与 loopback 媒体资源构造时各检查一次；Range client 本身只执行 `PublicHTTPSURLPolicy`。响应须为精确 206 与起止一致的 `Content-Range`，正文逐字节计数、长度必须精确；媒体分段另核对 `Content-Range` 完整长度、不要求 `Content-Length`（部分 CDN 省略），progressive 另要求 `Content-Length` 与 `Content-Type`；SIDX 与 init（音频格式、HDR 档的动态范围）区间有上限，超限时不发请求。读取都先验证响应头再接收正文，超出区间立即取消。构造每个 Range 请求时统一去除调用方 headers 里的 `Cookie`／`Authorization` |
+| 媒体（DASH、progressive） | `BiliMediaCDNURLPolicy`：`bilivideo.com`／`bilivideo.cn`／`szbdyd.com` 及子域、`upos-*.akamaized.net` | DTO 映射时、bridge 读取 SIDX 前、每个跟随的重定向目标与 loopback 媒体资源构造（含 progressive 固定来源）时各检查一次；Range client 本身只执行 `PublicHTTPSURLPolicy`。响应须为精确 206 与起止一致的 `Content-Range`，正文逐字节计数、长度必须精确；媒体分段另核对 `Content-Range` 完整长度、不要求 `Content-Length`（部分 CDN 省略），progressive 另要求 `Content-Length` 与 `Content-Type`；SIDX 与 init（音频格式、HDR 档的动态范围）区间有上限，超限时不发请求。读取都先验证响应头再接收正文，超出区间立即取消。构造每个 Range 请求时统一去除调用方 headers 里的 `Cookie`／`Authorization` |
 | 字幕正文 | `SubtitleURLPolicy`：`https://aisubtitle.hdslb.com/bfs/...` | 正文 ≤ 2 MiB；新主机先失败关闭 |
 | 评论头像、表情、正文图片、链接前置图标，动态的作者头像、表情与图片（含专栏正文里的图），热搜图标 | `BiliBFSImageURLPolicy`：`i0`／`i1`／`i2.hdslb.com` 与相册域名 `album.biliimg.com` 的 `/bfs/` 路径（`http:` 与协议相对地址先升级为 HTTPS） | 拒绝 query、fragment、点段、编码分隔符；缩略参数写在 path 上，加参数后的地址再过一次同一规则；热搜图标不合规时只丢图标、保留文字 |
 | 视频封面（含动态里内嵌的视频）与分段章节封面，卡片、侧栏账号、关注列表、UP 主名片与空间头部的头像 | 接口返回的 HTTPS URL（`http:`、协议相对地址升级为 HTTPS），映射时与图片管线请求前各过一次 `PublicHTTPSURLPolicy` | 由图片管线限制；加缩略参数后再过一次同一基线 |
@@ -316,7 +320,7 @@ Sparkle 更新网络，以及任何 redirect 后的主机。只认精确主机�
 - 内存资源（playlist、字幕等）支持单一 Range，多段或非 `bytes` 单位忽略并返回完整 200；远端媒体路由没有
   可用 Range 时返回 400，起点越界返回 416，都不发起上游请求。DASH 分段只向 SIDX 读取成功的那一个来源
   转发解析后的闭区间 Range；progressive 原样转发 AVPlayer 的单一 Range 头（先经解析验证），首个通过
-  响应头验证的候选固定给后续 Range。上游请求去除 `Cookie`／`Authorization`。
+  响应头验证的上游地址（候选或它重定向到的最后一跳）固定给后续 Range。上游请求去除 `Cookie`／`Authorization`。
 - 206 响应头发出后的任何失败只能断开连接，不换来源续传。
 - 收齐请求头后继续监听下游：EOF 或连接错误即视为断开，关闭连接并取消上游请求；向下游写入失败同样按取消
   处理，不换备用线路。
@@ -388,7 +392,8 @@ Sparkle 更新网络，以及任何 redirect 后的主机。只认精确主机�
   阶段（`INDEX` 媒体索引读取、`BRIDGE` 本地转换、`PLAYER` 系统播放器、`OTHER`），每个失败候选或上游媒体请求记成
   「节点类别:原因」，节点类别按 host 与调度参数归入 `AKAM`／`UPOS`／`EDGE`／`DISP`（MCDN 调度地址）／`PCDN`／`CDN`
   而不带 host 本身，原因是 HTTP 状态码、固定的网络错误名或 URL 错误码；被拒绝的重定向在状态码后记目标的类别
-  （同一套节点类别，加上 `IP` literal 与非 HTTPS 的 `NOTLS`）和非 443 的端口号，例如 `DISP:HTTP302>PCDN:4483`；系统播放器错误记成「固定域缩写:整数码」。短码只由这些枚举与整数组成，不含 URL、
+  （同一套节点类别，加上 `IP` literal 与非 HTTPS 的 `NOTLS`）和非 443 的端口号，例如 `DISP:HTTP302>PCDN:4483`，
+  跟随之后的失败再接在目标后面，例如 `DISP:HTTP302>PCDN>TIMEOUT`；系统播放器错误记成「固定域缩写:整数码」。短码只由这些枚举与整数组成，不含 URL、
   host、路径、query、系统错误文本或内容身份，只出现在失败文案里，不写进日志。Loopback server 只在本次会话内存里保留
   最近几条上游失败的类别，随会话停止释放。
 - fixture 只用手写假值与 `example.invalid`（媒体地址用虚构的 `*.fixture.bilivideo.com`，生产 allowlist 不为测试开口），不录制现场响应；`Scripts/check-secrets.sh` 在 static Gate
@@ -403,6 +408,8 @@ Sparkle 更新网络，以及任何 redirect 后的主机。只认精确主机�
   首页推荐一起失效，只能换 key 并发版。
 - Keychain 不能抵御已控制当前用户会话、可调试进程或可读屏幕的攻击者。
 - 签名私钥丢失时，拒绝降级策略可能要求用户手动安装新版。
+- 媒体跟随 MCDN 调度重定向后，字节来自 B 站调度的第三方 P2P 节点，用户 IP 也暴露给这些节点的运营方；内容只经
+  206、区间与长度校验，不核对与源站一致。B 站官方客户端同样从这些节点取流。
 - 图片管线不核对图片内容是否完整：服务端正常结束响应但内容被截断的 JPEG／PNG（无论是否声明长度）会被
   ImageIO 容错解码为缺了一部分的图，照常显示并进内存缓存；传输中断由 URLSession 报错，不会进入解码。
 - 收藏夹列表在 Cookie 失效时不报 -101，而是退化为访客视角（`data` 为 null 或只剩公开夹）。自己视角下没有默认

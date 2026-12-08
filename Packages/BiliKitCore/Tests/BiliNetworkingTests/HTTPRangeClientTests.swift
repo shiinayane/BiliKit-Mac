@@ -26,7 +26,8 @@ struct HTTPRangeClientTests {
                 "Range": "bytes=0-0",
                 "Cookie": "must-not-leave",
                 "Referer": "https://example.com"
-            ]
+            ],
+            followsMediaRedirects: false
         )
 
         #expect(result.sourceURL == url)
@@ -53,7 +54,8 @@ struct HTTPRangeClientTests {
         let error = await #expect(throws: HTTPRangeClientError.self) {
             try await makeURLProtocolClient().fetch(
                 from: [url],
-                range: try HTTPByteRange(start: 0, endInclusive: 1_023)
+                range: try HTTPByteRange(start: 0, endInclusive: 1_023),
+                followsMediaRedirects: false
             )
         }
 
@@ -81,7 +83,8 @@ struct HTTPRangeClientTests {
         // 任一不安全候选若到达 transport 都会拿到同一个 206 并成为结果来源。
         let result = try await makeURLProtocolClient().fetch(
             from: unsafe + [safe],
-            range: try HTTPByteRange(start: 0, endInclusive: 2)
+            range: try HTTPByteRange(start: 0, endInclusive: 2),
+            followsMediaRedirects: false
         )
 
         #expect(result.sourceURL == safe)
@@ -101,7 +104,8 @@ struct HTTPRangeClientTests {
 
         let result = try await HTTPRangeClient(streamer: streamer).fetch(
             from: [first, second, third],
-            range: try HTTPByteRange(start: 10, endInclusive: 12)
+            range: try HTTPByteRange(start: 10, endInclusive: 12),
+            followsMediaRedirects: false
         )
 
         #expect(result.sourceURL == third)
@@ -124,6 +128,7 @@ struct HTTPRangeClientTests {
             try await HTTPRangeClient(streamer: streamer).fetch(
                 from: [first, second, third],
                 range: try HTTPByteRange(start: 0, endInclusive: 2),
+                followsMediaRedirects: false,
                 validateBody: { $0.first == 0 }
             )
         }
@@ -154,7 +159,8 @@ struct HTTPRangeClientTests {
         let task = Task {
             try await HTTPRangeClient(streamer: streamer).fetch(
                 from: candidates,
-                range: range
+                range: range,
+                followsMediaRedirects: false
             )
         }
         await streamer.waitForFirstRequest()
@@ -200,6 +206,7 @@ private actor ScriptedRangeStreamer: HTTPRangeStreaming {
         expectedRange: HTTPByteRange,
         expectedCompleteLength: Int64?,
         headers: [String: String],
+        followsMediaRedirects: Bool,
         allowedContentTypes: Set<String>?,
         requiresContentLength: Bool,
         onResponse: @escaping @Sendable (HTTPRangeStreamResponse) async throws -> Void,
@@ -213,6 +220,7 @@ private actor ScriptedRangeStreamer: HTTPRangeStreaming {
         case .body(let body):
             try await onResponse(
                 HTTPRangeStreamResponse(
+                    sourceURL: url,
                     contentRange: try HTTPContentRange(
                         start: expectedRange.start,
                         endInclusive: expectedRange.endInclusive,
