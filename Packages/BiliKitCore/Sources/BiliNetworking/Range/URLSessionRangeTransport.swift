@@ -104,9 +104,11 @@ final class URLSessionRangeTransport: NSObject, URLSessionDataDelegate, Sendable
     ) {
         completionHandler(nil)
         // 拒绝之后 URLSession 要等这个 3xx 的正文传完才把它当最终响应交给 delegate；正文卡住或持续涓流时，
-        // 请求要到空闲超时才失败，媒体请求会挂住同样久。所以在这里就以该状态码结束并取消 task，不等正文。
-        // 见 SECURITY-MODEL §4。
-        operation(for: task.taskIdentifier)?.fail(.statusCode(response.statusCode))
+        // 请求要到空闲超时才失败，媒体请求会挂住同样久。所以在这里就以该状态码结束并取消 task，不等正文；
+        // 目标地址只随错误交给诊断归类。见 SECURITY-MODEL §4、§8。
+        operation(for: task.taskIdentifier)?.fail(
+            .redirected(statusCode: response.statusCode, location: request.url)
+        )
     }
 
     func urlSession(

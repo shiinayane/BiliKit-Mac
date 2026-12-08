@@ -65,7 +65,7 @@ struct HTTPRangeStreamingClientTests {
         #expect(await events.values.isEmpty)
     }
 
-    /// 被拒绝的重定向在重定向回调里就以它的状态码失败并取消上游，不等 3xx 正文传完。
+    /// 被拒绝的重定向在重定向回调里就以它的状态码与目标失败并取消上游，不等 3xx 正文传完。
     @Test
     func rejectedRedirectFailsWithoutWaitingForItsBody() async throws {
         StreamingRangeURLProtocol.state.configure(
@@ -75,7 +75,12 @@ struct HTTPRangeStreamingClientTests {
             withholdsBody: true
         )
         let events = StreamEventRecorder()
-        await #expect(throws: HTTPRangeResponseError.statusCode(302)) {
+        await #expect(
+            throws: HTTPRangeResponseError.redirected(
+                statusCode: 302,
+                location: URL(string: "https://redirect.example/video.mp4")
+            )
+        ) {
             try await streamFourBytes(events: events)
         }
         #expect(await events.values.isEmpty)

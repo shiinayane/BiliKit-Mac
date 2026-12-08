@@ -124,7 +124,8 @@ public enum PlaybackSourceClassifier {
 /// 按偏好重排一个视频 representation 的候选地址。
 ///
 /// 类别偏好把该类地址排前；实验镜像把换了 host 的地址放在最前，其余保持原序。
-/// 找不到对应地址时保持服务端顺序，音频 representation 不动。
+/// 找不到对应地址时保持服务端顺序，音频 representation 不动。之后读 SIDX 时
+/// `RepresentationIndexLoader` 还会经 `PlaybackDispatchOrdering` 把调度地址排到最后。
 public enum PlaybackSourceOrdering {
     public static func applying(
         _ preference: PlaybackSourcePreference,

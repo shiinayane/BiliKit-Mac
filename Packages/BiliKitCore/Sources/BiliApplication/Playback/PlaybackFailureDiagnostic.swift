@@ -22,14 +22,47 @@ public struct PlaybackFailureDiagnostic: Sendable, Equatable {
         case upos = "UPOS"
         /// 其余 bilivideo 边缘节点。
         case edge = "EDGE"
-        /// `*.mcdn.bilivideo.cn` 与 `szbdyd.com` 这类 P2P 节点。
+        /// `upos-*-302*` 主机或带 `os=mcdn` 的调度地址：本身不出字节，302 到 P2P 节点。
+        case dispatch = "DISP"
+        /// `*.mcdn.bilivideo.cn`／`.com` 与 `szbdyd.com` 这类 P2P 节点。
         case pcdn = "PCDN"
         case other = "CDN"
+    }
+
+    /// 重定向目标的类别与非默认端口；目标未经来源策略复核，所以另有 IP literal 与非 HTTPS 两类。
+    public struct RedirectTarget: Sendable, Equatable {
+        public enum Host: Sendable, Equatable {
+            case source(SourceKind)
+            case ipLiteral
+            /// scheme 不是 HTTPS。
+            case insecure
+        }
+
+        public let host: Host
+        /// 缺省或 443 时为 nil。
+        public let port: Int?
+
+        public init(host: Host, port: Int?) {
+            self.host = host
+            self.port = port == 443 ? nil : port
+        }
+
+        var code: String {
+            let host =
+                switch host {
+                case .source(let kind): kind.rawValue
+                case .ipLiteral: "IP"
+                case .insecure: "NOTLS"
+                }
+            return port.map { "\(host):\($0)" } ?? host
+        }
     }
 
     /// 一次上游请求失败的原因。
     public enum NetworkCause: Sendable, Equatable {
         case httpStatus(Int)
+        /// 上游回了 3xx 并给出可解析的 `Location`；媒体请求不跟随，记下目标的类别。
+        case redirected(Int, to: RedirectTarget)
         case timedOut
         case dnsFailed
         case cannotConnect
@@ -49,6 +82,7 @@ public struct PlaybackFailureDiagnostic: Sendable, Equatable {
         var code: String {
             switch self {
             case .httpStatus(let status): "HTTP\(status)"
+            case .redirected(let status, let target): "HTTP\(status)>\(target.code)"
             case .timedOut: "TIMEOUT"
             case .dnsFailed: "DNS"
             case .cannotConnect: "CONNECT"
@@ -124,7 +158,7 @@ public struct PlaybackFailureDiagnostic: Sendable, Equatable {
         self.details = kept
     }
 
-    /// 不本地化的固定短码，例如 `INDEX PCDN:HTTP403 UPOS:TIMEOUT`。
+    /// 不本地化的固定短码，例如 `INDEX PCDN:HTTP403 UPOS:TIMEOUT` 或 `INDEX DISP:HTTP302>PCDN:4483`。
     public var code: String {
         ([stage.rawValue] + details.map(\.code)).joined(separator: " ")
     }

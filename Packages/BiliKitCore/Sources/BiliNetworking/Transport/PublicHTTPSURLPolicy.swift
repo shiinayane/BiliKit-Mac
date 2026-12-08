@@ -37,7 +37,9 @@ public struct PublicHTTPSURLPolicy: Sendable {
         return true
     }
 
-    private static func isIPAddress(_ host: String) -> Bool {
+    /// host 是否 IP literal（含方括号的 IPv6 与 `0x`／十进制等旧式 IPv4 写法）；诊断归类重定向目标也用它。
+    public static func isIPAddress(_ host: String) -> Bool {
+        let host = host.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
         if host.contains(":") || looksLikeLegacyIPv4Literal(host) {
             return true
         }

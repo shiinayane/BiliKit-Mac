@@ -679,6 +679,11 @@ load 只读一次，只调整视频候选。实验镜像只替换原始 bilivide
 服务端顺序。测速仅在已登录用户显式点击后运行，样本与路线严格串行、流量有硬上限、结果只存在于当前
 Settings 窗口，从不自动改选。
 
+MCDN 调度地址（`upos-*-302*` 主机或 `os=mcdn`）只回 302 转到 P2P 节点，媒体请求不跟随，所以每个 DASH
+representation（含音频）读 SIDX 前，在线路偏好之后把它们按原序排到候选末尾；只剩调度地址时，先插入一个把
+`/upgcxcode/` 源站路径换到固定镜像的地址，换了 host 仍是调度地址（签名覆盖 `os`）时不插。服务端候选一个不丢，
+只在 `RepresentationIndexLoader` 做一次；progressive 候选不经过这一步。
+
 ### 分发
 
 - Developer ID 站外 DMG + 公证，不走 Mac App Store；更新用 Sparkle 完整包 + Cloudflare 静态签名 appcast，

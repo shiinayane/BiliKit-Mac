@@ -5,6 +5,9 @@ public enum HTTPRangeResponseError: Error, Sendable, Equatable {
     case disallowedURL
     case invalidRangeHeader
     case statusCode(Int)
+    /// 上游回了 3xx；`location` 是 URLSession 解析出的目标，未经任何来源策略复核，只供诊断归类，
+    /// 不得拿来发请求。没有可解析的 `Location` 时 URLSession 不报告重定向，按 `.statusCode` 失败。
+    case redirected(statusCode: Int, location: URL?)
     case missingContentRange
     case invalidContentRange
     case mismatchedContentRange(expected: HTTPByteRange, actual: HTTPContentRange)

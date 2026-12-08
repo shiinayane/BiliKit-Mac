@@ -23,6 +23,8 @@ public struct LoadedSegmentIndex: Sendable, Equatable {
 
 /// 从候选 CDN 严格读取并解析 SIDX，同时保留实际成功的来源供媒体代理复用。
 ///
+/// 所有 DASH representation（各档视频、HDR、回退阶梯与全部音频）都经这里选定唯一来源，所以调度地址的降级
+/// 只在这里做一次，排在线路偏好之后。
 /// 超过 `SIDXParser.maximumBoxByteCount` 的 `index_range` 在发起任何请求前失败。
 public struct RepresentationIndexLoader: Sendable {
     private let rangeClient: HTTPRangeClient
@@ -50,7 +52,7 @@ public struct RepresentationIndexLoader: Sendable {
             throw SIDXParserError.indexTooLarge(byteCount: range.length)
         }
         let response = try await rangeClient.fetch(
-            from: representation.urlCandidates,
+            from: PlaybackDispatchOrdering.ordered(representation.urlCandidates),
             range: range,
             headers: headers,
             // 正文解析不出 SIDX 的候选按失败处理，换下一个候选。

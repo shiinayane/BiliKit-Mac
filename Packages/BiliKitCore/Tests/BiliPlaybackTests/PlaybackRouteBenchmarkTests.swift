@@ -8,7 +8,7 @@ import Testing
 /// 线路改写只替换 bilivideo 主机并逐字保留签名，测速只用有界的 SIDX 分段探测候选线路。
 ///
 /// 覆盖 `BilivideoRoute` 的主机替换、`PlaybackSourceOrdering` 的候选顺序（手动线路只加在最前且不改音频，
-/// 类别偏好稳定分区），以及 `BilivideoRouteBenchmark` 的候选池与请求预算、重复测速的平均与成功计数，
+/// 类别偏好稳定分区）、`PlaybackDispatchOrdering` 把调度地址排到最后且只剩调度地址时先补一个可用的镜像地址，以及 `BilivideoRouteBenchmark` 的候选池与请求预算、重复测速的平均与成功计数，
 /// SIDX 布局或完整长度对不上的候选判为不可用。
 @Suite(.timeLimit(.minutes(1)))
 struct PlaybackRouteBenchmarkTests {
@@ -100,6 +100,47 @@ struct PlaybackRouteBenchmarkTests {
         )
         #expect(result.urlCandidates.last == original.primaryURL)
         #expect(Set(result.urlCandidates) == Set(original.urlCandidates))
+    }
+
+    /// 调度地址按原序排到最后、不丢弃；只剩调度地址时，能换成普通镜像的那条先插一个镜像地址（签名逐字保留），
+    /// 换了 host 仍是调度地址（`os=mcdn` 在签名里，不能去掉）时不插。
+    @Test(arguments: [
+        (
+            [
+                "https://upos-sz-mirrorcos.bilivideo.com/upgcxcode/v.m4s?os=mcdn&upsig=a",
+                "https://upos-sz-mirrorhw.bilivideo.com/upgcxcode/v.m4s?os=bcache&upsig=b",
+                "https://upos-hz-mirrorakam.akamaized.net/upgcxcode/v.m4s?hdnts=c"
+            ],
+            [
+                "https://upos-sz-mirrorhw.bilivideo.com/upgcxcode/v.m4s?os=bcache&upsig=b",
+                "https://upos-hz-mirrorakam.akamaized.net/upgcxcode/v.m4s?hdnts=c",
+                "https://upos-sz-mirrorcos.bilivideo.com/upgcxcode/v.m4s?os=mcdn&upsig=a"
+            ]
+        ),
+        (
+            ["https://upos-sz-302fixture.bilivideo.com/upgcxcode/v.m4s?os=upos&upsig=a%2Fb"],
+            [
+                "https://upos-sz-mirrorali.bilivideo.com/upgcxcode/v.m4s?os=upos&upsig=a%2Fb",
+                "https://upos-sz-302fixture.bilivideo.com/upgcxcode/v.m4s?os=upos&upsig=a%2Fb"
+            ]
+        ),
+        (
+            ["https://upos-sz-mirrorcos.bilivideo.com/upgcxcode/v.m4s?os=mcdn&upsig=a"],
+            ["https://upos-sz-mirrorcos.bilivideo.com/upgcxcode/v.m4s?os=mcdn&upsig=a"]
+        ),
+        (
+            ["https://upos-sz-mirrorhw.bilivideo.com/upgcxcode/v.m4s?os=bcache&upsig=b"],
+            ["https://upos-sz-mirrorhw.bilivideo.com/upgcxcode/v.m4s?os=bcache&upsig=b"]
+        )
+    ])
+    func dispatchCandidatesMoveLastAndGainMirrorWhenAlone(
+        candidates: [String],
+        expected: [String]
+    ) throws {
+        let result = PlaybackDispatchOrdering.ordered(
+            try candidates.map { try #require(URL(string: $0)) }
+        )
+        #expect(result.map(\.absoluteString) == expected)
     }
 
     @Test
