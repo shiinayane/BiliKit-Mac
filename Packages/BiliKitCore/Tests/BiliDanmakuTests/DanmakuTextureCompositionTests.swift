@@ -203,7 +203,8 @@ struct DanmakuTextureCompositionTests {
                 outlineRadiusPixels: 1,
                 shadowRadiusPixels: 2,
                 isLightDecoration: isLight,
-                gradientColumns: nil
+                gradientColumns: nil,
+                darkDecorationColumns: nil
             )
         )
         let result = [UInt8](data)
