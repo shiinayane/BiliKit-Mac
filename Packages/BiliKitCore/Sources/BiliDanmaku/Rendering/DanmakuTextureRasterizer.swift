@@ -93,7 +93,8 @@ struct DanmakuTexturePayload: Sendable, Equatable {
 ///
 /// 在纹理准备 owner 的后台队列调用，不读写共享状态。彩色字形（emoji）保留 Core Text 填充的 RGBA；
 /// 描边与阴影的深浅只按弹幕声明的颜色、对整行字形的并集 mask 决定一次，不逐字形自适应，所以 emoji
-/// 与文字混排时不会被压成同一种填充色。
+/// 与文字混排时不会被压成同一种填充色。唯一的例外是高赞图标所在的那几列：图标是固定的黄色，
+/// 那里的描边与阴影固定用深色，不跟文字一起变浅。
 enum DanmakuTextureRasterizer {
     /// 文本长度上限（UTF-16 单元）；更长的弹幕按 `invalidInput` 拒绝，不截断。
     static let maximumTextUTF16Length = 512
@@ -176,11 +177,18 @@ enum DanmakuTextureRasterizer {
             return nil
         }
         guard
-            draw(layout, foreground: foreground, scale: CGFloat(key.backingScale), into: fill)
+            draw(layout, scale: CGFloat(key.backingScale), into: fill)
         else {
             free(fill)
             return nil
         }
+        let scale = CGFloat(key.backingScale)
+        let isLightDecoration = decorationIsLight(colorRGB: key.colorRGB)
+        let iconEndColumn = highLikeIconEndColumn(of: layout, scale: scale)
+        let gradientColumns =
+            key.colorStyle == .vipGradient
+            ? (iconEndColumn ?? layout.paddingPixels)..<(layout.widthPixels - layout.paddingPixels)
+            : nil
         guard
             let pixels = composite(
                 fill: fill,
@@ -188,15 +196,15 @@ enum DanmakuTextureRasterizer {
                 height: layout.heightPixels,
                 outlineRadiusPixels: layout.outlineRadiusPixels,
                 shadowRadiusPixels: layout.shadowRadiusPixels,
-                isLightDecoration: decorationIsLight(colorRGB: key.colorRGB),
-                gradientColumns: key.colorStyle == .vipGradient
-                    ? layout.paddingPixels..<(layout.widthPixels - layout.paddingPixels)
-                    : nil
+                isLightDecoration: isLightDecoration,
+                gradientColumns: gradientColumns,
+                // 深色单色装饰本来就是黑的，图标那几列不用再改。
+                darkDecorationColumns: isLightDecoration || gradientColumns != nil
+                    ? iconEndColumn.map { 0..<$0 } : nil
             )
         else {
             return nil
         }
-        let scale = CGFloat(key.backingScale)
         guard
             let pixels = layout.uploaderStyle.map({ style in
                 style.compose(
@@ -235,7 +243,8 @@ enum DanmakuTextureRasterizer {
     /// 这里：成功时由返回的 `Data` 接管、释放时 `free`，失败时在这里释放；调用方之后不得再访问。中间只另用一块
     /// RGBA 与两块 Planar8，结果直接交给 `Data` 不再拷贝：`fill` 先放字形，最后被阴影与结果覆盖；另一块 RGBA
     /// 先放描边环，叠上字形后是带描边的文字。`gradientColumns` 是文字所在的列，非 nil 时描边着大会员渐变，
-    /// 否则描边与阴影同为 `isLightDecoration` 决定的单色。
+    /// 否则描边与阴影同为 `isLightDecoration` 决定的单色。`darkDecorationColumns` 非 nil 时，这些列里的描边与阴影
+    /// 不论上面怎么着色都改成同 alpha 的黑色，给固定黄色的高赞图标用。
     static func composite(
         fill: UnsafeMutableRawPointer,
         width: Int,
@@ -243,7 +252,8 @@ enum DanmakuTextureRasterizer {
         outlineRadiusPixels: Double,
         shadowRadiusPixels: Int,
         isLightDecoration: Bool,
-        gradientColumns: Range<Int>?
+        gradientColumns: Range<Int>?,
+        darkDecorationColumns: Range<Int>?
     ) -> Data? {
         let rgbaByteCount = width * 4 * height
         let decoratedBytes = calloc(rgbaByteCount, 1)
@@ -273,11 +283,14 @@ enum DanmakuTextureRasterizer {
         guard extractAlpha(of: fillImage, into: alpha),
             outerRing(alpha: alpha, into: work, radiusPixels: outlineRadiusPixels),
             gradientColumns.map({ paintGradient(alpha: work, into: decorated, columns: $0) })
-                ?? paintMonochrome(alpha: work, into: decorated, isLight: isLightDecoration),
-            sourceOver(fillImage, onto: decorated)
+                ?? paintMonochrome(alpha: work, into: decorated, isLight: isLightDecoration)
         else {
             return nil
         }
+        if let darkDecorationColumns {
+            blacken(decorated, columns: darkDecorationColumns)
+        }
+        guard sourceOver(fillImage, onto: decorated) else { return nil }
         guard shadowRadiusPixels > 0 else {
             output = decoratedBytes
             return Data(bytesNoCopy: decoratedBytes, count: rgbaByteCount, deallocator: .free)
@@ -288,11 +301,14 @@ enum DanmakuTextureRasterizer {
         }
         guard extractAlpha(of: decorated, into: alpha),
             tentBlur(alpha: alpha, into: work, radius: shadowRadiusPixels),
-            paintMonochrome(alpha: work, into: fillImage, isLight: isLightDecoration),
-            sourceOver(decorated, onto: fillImage)
+            paintMonochrome(alpha: work, into: fillImage, isLight: isLightDecoration)
         else {
             return nil
         }
+        if isLightDecoration, let darkDecorationColumns {
+            blacken(fillImage, columns: darkDecorationColumns)
+        }
+        guard sourceOver(decorated, onto: fillImage) else { return nil }
         output = fill
         return Data(bytesNoCopy: fill, count: rgbaByteCount, deallocator: .free)
     }
@@ -350,6 +366,19 @@ enum DanmakuTextureRasterizer {
         var (alpha, image) = (alpha, image)
         let error = vImageConvert_Planar8toARGB8888(&alpha, &alpha, &alpha, &alpha, &image, noFlags)
         return error == kvImageNoError
+    }
+
+    /// 把预乘 RGBA 里 `columns` 列（超出宽度的部分忽略）的颜色清零，alpha 不变，得到同覆盖率的黑色。
+    static func blacken(_ image: vImage_Buffer, columns: Range<Int>) {
+        let columns = columns.clamped(to: 0..<Int(image.width))
+        guard !columns.isEmpty else { return }
+        let pixels = image.data.assumingMemoryBound(to: UInt8.self)
+        for row in 0..<Int(image.height) {
+            let rowStart = pixels + row * image.rowBytes
+            for column in columns {
+                (rowStart + column * 4).update(repeating: 0, count: 3)
+            }
+        }
     }
 
     /// 按列着色的渐变描边（预乘 alpha）：`columns` 是文字所在的列，左缘以左取首个色标、右缘以右取末个色标。
@@ -416,12 +445,34 @@ enum DanmakuTextureRasterizer {
             == kvImageNoError
     }
 
+    /// 高赞图标与文字左缘（point）：左侧留白之后，UP 主弹幕再让出黑底左留白与标签。
+    ///
+    /// 标签在合成之后才画（见 `DanmakuUploaderStyle.compose`）。`draw` 与 `highLikeIconEndColumn` 共用这一处，
+    /// 图标挪位时画的位置与深色装饰的分界一起变。
+    private static func leadingX(of layout: DanmakuTextLineLayout, scale: CGFloat) -> CGFloat {
+        CGFloat(layout.paddingPixels) / scale + (layout.uploaderStyle?.leadingWidth ?? 0)
+    }
+
+    /// 高赞图标一侧的列止于哪一列（不含）：图标与文字间距的正中，没有图标时为 nil。
+    ///
+    /// 分界两侧各自只有描边加阴影的扩散（`outlineWidthPoints + shadowRadiusPoints`）会伸进间距；小字号时间距的一半
+    /// 略窄于它，文字浅色阴影的淡尾越界的那一点也被压成黑色，看不出来。
+    private static func highLikeIconEndColumn(
+        of layout: DanmakuTextLineLayout,
+        scale: CGFloat
+    ) -> Int? {
+        layout.highLikeIcon.map { icon in
+            let boundary = leadingX(of: layout, scale: scale) + icon.size.width + icon.spacing / 2
+            return Int((boundary * scale).rounded())
+        }
+    }
+
     /// 把排好的一行字画进 `pixels`：`layout` 尺寸、已清零的预乘 RGBA。
     ///
-    /// 高赞图标用 `foreground` 填充，与文字同色；之后的描边与阴影按整张 alpha 生成，图标与文字一并带上。
+    /// 高赞图标填固定的 `DanmakuHighLikeIcon.fillRGB`；之后的描边与阴影按整张 alpha 生成，图标与文字一并带上，
+    /// 图标那几列的装饰再由 `composite` 改成深色。
     private static func draw(
         _ layout: DanmakuTextLineLayout,
-        foreground: CGColor,
         scale: CGFloat,
         into pixels: UnsafeMutableRawPointer
     ) -> Bool {
@@ -439,10 +490,8 @@ enum DanmakuTextureRasterizer {
             return false
         }
         context.scaleBy(x: scale, y: scale)
-        let padding = CGFloat(layout.paddingPixels) / scale
-        let baseline = padding + layout.descent
-        // UP 主弹幕先让出黑底左留白与标签，标签在合成之后才画（见 `DanmakuUploaderStyle.compose`）。
-        var textX = padding + (layout.uploaderStyle?.leadingWidth ?? 0)
+        let baseline = CGFloat(layout.paddingPixels) / scale + layout.descent
+        var textX = leadingX(of: layout, scale: scale)
         if let icon = layout.highLikeIcon {
             let iconRect = CGRect(
                 origin: CGPoint(x: textX, y: baseline - icon.descentBelowBaseline),
@@ -450,7 +499,10 @@ enum DanmakuTextureRasterizer {
             )
             context.saveGState()
             context.clip(to: iconRect, mask: icon.mask)
-            context.setFillColor(foreground)
+            let fill = rgbComponents(DanmakuHighLikeIcon.fillRGB)
+            context.setFillColor(
+                CGColor(srgbRed: fill.red, green: fill.green, blue: fill.blue, alpha: 1)
+            )
             context.fill(iconRect)
             context.restoreGState()
             textX += icon.size.width + icon.spacing

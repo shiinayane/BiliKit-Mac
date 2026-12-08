@@ -7,7 +7,7 @@ import Testing
 
 /// 固定弹幕纹理的契约：缓存键随每一项视觉输入变化，布局测量与栅格化的纹理尺寸逐像素一致。
 ///
-/// 高赞与 UP 主装饰只加宽、不加高；大会员彩色弹幕的键与普通弹幕区分、填充固定为白色，描边从左段偏粉渐变到
+/// 高赞与 UP 主装饰只加宽、不加高，高赞图标的颜色与装饰不随弹幕颜色变；大会员彩色弹幕的键与普通弹幕区分、填充固定为白色，描边从左段偏粉渐变到
 /// 右段偏蓝；纹理按像素字节判等；纹理缓存按字节有界、按 LRU 淘汰并拒绝单项超限。
 @Suite
 struct DanmakuTextureRasterizerTests {
@@ -122,6 +122,62 @@ struct DanmakuTextureRasterizerTests {
         let decorated = try texture(decorated: true)
         #expect(decorated.widthPixels > plain.widthPixels)
         #expect(decorated.heightPixels == plain.heightPixels)
+    }
+
+    /// 高赞图标是固定的黄色，深色描边与阴影也不随弹幕颜色变：浅色、深色、黄色与大会员弹幕的图标那几列逐字节相同。
+    @Test(arguments: [2.0, 1.0])
+    func highLikeIconLooksTheSameWhateverTheDanmakuColor(backingScale: Double) throws {
+        func texture(colorRGB: UInt32, style: DanmakuColorStyle) throws -> DanmakuTexturePayload {
+            let key = DanmakuTextureCacheKey(
+                text: "awsl",
+                fontSize: 25,
+                isHighLike: true,
+                isUploader: false,
+                colorRGB: colorRGB,
+                colorStyle: style,
+                backingScale: backingScale
+            )
+            return try #require(DanmakuTextureRasterizer.rasterize(key: key))
+        }
+        let layout = try #require(
+            DanmakuTextureRasterizer.lineLayout(
+                DanmakuTextMeasureKey(
+                    text: "awsl",
+                    fontSize: 25,
+                    isHighLike: true,
+                    isUploader: false,
+                    backingScale: backingScale
+                ),
+                foreground: nil
+            )
+        )
+        let icon = try #require(layout.highLikeIcon)
+        // 从左缘取到图标右缘：含图标左侧留白里的描边与阴影，不含图标与文字之间的间距。
+        let endColumn = layout.paddingPixels + Int(icon.size.width * backingScale)
+        func iconColumns(_ payload: DanmakuTexturePayload) -> [UInt8] {
+            let bytes = [UInt8](payload.pixels)
+            return (0..<payload.heightPixels).flatMap { row in
+                bytes[(row * payload.bytesPerRow)..<(row * payload.bytesPerRow + endColumn * 4)]
+            }
+        }
+        let reference = iconColumns(try texture(colorRGB: 0xFFFFFF, style: .solid))
+        for (colorRGB, style) in [
+            (0x204060 as UInt32, DanmakuColorStyle.solid),
+            (0xFFFF00, .solid),
+            (0xFFFFFF, .vipGradient)
+        ] {
+            #expect(iconColumns(try texture(colorRGB: colorRGB, style: style)) == reference)
+        }
+        // 图标内部是不透明的 `fillRGB`；同样不透明的还有深色描边，所以只要求填充色出现。
+        let fill = DanmakuHighLikeIcon.fillRGB
+        let opaqueFill: [UInt8] = [
+            UInt8(fill >> 16), UInt8((fill >> 8) & 0xFF), UInt8(fill & 0xFF), 255
+        ]
+        #expect(
+            stride(from: 0, to: reference.count, by: 4).contains {
+                Array(reference[$0..<($0 + 4)]) == opaqueFill
+            }
+        )
     }
 
     /// 只加宽、不加高的两种纹理装饰。
