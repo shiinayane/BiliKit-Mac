@@ -1,4 +1,5 @@
 import BiliModels
+import BiliNetworking
 import Foundation
 
 /// 服务端候选地址的 CDN 类别。
@@ -119,13 +120,25 @@ public enum PlaybackSourceClassifier {
         }
         return nil
     }
+
+    /// 能换 host 当镜像模板的第一个服务端地址：bilivideo 上既不是 P2P 节点、也不是 proxy-tf 代理的地址。
+    ///
+    /// P2P 节点的路径与签名只对那台机器有效，代理地址的路径只有 `/`，换到镜像上都必然失败（`BiliMCDNNode`）；
+    /// 调度地址的 `/upgcxcode/` 路径在镜像上有效，可以当模板。手动线路与测速共用这一处；测速样本筛选
+    /// （BiliAPI 的 `CDNBenchmarkSampleDiscoverer`）按同一规则排除这两类地址。
+    static func routeTemplate(in candidates: [URL]) -> URL? {
+        candidates.first {
+            category(for: $0) == .bilivideo && !BiliMCDNNode.isNode($0)
+                && !BiliMCDNNode.isProxied($0)
+        }
+    }
 }
 
 /// 按偏好重排一个视频 representation 的候选地址。
 ///
 /// 类别偏好把该类地址排前；实验镜像把换了 host 的地址放在最前，其余保持原序。
 /// 找不到对应地址时保持服务端顺序，音频 representation 不动。之后读 SIDX 时
-/// `RepresentationIndexLoader` 还会经 `PlaybackDispatchOrdering` 把调度地址排到最后。
+/// `RepresentationIndexLoader` 还会经 `PlaybackDispatchOrdering` 把 P2P 节点与调度地址排到最后。
 public enum PlaybackSourceOrdering {
     public static func applying(
         _ preference: PlaybackSourcePreference,
@@ -151,10 +164,8 @@ public enum PlaybackSourceOrdering {
                     PlaybackSourceClassifier.category(for: $0) != category
                 }
         case .experimentalBilivideoRoute(let route):
-            guard
-                let template = original.first(where: {
-                    PlaybackSourceClassifier.category(for: $0) == .bilivideo
-                }), let routed = route.replacingHost(in: template)
+            guard let template = PlaybackSourceClassifier.routeTemplate(in: original),
+                let routed = route.replacingHost(in: template)
             else { return representation }
             reordered = [routed] + original.filter { $0 != routed }
         }

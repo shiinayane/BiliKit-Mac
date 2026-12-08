@@ -681,9 +681,12 @@ load 只读一次，只调整视频候选。实验镜像只替换原始 bilivide
 Settings 窗口，从不自动改选。
 
 MCDN 调度地址（`upos-*-302*` 主机或 `os=mcdn`）只回 302 转到 P2P 节点，多一次往返，转去的节点也可能不过媒体
-来源策略，所以每个 DASH representation（含音频）读 SIDX 前，在线路偏好之后把它们按原序排到候选末尾；只剩调度地址时，先插入一个把
+来源策略；P2P 节点（`*.mcdn.bilivideo.cn`／`.com`、`szbdyd.com`）是第三方机器，常常卡住；来源策略不收的节点在
+DTO 映射时已换成 proxy-tf 代理地址（见 SECURITY-MODEL §4），更慢。所以每个 DASH representation（含音频）读 SIDX
+前，在线路偏好之后依次把 P2P 节点、代理地址与调度地址按原序排到候选末尾；没有普通地址时，先插入一个把调度地址的
 `/upgcxcode/` 源站路径换到固定镜像的地址，换了 host 仍是调度地址（签名覆盖 `os`）时不插。服务端候选一个不丢，
-只在 `RepresentationIndexLoader` 做一次；progressive 候选不经过这一步。
+DASH 只在 `RepresentationIndexLoader` 做一次，progressive 在 bridge 构造资源时做一次。手动线路与测速的镜像模板
+不取 P2P 节点与代理地址（它们的路径换到镜像上无效），测速样本筛选按同一规则。
 
 ### 分发
 

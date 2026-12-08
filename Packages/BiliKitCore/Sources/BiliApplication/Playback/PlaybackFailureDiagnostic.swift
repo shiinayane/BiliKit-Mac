@@ -26,6 +26,8 @@ public struct PlaybackFailureDiagnostic: Sendable, Equatable {
         case dispatch = "DISP"
         /// `*.mcdn.bilivideo.cn`／`.com` 与 `szbdyd.com` 这类 P2P 节点。
         case pcdn = "PCDN"
+        /// 经 B 站 proxy-tf 代理取 P2P 节点字节的地址。
+        case mcdnProxy = "PTF"
         case other = "CDN"
     }
 

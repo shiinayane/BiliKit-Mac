@@ -7,7 +7,8 @@ import Testing
 
 /// 固定测速样本发现：近期投稿列表与 nav 匿名，详情与 playurl 按账户读取、没有凭据时不匿名降级，
 /// 每个候选的请求链有界、拿到所需数量即停，样本的分区与 UP 主互不重复，只接受高清 AVC 且媒体 header
-/// 不带凭据；取消不会把样本记为已用过，重置后同一候选可以再次使用。
+/// 不带凭据，bilivideo 一侧须有能当镜像模板的地址（P2P 节点与 proxy-tf 代理地址不算）；取消不会把样本记为
+/// 已用过，重置后同一候选可以再次使用。
 @Suite(.timeLimit(.minutes(1)))
 struct CDNBenchmarkSampleDiscovererTests {
     private static let candidateA = Candidate(bvid: "BV1FixtureA1", mid: 10_001)
@@ -241,6 +242,26 @@ struct CDNBenchmarkSampleDiscovererTests {
         #expect(paths.dropFirst(3).allSatisfy { $0 == "/x/web-interface/newlist_rank" })
     }
 
+    /// bilivideo 一侧只有 P2P 节点（443 直连或 4483 经代理）时不是样本：测速换不出镜像地址，只能报候选不完整。
+    @Test(arguments: [
+        "https://xy1x2x3x4xy.mcdn.bilivideo.cn/v1/resource/video-avc-primary.m4s",
+        "https://xy1x2x3x4xy.mcdn.bilivideo.cn:4483/v1/resource/video-avc-primary.m4s"
+    ])
+    func rejectsManifestWhoseBilivideoSideIsOnlyAP2PNode(primary: String) async throws {
+        let transport = StubTransport(
+            responses: [
+                rank(Self.candidateA),
+                detail(Self.candidateA),
+                try playURL(bilivideoPrimary: primary)
+            ] + Array(repeating: rank(), count: 32),
+            answersWBINavOnce: true
+        )
+
+        let samples = try await discoverer(transport).discover()
+
+        #expect(samples.isEmpty)
+    }
+
     @Test
     func missingCredentialDoesNotFallBackToAnonymousDetail() async throws {
         let transport = StubTransport(
@@ -293,7 +314,8 @@ struct CDNBenchmarkSampleDiscovererTests {
     /// 测速只接受高清 AVC 且主备地址可比较的 manifest；默认把 fixture 调整为合格样本。
     private func playURL(
         promotesAVCToHighQuality: Bool = true,
-        removesAudio: Bool = false
+        removesAudio: Bool = false,
+        bilivideoPrimary: String = "https://upos-sz-mirrorhw.bilivideo.com/video-avc-primary.m4s"
     ) throws -> HTTPResponse {
         var text = String(decoding: try fixtureResponse("playurl").body, as: UTF8.self)
         if promotesAVCToHighQuality {
@@ -305,7 +327,7 @@ struct CDNBenchmarkSampleDiscovererTests {
         }
         text = text.replacingOccurrences(
             of: "https://media.fixture.bilivideo.com/video-avc-primary.m4s",
-            with: "https://upos-sz-mirrorhw.bilivideo.com/video-avc-primary.m4s"
+            with: bilivideoPrimary
         ).replacingOccurrences(
             of: "https://backup.fixture.bilivideo.com/video-avc.m4s",
             with: "https://upos-hz-mirrorakam.akamaized.net/video-avc.m4s"

@@ -7,7 +7,8 @@ import Testing
 
 /// 媒体请求被重定向时，诊断短码只写来源与目标的节点类别和非默认端口，跟随之后的失败接在目标后面。
 ///
-/// 目标是 IP literal 或非 HTTPS 时另记为 `IP`／`NOTLS`，不带 host、路径或 query。见 SECURITY-MODEL §8。
+/// 目标是 IP literal 或非 HTTPS 时另记为 `IP`／`NOTLS`，不带 host、路径或 query；经 proxy-tf 代理的来源记为
+/// `PTF`，与直连的 P2P 节点分开。见 SECURITY-MODEL §8。
 @Suite
 struct PlaybackFailureClassifierTests {
     @Test(arguments: [
@@ -49,6 +50,23 @@ struct PlaybackFailureClassifierTests {
             )
         ])
         #expect(PlaybackFailureClassifier.preparationDiagnostic(for: error).code == expected)
+    }
+
+    /// 代理地址的 host 也是 bilivideo，但失败要能看出是代理而不是源站镜像。
+    @Test
+    func proxiedNodeFailureIsLabelledApartFromMirrors() throws {
+        let node = try #require(
+            URL(string: "https://xy1x2x3x4xy.mcdn.bilivideo.cn:4483/v1/resource/v.m4s?upsig=a")
+        )
+        let error = HTTPRangeClientError.allCandidatesFailed([
+            HTTPRangeAttempt(
+                url: try #require(BiliMCDNNode.proxiedURL(for: node)),
+                failure: .statusCode(403)
+            )
+        ])
+        #expect(
+            PlaybackFailureClassifier.preparationDiagnostic(for: error).code == "INDEX PTF:HTTP403"
+        )
     }
 
     /// 跟随过的每一跳都写出目标类别，最后接上最后一跳的失败原因。

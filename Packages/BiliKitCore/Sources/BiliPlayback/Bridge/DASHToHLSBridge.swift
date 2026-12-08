@@ -99,7 +99,8 @@ public struct DASHToHLSBridge: Sendable {
         do {
             try await server.start()
             let resource = try LoopbackProgressiveResource(
-                candidateURLs: source.urlCandidates,
+                // 与 DASH 读 SIDX 前相同：P2P 节点与调度地址排在源站镜像之后。
+                candidateURLs: PlaybackDispatchOrdering.ordered(source.urlCandidates),
                 contentLength: source.contentLength,
                 contentType: source.contentType,
                 // 源声明为 MP4 容器且全部候选 URL 的扩展名都是 `.mp4`，才算有容器证据。

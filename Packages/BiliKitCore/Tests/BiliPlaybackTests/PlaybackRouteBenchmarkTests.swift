@@ -8,7 +8,8 @@ import Testing
 /// 线路改写只替换 bilivideo 主机并逐字保留签名，测速只用有界的 SIDX 分段探测候选线路。
 ///
 /// 覆盖 `BilivideoRoute` 的主机替换、`PlaybackSourceOrdering` 的候选顺序（手动线路只加在最前且不改音频，
-/// 类别偏好稳定分区）、`PlaybackDispatchOrdering` 把调度地址排到最后且只剩调度地址时先补一个可用的镜像地址，以及 `BilivideoRouteBenchmark` 的候选池与请求预算、重复测速的平均与成功计数，
+/// 类别偏好稳定分区）、`PlaybackDispatchOrdering` 把 P2P 节点、代理地址与调度地址依次排到最后、没有普通地址时先补一个
+/// 可用的镜像地址，以及 `BilivideoRouteBenchmark` 的候选池与请求预算、重复测速的平均与成功计数，
 /// SIDX 布局或完整长度对不上的候选判为不可用。
 @Suite(.timeLimit(.minutes(1)))
 struct PlaybackRouteBenchmarkTests {
@@ -54,6 +55,38 @@ struct PlaybackRouteBenchmarkTests {
         #expect(Array(result.urlCandidates.dropFirst()) == original.urlCandidates)
         #expect(result.primaryURL.path == original.primaryURL.path)
         #expect(result.primaryURL.query == original.primaryURL.query)
+    }
+
+    /// 手动线路不拿 P2P 节点或 proxy-tf 代理地址当模板：它们的路径换到镜像上无效，改用其后的源站地址。
+    @Test(arguments: [
+        "https://xy1x2x3x4xy.mcdn.bilivideo.cn/v1/resource/v.m4s?upsig=p",
+        "https://proxy-tf-all-ws.bilivideo.com/?url=https%3A%2F%2Fxy1x2x3x4xy.mcdn.bilivideo.cn%3A4483%2Fv"
+    ])
+    func manualRouteSkipsNodeAndProxyAsTemplate(skipped: String) throws {
+        let p2p = try #require(URL(string: skipped))
+        let mirror = try #require(
+            URL(string: "https://upos-sz-mirrorhw.bilivideo.com/upgcxcode/v.m4s?upsig=b")
+        )
+        let original = try makeRepresentation()
+        let representation = MediaRepresentation(
+            id: original.id,
+            kind: .video,
+            codecs: original.codecs,
+            mimeType: original.mimeType,
+            bandwidth: original.bandwidth,
+            videoAttributes: original.videoAttributes,
+            primaryURL: p2p,
+            backupURLs: [mirror],
+            segmentBase: original.segmentBase
+        )
+
+        let result = PlaybackSourceOrdering.applying(
+            .experimentalBilivideoRoute(.tencentOverseas),
+            to: representation
+        )
+
+        #expect(result.primaryURL == BilivideoRoute.tencentOverseas.replacingHost(in: mirror))
+        #expect(Array(result.urlCandidates.dropFirst()) == [p2p, mirror])
     }
 
     @Test
@@ -102,7 +135,8 @@ struct PlaybackRouteBenchmarkTests {
         #expect(Set(result.urlCandidates) == Set(original.urlCandidates))
     }
 
-    /// 调度地址按原序排到最后、不丢弃；只剩调度地址时，能换成普通镜像的那条先插一个镜像地址（签名逐字保留），
+    /// P2P 节点、proxy-tf 代理地址与调度地址依次按原序排到最后、不丢弃；没有普通地址时，能换成普通镜像的那条先插一个
+    /// 镜像地址（签名逐字保留），
     /// 换了 host 仍是调度地址（`os=mcdn` 在签名里，不能去掉）时不插。
     @Test(arguments: [
         (
@@ -127,6 +161,31 @@ struct PlaybackRouteBenchmarkTests {
         (
             ["https://upos-sz-mirrorcos.bilivideo.com/upgcxcode/v.m4s?os=mcdn&upsig=a"],
             ["https://upos-sz-mirrorcos.bilivideo.com/upgcxcode/v.m4s?os=mcdn&upsig=a"]
+        ),
+        (
+            [
+                "https://upos-sz-302fixture.bilivideo.com/upgcxcode/v.m4s?os=upos&upsig=a",
+                "https://proxy-tf-all-ws.bilivideo.com/?url=https%3A%2F%2Fxy1x2x3x4xy.mcdn.bilivideo.cn%3A4483%2Fv",
+                "https://xy1x2x3x4xy.mcdn.bilivideo.cn/upgcxcode/v.m4s?upsig=p",
+                "https://upos-sz-mirrorhw.bilivideo.com/upgcxcode/v.m4s?os=bcache&upsig=b"
+            ],
+            [
+                "https://upos-sz-mirrorhw.bilivideo.com/upgcxcode/v.m4s?os=bcache&upsig=b",
+                "https://xy1x2x3x4xy.mcdn.bilivideo.cn/upgcxcode/v.m4s?upsig=p",
+                "https://proxy-tf-all-ws.bilivideo.com/?url=https%3A%2F%2Fxy1x2x3x4xy.mcdn.bilivideo.cn%3A4483%2Fv",
+                "https://upos-sz-302fixture.bilivideo.com/upgcxcode/v.m4s?os=upos&upsig=a"
+            ]
+        ),
+        (
+            [
+                "https://proxy-tf-all-ws.bilivideo.com/?url=https%3A%2F%2Fxy1x2x3x4xy.mcdn.bilivideo.cn%3A4483%2Fv",
+                "https://upos-sz-302fixture.bilivideo.com/upgcxcode/v.m4s?os=upos&upsig=a"
+            ],
+            [
+                "https://upos-sz-mirrorali.bilivideo.com/upgcxcode/v.m4s?os=upos&upsig=a",
+                "https://proxy-tf-all-ws.bilivideo.com/?url=https%3A%2F%2Fxy1x2x3x4xy.mcdn.bilivideo.cn%3A4483%2Fv",
+                "https://upos-sz-302fixture.bilivideo.com/upgcxcode/v.m4s?os=upos&upsig=a"
+            ]
         ),
         (
             ["https://upos-sz-mirrorhw.bilivideo.com/upgcxcode/v.m4s?os=bcache&upsig=b"],

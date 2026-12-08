@@ -283,7 +283,7 @@ Sparkle 更新网络，以及任何 redirect 后的主机。只认精确主机�
 
 | 用途 | 允许来源 | 其他限制 |
 | --- | --- | --- |
-| 媒体（DASH、progressive） | `BiliMediaCDNURLPolicy`：`bilivideo.com`／`bilivideo.cn`／`szbdyd.com` 及子域、`upos-*.akamaized.net` | DTO 映射时、bridge 读取 SIDX 前、每个跟随的重定向目标与 loopback 媒体资源构造（含 progressive 固定来源）时各检查一次；Range client 本身只执行 `PublicHTTPSURLPolicy`。响应须为精确 206 与起止一致的 `Content-Range`，正文逐字节计数、长度必须精确；媒体分段另核对 `Content-Range` 完整长度、不要求 `Content-Length`（部分 CDN 省略），progressive 另要求 `Content-Length` 与 `Content-Type`；SIDX 与 init（音频格式、HDR 档的动态范围）区间有上限，超限时不发请求。读取都先验证响应头再接收正文，超出区间立即取消。构造每个 Range 请求时统一去除调用方 headers 里的 `Cookie`／`Authorization` |
+| 媒体（DASH、progressive） | `BiliMediaCDNURLPolicy`：`bilivideo.com`／`bilivideo.cn`／`szbdyd.com` 及子域、`upos-*.akamaized.net`。策略不收的 HTTPS MCDN 节点（`*.mcdn.bilivideo.cn`／`.com`，多为 4483 端口）不直连，DTO 映射时改成 B 站 proxy-tf 代理地址 `https://proxy-tf-all-ws.bilivideo.com/?url=<节点地址>`，由代理去节点取字节；代理地址照常过本策略，明文、IP literal 与其他主机的非 443 地址仍丢弃 | DTO 映射时、bridge 读取 SIDX 前、每个跟随的重定向目标与 loopback 媒体资源构造（含 progressive 固定来源）时各检查一次；Range client 本身只执行 `PublicHTTPSURLPolicy`。响应须为精确 206 与起止一致的 `Content-Range`，正文逐字节计数、长度必须精确；媒体分段另核对 `Content-Range` 完整长度、不要求 `Content-Length`（部分 CDN 省略），progressive 另要求 `Content-Length` 与 `Content-Type`；SIDX 与 init（音频格式、HDR 档的动态范围）区间有上限，超限时不发请求。读取都先验证响应头再接收正文，超出区间立即取消。构造每个 Range 请求时统一去除调用方 headers 里的 `Cookie`／`Authorization` |
 | 字幕正文 | `SubtitleURLPolicy`：`https://aisubtitle.hdslb.com/bfs/...` | 正文 ≤ 2 MiB；新主机先失败关闭 |
 | 评论头像、表情、正文图片、链接前置图标，动态的作者头像、表情与图片（含专栏正文里的图），热搜图标 | `BiliBFSImageURLPolicy`：`i0`／`i1`／`i2.hdslb.com` 与相册域名 `album.biliimg.com` 的 `/bfs/` 路径（`http:` 与协议相对地址先升级为 HTTPS） | 拒绝 query、fragment、点段、编码分隔符；缩略参数写在 path 上，加参数后的地址再过一次同一规则；热搜图标不合规时只丢图标、保留文字 |
 | 视频封面（含动态里内嵌的视频）与分段章节封面，卡片、侧栏账号、关注列表、UP 主名片与空间头部的头像 | 接口返回的 HTTPS URL（`http:`、协议相对地址升级为 HTTPS），映射时与图片管线请求前各过一次 `PublicHTTPSURLPolicy` | 由图片管线限制；加缩略参数后再过一次同一基线 |
@@ -390,7 +390,7 @@ Sparkle 更新网络，以及任何 redirect 后的主机。只认精确主机�
   拦截页。短码只来自这张固定表，不含服务端 message、URL、请求参数或响应正文，也不写进任何日志。
 - 「无法准备播放」附带播放诊断短码（`PlaybackFailureDiagnostic.code`），让报告能区分失败阶段、上游节点类别与原因：
   阶段（`INDEX` 媒体索引读取、`BRIDGE` 本地转换、`PLAYER` 系统播放器、`OTHER`），每个失败候选或上游媒体请求记成
-  「节点类别:原因」，节点类别按 host 与调度参数归入 `AKAM`／`UPOS`／`EDGE`／`DISP`（MCDN 调度地址）／`PCDN`／`CDN`
+  「节点类别:原因」，节点类别按 host 与调度参数归入 `AKAM`／`UPOS`／`EDGE`／`DISP`（MCDN 调度地址）／`PCDN`／`PTF`（proxy-tf 代理）／`CDN`
   而不带 host 本身，原因是 HTTP 状态码、固定的网络错误名或 URL 错误码；被拒绝的重定向在状态码后记目标的类别
   （同一套节点类别，加上 `IP` literal 与非 HTTPS 的 `NOTLS`）和非 443 的端口号，例如 `DISP:HTTP302>PCDN:4483`，
   跟随之后的失败再接在目标后面，例如 `DISP:HTTP302>PCDN>TIMEOUT`；系统播放器错误记成「固定域缩写:整数码」。短码只由这些枚举与整数组成，不含 URL、
@@ -408,8 +408,10 @@ Sparkle 更新网络，以及任何 redirect 后的主机。只认精确主机�
   首页推荐一起失效，只能换 key 并发版。
 - Keychain 不能抵御已控制当前用户会话、可调试进程或可读屏幕的攻击者。
 - 签名私钥丢失时，拒绝降级策略可能要求用户手动安装新版。
-- 媒体跟随 MCDN 调度重定向后，字节来自 B 站调度的第三方 P2P 节点，用户 IP 也暴露给这些节点的运营方；内容只经
-  206、区间与长度校验，不核对与源站一致。B 站官方客户端同样从这些节点取流。
+- 媒体跟随 MCDN 调度重定向或使用 443 上的 P2P 节点候选时，字节来自 B 站调度的第三方节点，用户 IP 也暴露给这些
+  节点的运营方；内容只经 206、区间与长度校验，不核对与源站一致。B 站官方客户端同样从这些节点取流。
+- 经 proxy-tf 代理的节点地址（含签名）作为参数交给 B 站的代理，由代理去第三方节点取字节：客户端不连节点、不向它
+  暴露 IP，内容同样只经 206、区间与长度校验。代理对任意 bilivideo 地址都会转发，从海外访问比直连镜像慢一个数量级。
 - 图片管线不核对图片内容是否完整：服务端正常结束响应但内容被截断的 JPEG／PNG（无论是否声明长度）会被
   ImageIO 容错解码为缺了一部分的图，照常显示并进内存缓存；传输中断由 URLSession 报错，不会进入解码。
 - 收藏夹列表在 Cookie 失效时不报 -101，而是退化为访客视角（`data` 为 null 或只剩公开夹）。自己视角下没有默认

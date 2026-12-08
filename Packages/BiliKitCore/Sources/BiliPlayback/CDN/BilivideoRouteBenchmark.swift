@@ -378,11 +378,9 @@ public actor BilivideoRouteBenchmark {
     }
 
     private func serverBilivideoURL(for template: MediaRepresentation) throws -> URL {
-        guard
-            let url = template.urlCandidates.first(where: {
-                PlaybackSourceClassifier.category(for: $0) == .bilivideo
-            })
-        else { throw BilivideoRouteBenchmarkError.incompleteCandidatePool }
+        guard let url = PlaybackSourceClassifier.routeTemplate(in: template.urlCandidates) else {
+            throw BilivideoRouteBenchmarkError.incompleteCandidatePool
+        }
         return url
     }
 

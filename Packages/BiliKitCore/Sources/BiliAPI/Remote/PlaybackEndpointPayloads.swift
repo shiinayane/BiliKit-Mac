@@ -138,7 +138,7 @@ enum DURLPayloadSelection: Decodable, Sendable {
 struct DURLPayload: Decodable, Sendable {
     let length: Int64
     let size: Int64
-    /// 主地址与 `backup_url` 在映射时逐个经 `BiliMediaCDNURLPolicy` 复核并去重，不合规的丢弃，
+    /// 主地址与 `backup_url` 在映射时逐个经 `PlaybackMediaURLMapping` 复核并去重，不合规的丢弃，
     /// 全部不合规时失败（见 SECURITY-MODEL §4）。
     let url: String?
     let backupURLs: [String]
@@ -170,8 +170,7 @@ struct DURLPayload: Decodable, Sendable {
         var seen = Set<URL>()
         let candidates = ([url].compactMap { $0 } + backupURLs).compactMap {
             raw -> URL? in
-            guard let candidate = URL(string: raw),
-                BiliMediaCDNURLPolicy().allows(candidate),
+            guard let candidate = PlaybackMediaURLMapping.url(from: raw),
                 seen.insert(candidate).inserted
             else { return nil }
             return candidate
@@ -355,7 +354,7 @@ struct DASHRepresentationPayload: Decodable, Sendable {
     let width: Int?
     let height: Int?
     let frameRate: String?
-    /// `base_url` 与 `backup_url` 在映射时逐个经 `BiliMediaCDNURLPolicy` 复核并去重，
+    /// `base_url` 与 `backup_url` 在映射时逐个经 `PlaybackMediaURLMapping` 复核并去重，
     /// 全部不合规时失败（见 SECURITY-MODEL §4）。
     let baseURL: String
     let backupURLs: [String]
@@ -412,7 +411,7 @@ struct DASHRepresentationPayload: Decodable, Sendable {
     func model(kind: MediaKind) throws -> MediaRepresentation {
         var seen = Set<URL>()
         let urls = ([baseURL] + backupURLs)
-            .compactMap(Self.validMediaURL)
+            .compactMap(PlaybackMediaURLMapping.url(from:))
             .filter { seen.insert($0).inserted }
         guard let primaryURL = urls.first else {
             throw BiliAPIError.invalidMediaData
@@ -448,14 +447,18 @@ struct DASHRepresentationPayload: Decodable, Sendable {
             segmentBase: try segmentBase.model()
         )
     }
+}
 
-    private static func validMediaURL(_ value: String) -> URL? {
-        guard let url = URL(string: value),
-            BiliMediaCDNURLPolicy().allows(url)
-        else {
-            return nil
-        }
-        return url
+/// playurl 里一个媒体地址的映射：DASH 与 progressive 共用。
+///
+/// 过 `BiliMediaCDNURLPolicy` 的地址原样保留；策略不收的 MCDN P2P 节点（多为 4483 端口）不直连，改成
+/// proxy-tf 代理地址，包装结果再过一次策略；其余丢弃。见 SECURITY-MODEL §4。
+enum PlaybackMediaURLMapping {
+    static func url(from raw: String) -> URL? {
+        guard let url = URL(string: raw) else { return nil }
+        let policy = BiliMediaCDNURLPolicy()
+        if policy.allows(url) { return url }
+        return BiliMCDNNode.proxiedURL(for: url).flatMap { policy.allows($0) ? $0 : nil }
     }
 }
 

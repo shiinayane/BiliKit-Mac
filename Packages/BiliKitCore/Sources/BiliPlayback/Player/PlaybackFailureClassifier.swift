@@ -64,9 +64,10 @@ enum PlaybackFailureClassifier {
 
     static func sourceKind(for url: URL) -> Diagnostic.SourceKind {
         guard let host = url.host?.lowercased() else { return .other }
-        if host.hasSuffix(".mcdn.bilivideo.cn") || host.hasSuffix(".mcdn.bilivideo.com")
-            || host == "szbdyd.com" || host.hasSuffix(".szbdyd.com")
-        {
+        if BiliMCDNNode.isProxied(url) {
+            return .mcdnProxy
+        }
+        if BiliMCDNNode.isNode(url) {
             return .pcdn
         }
         if PlaybackDispatchOrdering.isDispatch(url) {
