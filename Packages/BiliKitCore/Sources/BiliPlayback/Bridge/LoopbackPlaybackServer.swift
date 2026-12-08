@@ -4,6 +4,8 @@ import Foundation
 import Synchronization
 
 private struct LoopbackResponseAlreadyStartedError: Error {}
+/// 上游响应已通过校验，但 progressive 资源已被别的连接固定到另一个地址；还没有向 AVPlayer 发送任何字节。
+private struct LoopbackSourceSupersededError: Error {}
 
 /// 向 AVPlayer 暴露最小、会话隔离的 HTTP/1.1 HLS/Range surface。
 ///
@@ -409,9 +411,7 @@ public final class LoopbackPlaybackServer: Sendable {
                     with: resource,
                     on: connection
                 )
-            } catch is CancellationError {
-                connection.cancel()
-            } catch is LoopbackResponseAlreadyStartedError {
+            } catch is CancellationError, is LoopbackResponseAlreadyStartedError {
                 connection.cancel()
             } catch {
                 self.sendStatus(502, reason: "Bad Gateway", on: connection)
@@ -542,18 +542,23 @@ public final class LoopbackPlaybackServer: Sendable {
                 sendStatus(400, reason: "Range Required", on: connection)
                 return
             }
-            // progressive 保留 AVPlayer 原始的单一 Range 头。
-            try await streamRange(
-                requestedRange,
-                rangeHeader: requestedRangeHeader,
-                of: resource,
-                sources: progressive.eligibleSources,
-                headers: progressive.headers,
-                allowedUpstreamContentTypes: progressive.allowedUpstreamContentTypes,
-                requiresUpstreamContentLength: true,
-                selectSource: progressive.select(candidate:resolved:),
-                on: connection
-            )
+            // progressive 保留 AVPlayer 原始的单一 Range 头。固定来源前同时发出的 Range 可能被重定向到
+            // 不同节点，落选的那个按已固定的来源重放一次，而不是断开让 AVPlayer 报错。
+            for attempt in 0..<2 {
+                do {
+                    return try await streamRange(
+                        requestedRange,
+                        rangeHeader: requestedRangeHeader,
+                        of: resource,
+                        sources: progressive.eligibleSources,
+                        headers: progressive.headers,
+                        allowedUpstreamContentTypes: progressive.allowedUpstreamContentTypes,
+                        requiresUpstreamContentLength: true,
+                        selectSource: progressive.select(candidate:resolved:),
+                        on: connection
+                    )
+                } catch is LoopbackSourceSupersededError where attempt == 0 {}
+            }
         case .generated:
             preconditionFailure("Generated resource was not resolved")
         }
@@ -627,7 +632,8 @@ public final class LoopbackPlaybackServer: Sendable {
                 return
             } catch is CancellationError {
                 // 来源被别的连接选定而放弃的候选不是卡住。
-                if !responseStarted.value, !sourceRejected.value {
+                if sourceRejected.value { throw LoopbackSourceSupersededError() }
+                if !responseStarted.value {
                     upstreamFailures.recordCancellation(
                         from: sourceURL,
                         waited: ContinuousClock.now - requestStart

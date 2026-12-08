@@ -274,7 +274,7 @@ extension AVPlayerEngineSuites {
             ).representation
             var media = fixture.media
             media[node] = audioData
-            let transport = FixtureRangeTransport(media: media, redirects: [dispatch: node])
+            let transport = FixtureRangeTransport(media: media, redirects: [dispatch: [node]])
             let engine = makeFixtureEngine(bridge: makeFixtureBridge(transport))
             engine.player.isMuted = true
             defer { engine.stop() }

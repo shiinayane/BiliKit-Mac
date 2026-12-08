@@ -87,7 +87,7 @@ struct LoopbackProgressiveStreamingTests {
         let node = URL(string: "https://node.mcdn.fixture.bilivideo.com/video.mp4")!
         let streamer = FixtureRangeTransport(
             media: [node: Data([0, 1, 2, 3])],
-            redirects: [candidate: node]
+            redirects: [candidate: [node]]
         )
         let server = LoopbackPlaybackServer(rangeStreamer: streamer)
         try await server.start()
@@ -108,6 +108,65 @@ struct LoopbackProgressiveStreamingTests {
         _ = try await request(localURL, range: "bytes=2-3")
 
         #expect(await streamer.requests.map(\.url) == [candidate, node, node])
+        #expect(server.upstreamFailures.recent.isEmpty)
+    }
+
+    /// 固定来源之前同时发出的两个 Range 被重定向到不同节点时，后到的那个改从已固定的节点取，不断开连接。
+    @Test
+    func concurrentRangesRedirectedApartBothServeFromPinnedNode() async throws {
+        let candidate = URL(string: "https://upos-sz-302fixture.fixture.bilivideo.com/video.mp4")!
+        let nodeA = URL(string: "https://a.mcdn.fixture.bilivideo.com/video.mp4")!
+        let nodeB = URL(string: "https://b.mcdn.fixture.bilivideo.com/video.mp4")!
+        let media = Data([0, 1, 2, 3])
+        let streamer = FixtureRangeTransport(
+            media: [nodeA: media, nodeB: media],
+            redirects: [candidate: [nodeA, nodeB]],
+            heldResponseLimit: 2
+        )
+        let server = LoopbackPlaybackServer(rangeStreamer: streamer)
+        try await server.start()
+        defer { server.stop() }
+        let localURL = try server.register(
+            .progressive(
+                try LoopbackProgressiveResource(
+                    candidateURLs: [candidate],
+                    contentLength: 4,
+                    contentType: "video/mp4",
+                    allowsOctetStreamWithContainerEvidence: false
+                )
+            ),
+            at: "progressive/media.mp4"
+        )
+
+        // 用原始连接而不是 URLSession：URLSession 会把没有响应就关闭的连接自动重发一次，掩盖断开。
+        let port = try #require(localURL.port)
+        var clients: [RawLoopbackClient] = []
+        for range in ["bytes=0-1", "bytes=2-3"] {
+            let client = try RawLoopbackClient(port: port)
+            try await client.connect()
+            try await client.send(
+                Data(
+                    ("GET \(localURL.path) HTTP/1.1\r\nHost: 127.0.0.1:\(port)\r\n"
+                        + "Range: \(range)\r\n\r\n").utf8
+                )
+            )
+            clients.append(client)
+        }
+        // 两个请求都已跟随到各自的节点、还没有固定来源时再放行响应头。
+        await streamer.waitForHeldResponses(2)
+        await streamer.releaseHeldResponses()
+        let head = await clients[0].receiveUntilClosed()
+        let tail = await clients[1].receiveUntilClosed()
+
+        #expect(head.starts(with: Data("HTTP/1.1 206".utf8)))
+        #expect(head.suffix(2) == Data([0, 1]))
+        #expect(tail.starts(with: Data("HTTP/1.1 206".utf8)))
+        #expect(tail.suffix(2) == Data([2, 3]))
+        // 两次经候选跟随，加上后到的请求改发固定节点的一次。
+        let urls = await streamer.requests.map(\.url)
+        #expect(urls.count == 5)
+        #expect(urls.filter { $0 == candidate }.count == 2)
+        #expect(urls.last == nodeA || urls.last == nodeB)
         #expect(server.upstreamFailures.recent.isEmpty)
     }
 

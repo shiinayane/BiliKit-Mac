@@ -91,7 +91,7 @@ public final class LoopbackProgressiveResource: Sendable, Equatable {
     /// 由 server 在上游响应头通过验证、向 AVPlayer 发出 206 之前调用；`resolved` 是实际回了 206 的地址。
     ///
     /// 首个调用胜出，`resolved` 固定给后续 Range，之后只有同一地址返回 true；返回 false 时 server
-    /// 取消本次响应。`resolved` 可能来自重定向，固定前再过一次媒体来源策略，见 SECURITY-MODEL §4。
+    /// 放弃这个上游响应，改向已固定的地址重放一次同一 Range。`resolved` 可能来自重定向，固定前再过一次媒体来源策略，见 SECURITY-MODEL §4。
     func select(candidate: URL, resolved: URL) -> Bool {
         selectedSourceURL.withLock { selectedSourceURL in
             if let selectedSourceURL {
