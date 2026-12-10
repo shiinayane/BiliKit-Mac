@@ -423,8 +423,8 @@ actor FixtureRangeTransport: HTTPRangeStreaming {
 
     /// 与真实 streamer 一样先确认完整长度再放行响应头，并把正文分两个 chunk 交给下游。
     ///
-    /// `redirects` 里的地址回 302，目标按列表轮流取：调用方要求跟随且目标过媒体来源策略时跟一跳，响应报告
-    /// 目标地址；否则与真实 streamer 一样以带目标的 `.redirected` 失败。跳数上限与逐跳校验由 BiliNetworking
+    /// `redirects` 里的地址回 302，目标按列表轮流取：调用方要求跟随且 `connectableURL` 给出地址时跟一跳，响应报告
+    /// 实际请求的地址；否则与真实 streamer 一样以带目标的 `.redirected` 失败。跳数上限与逐跳校验由 BiliNetworking
     /// 的测试固定。
     func stream(
         from url: URL,
@@ -445,11 +445,13 @@ actor FixtureRangeTransport: HTTPRangeStreaming {
             let turn = redirectTurns[url, default: 0]
             redirectTurns[url] = turn + 1
             let target = targets[turn % targets.count]
-            guard followsMediaRedirects, BiliMediaCDNURLPolicy().allows(target) else {
+            guard followsMediaRedirects,
+                let hop = BiliMediaCDNURLPolicy().connectableURL(for: target)
+            else {
                 throw HTTPRangeResponseError.redirected(statusCode: 302, location: target)
             }
             return try await stream(
-                from: target,
+                from: hop,
                 rangeHeader: rangeHeader,
                 expectedRange: expectedRange,
                 expectedCompleteLength: expectedCompleteLength,

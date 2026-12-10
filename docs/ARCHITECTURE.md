@@ -118,7 +118,8 @@ BiliNetworking 不依赖任何 Bili 模块
 `BiliPlayback` 在进程内起一个最小 HTTP/1.1 server，只绑定 `127.0.0.1`、系统分配端口、随机
 session path，提供内存中生成的 master／media playlist，并把 AVPlayer 的 Range 转发到 CDN。
 
-- SIDX 成功的地址（候选重定向时是跟随到的最后一跳）成为该 representation 的唯一远端来源，后续 init、media
+- SIDX 成功的地址（候选重定向时是跟随到的最后一跳，不能直连的 MCDN 节点是包着它的 proxy-tf 地址；目标规则见
+  SECURITY-MODEL §4）成为该 representation 的唯一远端来源，后续 init、media
   与 Range 只发往它、不再跟随重定向，不跨来源拼字节；
   正文逐 chunk 流式转发，不整段缓存。唯一改写字节的地方是全景声组的 init（见下面的音频组），它也只读自
   同一来源。上游响应必须通过状态码、`Content-Range` 与长度校验；取消不触发
@@ -680,11 +681,12 @@ load 只读一次，只调整视频候选。实验镜像只替换原始 bilivide
 服务端顺序。测速仅在已登录用户显式点击后运行，样本与路线严格串行、流量有硬上限、结果只存在于当前
 Settings 窗口，从不自动改选。
 
-MCDN 调度地址（`upos-*-302*` 主机或 `os=mcdn`）只回 302 转到 P2P 节点，多一次往返，转去的节点也可能不过媒体
-来源策略；P2P 节点（`*.mcdn.bilivideo.cn`／`.com`、`szbdyd.com`）是第三方机器，常常卡住；来源策略不收的节点在
-DTO 映射时已换成 proxy-tf 代理地址（见 SECURITY-MODEL §4），更慢。所以每个 DASH representation（含音频）读 SIDX
-前，在线路偏好之后依次把 P2P 节点、代理地址与调度地址按原序排到候选末尾；没有普通地址时，先插入一个把调度地址或节点（含代理包着的
-节点）的 `/upgcxcode/` 源站路径换到固定镜像的地址，换了 host 仍是调度地址（签名覆盖 `os`）时不插。服务端候选一个不丢，
+MCDN 调度地址（`upos-*-302*` 主机或 `os=mcdn`）只回 302 转到 P2P 节点，多一次往返，转去的节点不能直连时还要
+经 proxy-tf；P2P 节点（`*.mcdn.bilivideo.cn`／`.com`／`.net`、`szbdyd.com`、IP 主机上的 `/v<数字>/resource`）是第三方
+机器，常常卡住；不能直连的节点在 DTO 映射时已换成 proxy-tf 代理地址（见 SECURITY-MODEL §4），更慢；接口直接给出的
+陌生主机能直连，但不在 B 站主机族里。所以每个 DASH representation（含音频）读 SIDX 前，在线路偏好之后排成：B 站主机族的
+普通地址、陌生主机、P2P 节点、代理地址、调度地址，各组按原序；没有 B 站主机族的普通地址时，先插入一个把调度地址或节点
+（含代理包着的节点）的 `/upgcxcode/` 源站路径换到固定镜像的地址，换了 host 仍是调度地址（签名覆盖 `os`）时不插。服务端候选一个不丢，
 DASH 只在 `RepresentationIndexLoader` 做一次，progressive 在 bridge 构造资源时做一次。手动线路与测速的镜像模板
 不取 P2P 节点与代理地址（它们的路径换到镜像上无效），测速样本筛选按同一规则。
 

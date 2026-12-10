@@ -248,8 +248,8 @@ extension AVPlayerEngineSuites {
             #expect(!requestedURLs.contains(dispatch))
         }
 
-        /// 只有 `os=mcdn` 调度地址的默认音轨跟随一跳重定向到来源策略允许的节点，之后的 Range 只发往那个节点，
-        /// 不再经过调度地址（同一路媒体的字节不来自两个节点）。
+        /// 只有 `os=mcdn` 调度地址的默认音轨跟随一跳重定向到 bilivideo 之外的第三方 CDN，之后的 Range 只发往
+        /// 那个地址，不再经过调度地址（同一路媒体的字节不来自两个节点）。
         @Test
         @MainActor
         func redirectedAudioPinsResolvedNodeForLaterRanges() async throws {
@@ -262,7 +262,7 @@ extension AVPlayerEngineSuites {
                 )
             )
             let node = try #require(
-                URL(string: "https://node.mcdn.fixture.bilivideo.com/upgcxcode/a.m4s?upsig=fixture")
+                URL(string: "https://edge.cdn.example/upgcxcode/a.m4s?upsig=fixture")
             )
             let audio = try makeFixtureTrack(
                 id: 30_280,

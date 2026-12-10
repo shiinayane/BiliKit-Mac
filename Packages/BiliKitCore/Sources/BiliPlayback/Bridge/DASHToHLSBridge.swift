@@ -209,7 +209,7 @@ public struct DASHToHLSBridge: Sendable {
             [$0.representation] + $0.additionalRepresentations
         }
         for representation in videos + hdrVideos + audioRepresentations
-        where !representation.urlCandidates.allSatisfy(mediaURLPolicy.allows) {
+        where !representation.urlCandidates.allSatisfy(mediaURLPolicy.allowsSource) {
             throw DASHToHLSBridgeError.disallowedMediaSource(
                 representationID: representation.id
             )

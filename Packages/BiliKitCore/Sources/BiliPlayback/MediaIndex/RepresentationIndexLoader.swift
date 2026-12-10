@@ -56,7 +56,7 @@ public struct RepresentationIndexLoader: Sendable {
             from: PlaybackDispatchOrdering.ordered(representation.urlCandidates),
             range: range,
             headers: headers,
-            // 候选可以重定向到媒体来源策略允许的节点；跟随后的最后一跳成为这个 representation 的唯一来源。
+            // 候选可以重定向到第三方 CDN 或节点；跟随后的最后一跳成为这个 representation 的唯一来源。
             followsMediaRedirects: true,
             // 正文解析不出 SIDX 的候选按失败处理，换下一个候选。
             validateBody: { data in

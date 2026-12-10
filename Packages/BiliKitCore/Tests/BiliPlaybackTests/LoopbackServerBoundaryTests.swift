@@ -13,7 +13,7 @@ private typealias Comment = Testing.Comment
 /// loopback server 只服务 session token 与 Host 都对得上的本机请求，连接与上游请求都有界。
 ///
 /// 对应 SECURITY-MODEL §5：独立进程视角的 Host／token／路径拒绝与畸形请求、请求目标解析、空闲与响应阶段的连接上限、
-/// 远端资源的来源白名单与固定来源、GET／HEAD 的 Range 语义、远端 Range 错误不发上游请求，以及停止时取消上游请求。
+/// 远端资源的来源复核与固定来源、GET／HEAD 的 Range 语义、远端 Range 错误不发上游请求，以及停止时取消上游请求。
 @Suite(.serialized, .timeLimit(.minutes(2)))
 struct LoopbackServerBoundaryTests {
     @Test
@@ -240,11 +240,17 @@ struct LoopbackServerBoundaryTests {
         #expect(await transport.startedBlockedRequestCount == limit)
     }
 
-    @Test
-    func remoteResourceRejectsSourceOutsideMediaAllowlist() throws {
+    /// 固定来源可能是跟随到的第三方 CDN，所以只按公共 HTTPS 基线复核：明文、IP literal 与非 443 端口仍拒绝。
+    @Test(arguments: [
+        "http://upos.fixture.bilivideo.com/media.mp4",
+        "https://203.0.113.7/media.mp4",
+        "https://edge.cdn.example:4483/media.mp4"
+    ])
+    func remoteResourceRejectsSourceOutsidePublicHTTPS(source: String) throws {
+        let sourceURL = try #require(URL(string: source))
         #expect(throws: LoopbackPlaybackServerError.invalidRemoteSource) {
             try LoopbackRemoteResource(
-                sourceURL: URL(string: "https://example.com/media.mp4")!,
+                sourceURL: sourceURL,
                 contentLength: 4,
                 contentType: "video/mp4"
             )

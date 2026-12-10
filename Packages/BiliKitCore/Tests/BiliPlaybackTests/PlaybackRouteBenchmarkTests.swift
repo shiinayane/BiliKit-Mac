@@ -135,8 +135,9 @@ struct PlaybackRouteBenchmarkTests {
         #expect(Set(result.urlCandidates) == Set(original.urlCandidates))
     }
 
-    /// P2P 节点、proxy-tf 代理地址与调度地址依次按原序排到最后、不丢弃；没有普通地址时，能换成普通镜像的那条先插一个
-    /// 镜像地址（签名逐字保留），换了 host 仍是调度地址（`os=mcdn` 在签名里，不能去掉）时不插。
+    /// B 站主机族的普通地址在前、陌生的第三方主机其次，P2P 节点、proxy-tf 代理地址与调度地址依次按原序排到最后、
+    /// 不丢弃；没有 B 站主机族的普通地址时，能换成普通镜像的那条先插一个镜像地址（签名逐字保留，排在陌生主机之前），
+    /// 换了 host 仍是调度地址（`os=mcdn` 在签名里，不能去掉）时不插。
     @Test(
         arguments: [
             (
@@ -209,6 +210,27 @@ struct PlaybackRouteBenchmarkTests {
             (
                 ["https://upos-sz-mirrorhw.bilivideo.com/upgcxcode/v.m4s?os=bcache&upsig=b"],
                 ["https://upos-sz-mirrorhw.bilivideo.com/upgcxcode/v.m4s?os=bcache&upsig=b"]
+            ),
+            (
+                [
+                    "https://edge.cdn.example/upgcxcode/v.m4s?upsig=e",
+                    "https://upos-sz-mirrorhw.bilivideo.com/upgcxcode/v.m4s?os=bcache&upsig=b"
+                ],
+                [
+                    "https://upos-sz-mirrorhw.bilivideo.com/upgcxcode/v.m4s?os=bcache&upsig=b",
+                    "https://edge.cdn.example/upgcxcode/v.m4s?upsig=e"
+                ]
+            ),
+            (
+                [
+                    "https://edge.cdn.example/upgcxcode/v.m4s?upsig=e",
+                    "https://upos-sz-302fixture.bilivideo.com/upgcxcode/v.m4s?os=upos&upsig=a"
+                ],
+                [
+                    "https://upos-sz-mirrorali.bilivideo.com/upgcxcode/v.m4s?os=upos&upsig=a",
+                    "https://edge.cdn.example/upgcxcode/v.m4s?upsig=e",
+                    "https://upos-sz-302fixture.bilivideo.com/upgcxcode/v.m4s?os=upos&upsig=a"
+                ]
             )
         ] as [([String], [String])]
     )

@@ -451,14 +451,11 @@ struct DASHRepresentationPayload: Decodable, Sendable {
 
 /// playurl 里一个媒体地址的映射：DASH 与 progressive 共用。
 ///
-/// 过 `BiliMediaCDNURLPolicy` 的地址原样保留；策略不收的 MCDN P2P 节点（多为 4483 端口）不直连，改成
-/// proxy-tf 代理地址，包装结果再过一次策略；其余丢弃。见 SECURITY-MODEL §4。
+/// 按 `BiliMediaCDNURLPolicy.connectableURL` 取实际请求的地址：能直连的原样保留（不限域名），不能直连的 MCDN
+/// 节点改成 proxy-tf 代理地址，其余丢弃。见 SECURITY-MODEL §4。
 enum PlaybackMediaURLMapping {
     static func url(from raw: String) -> URL? {
-        guard let url = URL(string: raw) else { return nil }
-        let policy = BiliMediaCDNURLPolicy()
-        if policy.allows(url) { return url }
-        return BiliMCDNNode.proxiedURL(for: url).flatMap { policy.allows($0) ? $0 : nil }
+        URL(string: raw).flatMap(BiliMediaCDNURLPolicy().connectableURL(for:))
     }
 }
 
