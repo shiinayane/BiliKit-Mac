@@ -143,7 +143,7 @@ public final class VideoViewModel: AccountRevalidationParticipant {
     /// 最近一次成功取得的名片；离开播放（reset）时清空。
     @ObservationIgnored private var lastUploaderProfile: (ownerID: Int64, profile: UploaderProfile)?
     @ObservationIgnored private var playbackFailureTask: Task<Void, Never>?
-    @ObservationIgnored private var playbackSourceExpiryTask: Task<Void, Never>?
+    @ObservationIgnored private var playbackSourceRefreshTask: Task<Void, Never>?
     @ObservationIgnored private var playbackAuthenticationTask: Task<Void, Never>?
     @ObservationIgnored private let resumeActionTask = LatestTask()
     @ObservationIgnored private(set) var playbackIntent: PlaybackLoadIntent?
@@ -177,11 +177,11 @@ public final class VideoViewModel: AccountRevalidationParticipant {
                 self?.handlePlaybackFailure(event)
             }
         }
-        let sourceExpiries = playback.playbackSourceExpiryEvents()
-        playbackSourceExpiryTask = Task { [weak self] in
-            for await event in sourceExpiries {
+        let sourceRefreshes = playback.playbackSourceRefreshEvents()
+        playbackSourceRefreshTask = Task { [weak self] in
+            for await event in sourceRefreshes {
                 guard !Task.isCancelled else { return }
-                self?.handlePlaybackSourceExpiry(event)
+                self?.handlePlaybackSourceRefresh(event)
             }
         }
         // 播放附带的账户读取（字幕目录）发现凭据失效：不影响播放，只请求窗口复核。
@@ -195,7 +195,7 @@ public final class VideoViewModel: AccountRevalidationParticipant {
 
     deinit {
         playbackFailureTask?.cancel()
-        playbackSourceExpiryTask?.cancel()
+        playbackSourceRefreshTask?.cancel()
         playbackAuthenticationTask?.cancel()
     }
 

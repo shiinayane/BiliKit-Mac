@@ -26,11 +26,11 @@ final class PlayerStub: PlaybackControlling {
     private let failsFirstLoadUntilStopped: Bool
     private let holdsRefreshes: Bool
     private let failures = AsyncBroadcast<PlaybackFailureEvent>()
-    private let sourceExpiries = AsyncBroadcast<PlaybackSourceExpiryEvent>()
+    private let sourceRefreshes = AsyncBroadcast<PlaybackSourceRefreshEvent>()
     private var failureRequestCount = 0
     private var failureRequestWaiters = CountWaiters()
-    private var sourceExpiryRequestCount = 0
-    private var sourceExpiryRequestWaiters = CountWaiters()
+    private var sourceRefreshRequestCount = 0
+    private var sourceRefreshRequestWaiters = CountWaiters()
     private var refreshWaiters = CountWaiters()
     private var heldRefresh: CheckedContinuation<Void, Never>?
     private(set) var refreshedPlaybacks: [VideoPlayback] = []
@@ -83,11 +83,11 @@ final class PlayerStub: PlaybackControlling {
         return AsyncStream(unfolding: { await subscription.next() })
     }
 
-    func playbackSourceExpiryEvents() -> AsyncStream<PlaybackSourceExpiryEvent> {
+    func playbackSourceRefreshEvents() -> AsyncStream<PlaybackSourceRefreshEvent> {
         let subscription = CountingEventSubscription(
-            sourceExpiries.subscribe(startingWith: nil)
+            sourceRefreshes.subscribe(startingWith: nil)
         ) { [weak self] in
-            self?.recordSourceExpiryRequest()
+            self?.recordSourceRefreshRequest()
         }
         return AsyncStream(unfolding: { await subscription.next() })
     }
@@ -97,9 +97,9 @@ final class PlayerStub: PlaybackControlling {
         failureRequestWaiters.resume(reaching: failureRequestCount)
     }
 
-    private func recordSourceExpiryRequest() {
-        sourceExpiryRequestCount += 1
-        sourceExpiryRequestWaiters.resume(reaching: sourceExpiryRequestCount)
+    private func recordSourceRefreshRequest() {
+        sourceRefreshRequestCount += 1
+        sourceRefreshRequestWaiters.resume(reaching: sourceRefreshRequestCount)
     }
 
     func refreshSource(
@@ -199,28 +199,33 @@ final class PlayerStub: PlaybackControlling {
         failures.yield(event)
     }
 
-    /// 以该 identity 最近一次 load 的 intent 发布换源请求。
-    func expireSource(_ identity: PlaybackItemIdentity, at positionSeconds: Double) {
+    /// 以该 identity 最近一次 load 的 intent 发布换源请求；`failureDiagnostic` 非 nil 时模拟播放中失败引起的换源。
+    func requestSourceRefresh(
+        _ identity: PlaybackItemIdentity,
+        at positionSeconds: Double,
+        failureDiagnostic: PlaybackFailureDiagnostic? = nil
+    ) {
         guard let index = loadedIdentities.lastIndex(of: identity) else { return }
-        publishSourceExpiry(
-            PlaybackSourceExpiryEvent(
+        publishSourceRefresh(
+            PlaybackSourceRefreshEvent(
                 identity: identity,
                 intent: loadedIntents[index],
-                positionSeconds: positionSeconds
+                positionSeconds: positionSeconds,
+                failureDiagnostic: failureDiagnostic
             )
         )
     }
 
-    func publishSourceExpiry(_ event: PlaybackSourceExpiryEvent) {
-        sourceExpiries.yield(event)
+    func publishSourceRefresh(_ event: PlaybackSourceRefreshEvent) {
+        sourceRefreshes.yield(event)
     }
 
-    func waitForSourceExpiryRequestCount(_ expectedCount: Int) async {
+    func waitForSourceRefreshRequestCount(_ expectedCount: Int) async {
         await withCheckedContinuation {
-            sourceExpiryRequestWaiters.add(
+            sourceRefreshRequestWaiters.add(
                 $0,
                 until: expectedCount,
-                current: sourceExpiryRequestCount
+                current: sourceRefreshRequestCount
             )
         }
     }

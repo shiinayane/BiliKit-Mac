@@ -108,7 +108,7 @@ struct VideoViewModelResumeTests {
         await waitUntilSettled(model)
         let identity = try #require(model.presentedPlaybackIdentity)
 
-        player.expireSource(identity, at: 75.8)
+        player.requestSourceRefresh(identity, at: 75.8)
         await player.waitForStopCallCount(1)
 
         guard case .failedPage(_, let targetPage, .content(.unavailable)) = model.state else {

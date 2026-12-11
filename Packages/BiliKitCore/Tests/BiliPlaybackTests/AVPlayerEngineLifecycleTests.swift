@@ -16,8 +16,8 @@ extension AVPlayerEngineSuites {
     /// 固定引擎生命周期契约：时间线随播放、倍速、seek、替换与停止发布，就绪后的失败通知去重并带上播放器错误链的
     /// 诊断，
     /// 每次 `playbackFailureEvents()` 是独立订阅、取消其中一个不影响其他订阅，progressive item 就绪时
-    /// 带有效的正向结束时间，替换 load 取消旧媒体请求，替换与释放停止此前所有 loopback 会话；地址过期后
-    /// 播放中的失败与拖动改为请求换源，换源在原处接续且每个 item 只兜底一次。
+    /// 带有效的正向结束时间，替换 load 取消旧媒体请求，替换与释放停止此前所有 loopback 会话；播放中的失败与地址
+    /// 过期后的拖动改为请求换源，换源在原处接续，失败引起的换源每次加载只有一次。
     @Suite(.serialized, .timeLimit(.minutes(2)))
     struct AVPlayerEngineLifecycleTests {
         @Test
@@ -194,7 +194,15 @@ extension AVPlayerEngineSuites {
                 ),
                 identity: identity
             )
-            let item = try #require(engine.player.currentItem)
+            let item = try await spendFailureRefresh(
+                of: engine,
+                media: .dash(
+                    PlaybackManifest(
+                        videoRepresentations: [fixture.video],
+                        audioTracks: [.original(representations: [fixture.audio])]
+                    )
+                )
+            )
 
             let playerError = NSError(
                 domain: AVFoundationErrorDomain,
@@ -259,7 +267,15 @@ extension AVPlayerEngineSuites {
                 ),
                 identity: identity
             )
-            let item = try #require(engine.player.currentItem)
+            let item = try await spendFailureRefresh(
+                of: engine,
+                media: .dash(
+                    PlaybackManifest(
+                        videoRepresentations: [fixture.video],
+                        audioTracks: [.original(representations: [fixture.audio])]
+                    )
+                )
+            )
             NotificationCenter.default.post(
                 name: AVPlayerItem.failedToPlayToEndTimeNotification,
                 object: item
@@ -269,23 +285,25 @@ extension AVPlayerEngineSuites {
             #expect(await second.next()?.identity == identity)
         }
 
-        /// 地址过期后的播放中失败先换源，换源后的 item 再失败才报告失败。
+        /// 播放中失败先换源，换源后的 item 再失败才报告失败；地址已过期与未过期都一样。
         ///
-        /// 第一次失败不发失败事件、不释放 item、时间线不写 failed，换源后的 item 继续播放。换源得到的地址一就绪就在余量内（本机时钟偏快），它再失败就按原来的失败路径报告，不再换源。
-        @Test
+        /// 第一次失败不发失败事件、不释放 item、时间线不写 failed，换源后的 item 继续播放。换源后的 item 再失败按原来的
+        /// 失败路径报告，不再换源：地址未过期时这次加载已因失败换过源；已过期时换源得到的地址一就绪就在余量内（本机
+        /// 时钟偏快），也不再按过期检查。
+        @Test(arguments: [-60, 2 * 60 * 60] as [TimeInterval])
         @MainActor
-        func expiredSourceFailureRefreshesOnceThenReportsFailure() async throws {
-            let fixture = try makeFourSecondMedia(host: "expired-failure.fixture.bilivideo.com")
+        func playbackFailureRefreshesOnceThenReportsFailure(expiresIn: TimeInterval) async throws {
+            let fixture = try makeFourSecondMedia(host: "playing-failure.fixture.bilivideo.com")
             let engine = makeFixtureEngine(
                 bridge: makeFixtureBridge(FixtureRangeTransport(media: fixture.media))
             )
             engine.player.isMuted = true
             defer { engine.stop() }
-            var expiries = engine.playbackSourceExpiryEvents().makeAsyncIterator()
+            var refreshes = engine.playbackSourceRefreshEvents().makeAsyncIterator()
             var failures = engine.playbackFailureEvents().makeAsyncIterator()
-            let identity = PlaybackItemIdentity(bvid: "BV1ExpiredFailure", cid: 900_030)
+            let identity = PlaybackItemIdentity(bvid: "BV1PlayingFailure", cid: 900_030)
             let intent = PlaybackLoadIntent()
-            let expiredPlayback = VideoPlayback(
+            let playback = VideoPlayback(
                 media: .dash(
                     PlaybackManifest(
                         videoRepresentations: [fixture.video],
@@ -293,11 +311,11 @@ extension AVPlayerEngineSuites {
                     )
                 ),
                 mediaHeaders: [:],
-                mediaExpiresAt: Date(timeIntervalSinceNow: -60)
+                mediaExpiresAt: Date(timeIntervalSinceNow: expiresIn)
             )
 
             try await engine.load(
-                expiredPlayback,
+                playback,
                 identity: identity,
                 intent: intent,
                 startPositionSeconds: nil
@@ -306,21 +324,21 @@ extension AVPlayerEngineSuites {
                 await engine.beginPlayback(identity: identity, intent: intent)
                     == .startedAtBeginning
             )
-            let expiredItem = try #require(engine.player.currentItem)
+            let failedItem = try #require(engine.player.currentItem)
             NotificationCenter.default.post(
                 name: AVPlayerItem.failedToPlayToEndTimeNotification,
-                object: expiredItem
+                object: failedItem
             )
-            let expiry = await expiries.next()
+            let refresh = await refreshes.next()
 
-            #expect(expiry?.identity == identity)
-            #expect(expiry?.intent == intent)
-            #expect(engine.player.currentItem === expiredItem)
+            #expect(refresh?.identity == identity)
+            #expect(refresh?.intent == intent)
+            #expect(engine.player.currentItem === failedItem)
             #expect(engine.currentTimelineSnapshot.state == .paused)
 
-            try await engine.refreshSource(expiredPlayback, identity: identity, intent: intent)
+            try await engine.refreshSource(playback, identity: identity, intent: intent)
             let refreshedItem = try #require(engine.player.currentItem)
-            #expect(refreshedItem !== expiredItem)
+            #expect(refreshedItem !== failedItem)
             #expect(engine.currentTimelineSnapshot.identity == identity)
             #expect(engine.currentTimelineSnapshot.loadIntent == intent)
             #expect(
@@ -372,7 +390,7 @@ extension AVPlayerEngineSuites {
             )
             engine.player.isMuted = true
             defer { engine.stop() }
-            var expiries = engine.playbackSourceExpiryEvents().makeAsyncIterator()
+            var expiries = engine.playbackSourceRefreshEvents().makeAsyncIterator()
             let identity = PlaybackItemIdentity(bvid: "BV1ExpiredSeek", cid: 900_031)
             let intent = PlaybackLoadIntent()
             let media = PlaybackMedia.dash(
@@ -474,7 +492,7 @@ extension AVPlayerEngineSuites {
             )
             engine.player.isMuted = true
             defer { engine.stop() }
-            var expiries = engine.playbackSourceExpiryEvents().makeAsyncIterator()
+            var expiries = engine.playbackSourceRefreshEvents().makeAsyncIterator()
             let identity = PlaybackItemIdentity(bvid: "BV1ExpiredResume", cid: 900_032)
             let intent = PlaybackLoadIntent()
             let media = PlaybackMedia.dash(
@@ -696,6 +714,34 @@ extension AVPlayerEngineSuites {
             for url in masterURLs {
                 #expect(!(await isServing(url)))
             }
+        }
+
+        /// 让当前 item 播放中失败一次、等到换源请求，再用同一份媒体换源，返回换源后的 item。
+        ///
+        /// 每次加载第一次播放中失败会改为换源；要观察失败事件的用例先用掉这一次。
+        @MainActor
+        private func spendFailureRefresh(
+            of engine: AVPlayerEngine,
+            media: PlaybackMedia
+        ) async throws -> AVPlayerItem {
+            let item = try #require(engine.player.currentItem)
+            let snapshot = engine.currentTimelineSnapshot
+            let identity = try #require(snapshot.identity)
+            let intent = try #require(snapshot.loadIntent)
+            var refreshes = engine.playbackSourceRefreshEvents().makeAsyncIterator()
+            NotificationCenter.default.post(
+                name: AVPlayerItem.failedToPlayToEndTimeNotification,
+                object: item
+            )
+            #expect(await refreshes.next()?.intent == intent)
+            try await engine.refreshSource(
+                VideoPlayback(media: media, mediaHeaders: [:]),
+                identity: identity,
+                intent: intent
+            )
+            let refreshed = try #require(engine.player.currentItem)
+            #expect(refreshed !== item)
+            return refreshed
         }
     }
 }

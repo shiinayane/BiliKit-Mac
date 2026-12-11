@@ -1,7 +1,8 @@
 @preconcurrency import AVFoundation
 import Foundation
 
-/// 当前 item 媒体地址的有效期：继续播放、拖动与播放中失败时据此判断要不要先换源。
+/// 当前 item 媒体地址的有效期：继续播放、拖动与播放中失败时据此判断要不要先换源（地址未过期的播放中失败另见
+/// `AVPlayerEngine.recoverFromSourceFailure`）。
 ///
 /// 由 `AVPlayerEngine` 在 item 就绪时按 `PlaybackRequest.mediaExpiresAt` 建立，release 时换回 `unchecked`。地址带
 /// CDN 签名的 `deadline`（实测约 120 分钟），过期后分段请求被拒，loopback 回 502，item 随之失败。

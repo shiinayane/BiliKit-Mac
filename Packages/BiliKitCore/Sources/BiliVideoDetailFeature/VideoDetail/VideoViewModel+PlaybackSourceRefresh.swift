@@ -1,17 +1,18 @@
 import BiliApplication
 import BiliModels
 
-/// 播放地址过期后的换源：重取当前分 P 的 playurl，交给播放器在原处继续，页面状态一直是 `.ready`。
+/// 播放器请求的换源（地址过期，或播放中失败）：重取当前分 P 的 playurl，交给播放器在原处继续，页面状态一直是
+/// `.ready`。
 ///
 /// 换源跑在 `loadTask` 上，新视频、换分 P、重试与 reset 会一并取消它。它的每个出口要么调用 `refreshSource`，要么
 /// 经 `presentPlaybackFailure` 停下播放器，播放器不会一直停在等换源的状态。
 extension VideoViewModel {
     /// 与失败事件一样先按 identity 与 intent 丢弃旧 item 的事件，同一 intent 已在换源时忽略重复事件。
     ///
-    /// 页面还没就绪（开播前）不能就地换源，按播放失败处理。重取或重建失败时进入 `.failedPage`，重试从事件给出的
+    /// 页面还没就绪（开播前）不能就地换源，按播放失败处理，带上事件里那次失败的诊断。重取或重建失败时进入 `.failedPage`，重试从事件给出的
     /// 位置继续。换源成功后不替换 `presentedContext` 与 `ready` 里的那一项：详情与分 P 不变，充电提示与可跳转时长
     /// 只取决于同一分 P 的媒体时长，新清单不会改变它们。
-    func handlePlaybackSourceExpiry(_ event: PlaybackSourceExpiryEvent) {
+    func handlePlaybackSourceRefresh(_ event: PlaybackSourceRefreshEvent) {
         guard requestedPlaybackIdentity == event.identity,
             playbackIntent == event.intent
         else { return }
@@ -22,7 +23,8 @@ extension VideoViewModel {
                 PlaybackFailureEvent(
                     identity: event.identity,
                     intent: event.intent,
-                    positionSeconds: event.positionSeconds
+                    positionSeconds: event.positionSeconds,
+                    diagnostic: event.failureDiagnostic
                 )
             )
             return
@@ -56,7 +58,10 @@ extension VideoViewModel {
                     self.recordAuthenticationInvalidationIfNeeded(error)
                     failure = .content(error)
                 } else {
-                    failure = .playback((error as? PlaybackPreparationError)?.diagnostic)
+                    // 重建没有更具体的诊断时，呈现引起换源的那次播放中失败。
+                    failure = .playback(
+                        (error as? PlaybackPreparationError)?.diagnostic ?? event.failureDiagnostic
+                    )
                 }
                 self.presentPlaybackFailure(
                     of: event.identity,

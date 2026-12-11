@@ -25,7 +25,7 @@ final class RecordingPlayback: PlaybackControlling {
         AsyncStream { $0.finish() }
     }
 
-    func playbackSourceExpiryEvents() -> AsyncStream<PlaybackSourceExpiryEvent> {
+    func playbackSourceRefreshEvents() -> AsyncStream<PlaybackSourceRefreshEvent> {
         AsyncStream { $0.finish() }
     }
 

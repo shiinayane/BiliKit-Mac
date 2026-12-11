@@ -679,7 +679,9 @@ Keychain，并按新 generation 重启依赖账户的内容。账户变化由来
 显式选择：Settings 提供服务端默认、服务端原始 Akamai／bilivideo 与固定 bilivideo 镜像；每次新
 load 只读一次，只调整视频候选。实验镜像只替换原始 bilivideo URL 的 host，保留签名；缺失时回退
 服务端顺序。测速仅在已登录用户显式点击后运行，样本与路线严格串行、流量有硬上限、结果只存在于当前
-Settings 窗口，从不自动改选。
+Settings 窗口，从不自动改选。item 在播放中失败或地址将过期时，重取同一分 P 的 playurl、在原位置重建 item
+（重新选来源，保留音轨与字幕），不在一个 item 内拼接两个来源的字节；地址未过期的失败每次加载只重建一次，换源后的
+item 再失败才进失败页（`AVPlayerEngine.recoverFromSourceFailure`）。
 
 MCDN 调度地址（`upos-*-302*` 主机或 `os=mcdn`）只回 302 转到 P2P 节点，多一次往返，转去的节点不能直连时还要
 经 proxy-tf；P2P 节点（`*.mcdn.bilivideo.cn`／`.com`／`.net`、`szbdyd.com`、IP 主机上的 `/v<数字>/resource`）是第三方
@@ -743,6 +745,6 @@ DASH 只在 `RepresentationIndexLoader` 做一次，progressive 在 bridge 构�
   换组时不发通知，无法确定当前播放的是哪一组。
 - `*.bilibili.com` 后缀匹配授权；WKWebView 登录；共享 `HTTPCookieStorage` 或 `URLSession.shared`
   作为登录态。
-- 播放中自动换源、后台测速、按测速结果自动改选。
+- 同一 item 播放中按速度或质量切换来源、后台测速、按测速结果自动改选（失败与地址过期时重建 item 见「播放线路偏好与测速」）。
 - 评论加载时不显示任何提示（B 站 App 的做法）：它的评论在另一个标签页，打开时多已加载完；这里评论与播放器
   同屏，慢请求下空白分不出加载中、无评论还是卡住。延迟露出的转圈在快请求下效果相同（见「加载呈现」）。
