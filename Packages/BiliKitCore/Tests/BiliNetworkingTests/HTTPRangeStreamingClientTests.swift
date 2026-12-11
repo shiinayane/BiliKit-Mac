@@ -7,7 +7,7 @@ import Testing
 /// 正文回调。
 ///
 /// 请求去掉 Cookie 与 Authorization、只带自己的 Range（见 SECURITY-MODEL §4）；被拒绝的重定向不等 3xx 正文；
-/// 要求跟随时只跟到媒体来源策略允许的目标、不超过跳数上限，并报告实际回了 206 的地址；
+/// 要求跟随时只跟到公共 HTTPS 目标（不限 CDN 域名）、不超过跳数上限，并报告实际回了 206 的地址；
 /// 正文长度必须与区间完全一致；只有要求时才拒绝缺少 Content-Length 的响应；下游阻塞时回调串行、正文完整有序；
 /// 取消会停掉上游任务。
 @Suite(.serialized, .timeLimit(.minutes(1)))
@@ -95,7 +95,8 @@ struct HTTPRangeStreamingClientTests {
     func followsMediaRedirectsUpToHopLimit(exceedsLimit: Bool) async throws {
         let start = try #require(URL(string: "https://upos-sz-mirrorcos.fixture.bilivideo.com/v"))
         let hops = try (1...HTTPRangeStreamingClient.maximumRedirectHops + 1).map {
-            try #require(URL(string: "https://hop\($0).fixture.bilivideo.com/v"))
+            // 目标是 bilivideo 之外的第三方 CDN 域名：源站镜像会转到这类主机，它们也要跟随。
+            try #require(URL(string: "https://hop\($0).cdn.example/v"))
         }
         let reachable = exceedsLimit ? hops : Array(hops.dropLast())
         StreamingRangeURLProtocol.state.configure(
@@ -142,14 +143,44 @@ struct HTTPRangeStreamingClientTests {
         )
     }
 
-    /// 目标不过媒体来源策略（非 443 端口、IP literal、非 HTTPS、非媒体 CDN）时不跟随，也不向它发请求。
+    /// 目标是不能直连的 MCDN 节点（4483 端口）时，这一跳改请求包着它的 proxy-tf 地址，不连节点本身；报告的来源与
+    /// 之后固定的都是代理地址。
+    @Test
+    func redirectToUnreachableMCDNNodeGoesThroughProxy() async throws {
+        let start = try #require(URL(string: "https://upos-sz-mirrorcos.fixture.bilivideo.com/v"))
+        let node = try #require(
+            URL(string: "https://xy1x2x3x4xy.mcdn.bilivideo.cn:4483/v1/resource/v?upsig=a")
+        )
+        let proxied = try #require(BiliMCDNNode.proxiedURL(for: node))
+        StreamingRangeURLProtocol.state.configure(
+            statusCode: 206,
+            headers: [
+                "Content-Range": "bytes 0-3/10", "Content-Length": "4", "Content-Type": "video/mp4"
+            ],
+            chunks: [Data([1, 2, 3, 4])]
+        )
+        StreamingRangeURLProtocol.state.route(
+            start,
+            statusCode: 302,
+            headers: ["Location": node.absoluteString],
+            withholdsBody: true
+        )
+
+        let events = StreamEventRecorder()
+        _ = try await streamFourBytes(from: start, followsMediaRedirects: true, events: events)
+
+        #expect(StreamingRangeURLProtocol.state.requestedURLs == [start, proxied])
+        #expect(await events.values.first == "response:\(BiliMCDNNode.proxyHost)")
+    }
+
+    /// 目标不过公共 HTTPS 基线（非 443 端口、IP literal、非 HTTPS、本地域名）时不跟随，也不向它发请求。
     @Test(arguments: [
         "https://node.fixture.bilivideo.com:4483/v",
         "https://203.0.113.7/v",
         "http://node.fixture.bilivideo.com/v",
-        "https://cdn.example/v"
+        "https://media.local/v"
     ])
-    func refusesRedirectTargetOutsideMediaPolicy(location: String) async throws {
+    func refusesRedirectTargetOutsidePublicHTTPS(location: String) async throws {
         let start = try #require(URL(string: "https://upos-sz-mirrorcos.fixture.bilivideo.com/v"))
         let target = try #require(URL(string: location))
         StreamingRangeURLProtocol.state.configure(

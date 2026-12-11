@@ -79,25 +79,33 @@ public struct PlaybackFailureEvent: Sendable, Equatable {
     }
 }
 
-/// 当前 item 的媒体地址已过期或即将过期，adapter 已停住播放器等待换源。
+/// 当前 item 需要重取 playurl 换源，adapter 已停住播放器等待。
+///
+/// 来源有两类：地址已过期或即将过期时的继续播放与拖动，以及播放中的失败（规则见 `AVPlayerEngine.recoverFromSourceFailure`）。
 ///
 /// 带 identity、load intent 与此刻的播放位置。订阅方（播放页的 `VideoViewModel`）与 `PlaybackFailureEvent` 一样比对 identity 与 intent；接受后重取同一分 P 的
 /// playurl 并调用 `PlaybackControlling.refreshSource`，不能换源时必须 `stop` 并呈现失败，否则播放器一直停在原处。
 /// 等待换源期间用户再继续播放或拖动，adapter 会再发一次同样的事件，订阅方按“已在换源”忽略。
-public struct PlaybackSourceExpiryEvent: Sendable, Equatable {
+public struct PlaybackSourceRefreshEvent: Sendable, Equatable {
     public let identity: PlaybackItemIdentity
     public let intent: PlaybackLoadIntent
     /// 发出事件时要从哪里继续：当前位置，或被推迟的拖动的目标位置。
     public let positionSeconds: Double
+    /// 由播放中失败引起时，那次失败的诊断（与 `PlaybackFailureEvent.diagnostic` 同样构造）；继续播放与拖动引起的为 nil。
+    ///
+    /// 订阅方不能就地换源、改按失败处理，或换源本身没有更具体的诊断时，呈现它。
+    public let failureDiagnostic: PlaybackFailureDiagnostic?
 
     public init(
         identity: PlaybackItemIdentity,
         intent: PlaybackLoadIntent,
-        positionSeconds: Double
+        positionSeconds: Double,
+        failureDiagnostic: PlaybackFailureDiagnostic? = nil
     ) {
         self.identity = identity
         self.intent = intent
         self.positionSeconds = positionSeconds
+        self.failureDiagnostic = failureDiagnostic
     }
 }
 
@@ -218,8 +226,9 @@ public protocol PlaybackControlling: AnyObject {
     func playbackFailureEvents() -> AsyncStream<PlaybackFailureEvent>
     /// 当前 item 需要换源时发布；订阅语义与 `playbackFailureEvents` 相同。
     ///
-    /// 地址已过期或即将过期时，继续播放、拖动与播放中的失败都改发这个事件，而不是直接播放或报告失败。
-    func playbackSourceExpiryEvents() -> AsyncStream<PlaybackSourceExpiryEvent>
+    /// 地址已过期或即将过期时的继续播放与拖动，以及 engine 接手的播放中失败，都改发这个事件，而不是直接播放或报告
+    /// 失败；接手规则见 `AVPlayerEngine.recoverFromSourceFailure`。
+    func playbackSourceRefreshEvents() -> AsyncStream<PlaybackSourceRefreshEvent>
     /// 用新取得的同一分 P 播放数据替换当前 item：从原位置（或被推迟的拖动目标）继续，保留暂停或播放状态、
     /// 音轨与字幕选择，identity 与 intent 不变。
     ///

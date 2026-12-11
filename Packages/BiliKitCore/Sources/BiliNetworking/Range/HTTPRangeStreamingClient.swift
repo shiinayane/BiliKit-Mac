@@ -41,7 +41,7 @@ public protocol HTTPRangeStreaming: Sendable {
     /// 为 nil 时不限制上游 `Content-Type`；`requiresContentLength` 为 false 时允许上游省略
     /// `Content-Length`（正文长度仍按实际字节精确核对）。其余响应头逐项验证。
     ///
-    /// `followsMediaRedirects` 为 true 时跟随通过媒体来源策略的重定向，`onResponse` 收到的 `sourceURL` 是最后
+    /// `followsMediaRedirects` 为 true 时按 `BiliMediaCDNURLPolicy.connectableURL` 跟随重定向，`onResponse` 收到的 `sourceURL` 是最后
     /// 一跳；已经固定了来源的请求必须传 false，3xx 按失败处理，不让同一路媒体的字节来自另一个节点。
     func stream(
         from url: URL,
@@ -59,7 +59,8 @@ public protocol HTTPRangeStreaming: Sendable {
 
 /// 单来源媒体 Range 流。
 ///
-/// 调用方要求时最多跟随 `maximumRedirectHops` 跳通过媒体来源策略的重定向，其余 3xx 以带目标的错误结束。
+/// 调用方要求时最多跟随 `maximumRedirectHops` 跳重定向，每跳实际请求的地址由 `BiliMediaCDNURLPolicy.connectableURL`
+/// 决定，它不给地址的 3xx 以带目标的错误结束。
 /// 响应头在正文放行前完成验证，正文按 URLSession
 /// chunk 交给下游；下游完成一个 chunk 后才恢复上游 task，避免把完整媒体积压在内存。
 /// 同一实例的请求共用一个 URLSession 与其 CDN 连接；实例释放时取消在途请求并失效 session。
@@ -71,9 +72,10 @@ public final class HTTPRangeStreamingClient: HTTPRangeStreaming, Sendable {
     static let resourceTimeout: TimeInterval = 7 * 24 * 60 * 60
     /// 一次请求最多跟随的重定向跳数。
     ///
-    /// B 站 MCDN 调度是一跳（调度地址转到 P2P 节点），多留一跳给中间再转一次的情形。每多一跳就多一次往返和一个
-    /// 接口没有给出的主机；调大放宽连接面，调小会让多跳调度失败。
-    static let maximumRedirectHops = 2
+    /// B 站 MCDN 调度与源站镜像转第三方 CDN 通常是一跳；取 4，容下“调度 → 边缘 → 节点”再多转一次的链，仍远低于
+    /// ffmpeg 等播放内核的默认上限。目标不受域名白名单约束，这个上限与公共 HTTPS 底线一起限制连接面：每多一跳
+    /// 就多一次往返和一个接口没有给出的主机；调大放宽连接面，调小会让多跳调度失败。
+    static let maximumRedirectHops = 4
 
     private let transport: URLSessionRangeTransport
     private let urlPolicy = PublicHTTPSURLPolicy()
@@ -102,8 +104,8 @@ public final class HTTPRangeStreamingClient: HTTPRangeStreaming, Sendable {
         onResponse: @escaping @Sendable (HTTPRangeStreamResponse) async throws -> Void,
         onChunk: @escaping @Sendable (Data) async throws -> Void
     ) async throws -> HTTPRangeStreamResult {
-        // 每一跳都是一个新请求：与首个请求走同一个入口检查与请求构造（去掉 Cookie／Authorization），目标另须
-        // 通过媒体来源策略，因为它没有经过 DTO 映射与 bridge 的检查。见 SECURITY-MODEL §4。
+        // 每一跳都是一个新请求：与首个请求走同一个入口检查与请求构造（去掉 Cookie／Authorization）。目标先过
+        // `connectableURL` 再发请求，被拒绝的目标以带目标的 `.redirected` 结束、不向它连接。见 SECURITY-MODEL §4。
         var followed: [(statusCode: Int, location: URL)] = []
         var current = url
         while true {
@@ -121,11 +123,12 @@ public final class HTTPRangeStreamingClient: HTTPRangeStreaming, Sendable {
                 )
             } catch HTTPRangeResponseError.redirected(let statusCode, let location?)
                 where followsMediaRedirects && followed.count < Self.maximumRedirectHops
-                && redirectPolicy.allows(location)
+                && redirectPolicy.connectableURL(for: location) != nil
             {
                 try Task.checkCancellation()
+                // 诊断记下的是服务端给的目标，实际请求的可能是包着它的 proxy-tf 地址。
                 followed.append((statusCode, location))
-                current = location
+                current = redirectPolicy.connectableURL(for: location) ?? location
             } catch let error as HTTPRangeResponseError where !followed.isEmpty {
                 throw followed.reversed().reduce(error) {
                     .followedRedirect(statusCode: $1.statusCode, location: $1.location, then: $0)

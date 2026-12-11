@@ -80,11 +80,11 @@ struct LoopbackProgressiveStreamingTests {
         #expect(server.upstreamFailures.recent == [.source(.edge, .httpStatus(403))])
     }
 
-    /// 候选重定向到允许的节点时固定的是那个节点：后续 Range 直接发往它，不再经过候选。
+    /// 候选重定向到 bilivideo 之外的第三方 CDN 时固定的是那个地址：后续 Range 直接发往它，不再经过候选。
     @Test
     func redirectedSourcePinsTheResolvedAddress() async throws {
-        let candidate = URL(string: "https://upos-sz-302fixture.fixture.bilivideo.com/video.mp4")!
-        let node = URL(string: "https://node.mcdn.fixture.bilivideo.com/video.mp4")!
+        let candidate = URL(string: "https://upos-sz-mirrorcos.fixture.bilivideo.com/video.mp4")!
+        let node = URL(string: "https://edge.cdn.example/video.mp4")!
         let streamer = FixtureRangeTransport(
             media: [node: Data([0, 1, 2, 3])],
             redirects: [candidate: [node]]
@@ -237,7 +237,7 @@ struct LoopbackProgressiveStreamingTests {
     func rejectsUntrustedSourceBeforeStartingServerRoute() throws {
         #expect(throws: LoopbackPlaybackServerError.invalidProgressiveSource) {
             try LoopbackProgressiveResource(
-                candidateURLs: [URL(string: "https://example.com/video.mp4")!],
+                candidateURLs: [URL(string: "https://192.168.1.2/video.mp4")!],
                 contentLength: 4,
                 contentType: "video/mp4",
                 allowsOctetStreamWithContainerEvidence: false

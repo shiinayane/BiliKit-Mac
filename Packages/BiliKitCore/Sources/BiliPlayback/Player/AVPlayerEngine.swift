@@ -37,7 +37,7 @@ public final class AVPlayerEngine:
     private let subtitleUseCase: SubtitleUseCase
     private let loadPreferencesProvider: @MainActor @Sendable () -> PlaybackLoadPreferences
     private let failureEvents = AsyncBroadcast<PlaybackFailureEvent>()
-    let sourceExpiryEvents = AsyncBroadcast<PlaybackSourceExpiryEvent>()
+    let sourceRefreshEvents = AsyncBroadcast<PlaybackSourceRefreshEvent>()
     let timeline: AVPlayerTimelineAdapter
     private var loadTask: Task<PreparedPlaybackAsset, any Error>?
     private var readinessTask: Task<Void, any Error>?
@@ -72,6 +72,11 @@ public final class AVPlayerEngine:
     var sourceExpiry = PlaybackSourceExpiry.unchecked
     /// 已发出换源事件、等待 `refreshSource` 期间被推迟的播放意图；release 时清除。
     var pendingSourceRefresh: PendingSourceRefresh?
+    /// 已经因播放中失败换过一次源的 load intent。
+    ///
+    /// `recoverFromSourceFailure` 接手失败时记下当前 `loadIntent`，之后与当前 intent 比对（规则见该方法）。换源沿用同一
+    /// intent，所以换源得到的 item 仍算这次加载；新加载、重试换新 intent，自然重新得到一次机会，不必在 release 时清除。
+    var failureRefreshIntent: PlaybackLoadIntent?
     /// 正在重建的换源 item 就绪后是否继续播放。
     ///
     /// 换源释放旧 item 后按被推迟的意图设置，重建期间的 `pause` 把它清掉（例如播放页此时被盖住），release 时清除。
@@ -98,8 +103,8 @@ public final class AVPlayerEngine:
         timeline.onFailed = { [weak self] error in
             self?.handleCurrentItemFailure(error)
         }
-        timeline.recoversFromFailure = { [weak self] snapshot in
-            self?.recoverFromExpiredSourceFailure(snapshot) ?? false
+        timeline.recoversFromFailure = { [weak self] snapshot, error in
+            self?.recoverFromSourceFailure(snapshot, error: error) ?? false
         }
         timeline.onPlaybackStartedOutsideEngine = { [weak self] in
             self?.deferToSourceRefresh(resumesPlayback: true, targetSeconds: nil) ?? false
@@ -141,8 +146,8 @@ public final class AVPlayerEngine:
         failureEvents.subscribe(startingWith: nil)
     }
 
-    public func playbackSourceExpiryEvents() -> AsyncStream<PlaybackSourceExpiryEvent> {
-        sourceExpiryEvents.subscribe(startingWith: nil)
+    public func playbackSourceRefreshEvents() -> AsyncStream<PlaybackSourceRefreshEvent> {
+        sourceRefreshEvents.subscribe(startingWith: nil)
     }
 
     /// 准备并安装一个新播放项目；调用方取消会沿 generation 边界清理本次全部资源。
@@ -617,12 +622,7 @@ public final class AVPlayerEngine:
         guard let identity = snapshot.identity,
             let intent = loadIntent
         else { return }
-        // 诊断要读失败的 item 与 loopback 会话，必须在释放它们之前取得。
-        let diagnostic = PlaybackFailureClassifier.playerDiagnostic(
-            item: player.currentItem,
-            error: error,
-            upstreamFailures: preparedAsset?.recentUpstreamFailures ?? []
-        )
+        let diagnostic = currentItemFailureDiagnostic(error)
         releaseCurrentPlayback()
         _ = enqueueSubtitleReset()
         failureEvents.yield(
@@ -632,6 +632,17 @@ public final class AVPlayerEngine:
                 positionSeconds: snapshot.positionSeconds,
                 diagnostic: diagnostic
             )
+        )
+    }
+
+    /// 当前 item 播放中失败的诊断：播放器错误链与 loopback 会话最近的上游失败。
+    ///
+    /// 要读失败的 item 与 loopback 会话，必须在释放它们之前取得；失败上报与换源接手共用。
+    func currentItemFailureDiagnostic(_ error: (any Error)?) -> PlaybackFailureDiagnostic? {
+        PlaybackFailureClassifier.playerDiagnostic(
+            item: player.currentItem,
+            error: error,
+            upstreamFailures: preparedAsset?.recentUpstreamFailures ?? []
         )
     }
 

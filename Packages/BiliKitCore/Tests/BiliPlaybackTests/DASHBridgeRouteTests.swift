@@ -169,7 +169,7 @@ struct DASHBridgeRouteTests {
         #expect(registry.servers.isEmpty)
     }
 
-    /// 媒体来源在 DTO 映射后仍可能被线路偏好改写；bridge 在首个 SIDX 请求前再按 allowlist 复核。
+    /// 媒体来源在 DTO 映射后仍可能被线路偏好改写；bridge 在首个 SIDX 请求前再按公共 HTTPS 底线复核。
     @Test(arguments: [false, true])
     func bridgeRejectsDisallowedSegmentSourceBeforeAnyUpstreamRequest(
         disallowsAudio: Bool
@@ -178,7 +178,7 @@ struct DASHBridgeRouteTests {
             URL(string: "https://media.fixture.bilivideo.com/segment.mp4")
         )
         let disallowed = try #require(
-            URL(string: "https://cdn.attacker.invalid/segment.mp4")
+            URL(string: "https://192.168.1.2/segment.mp4")
         )
         let video = try makeFixtureTrack(
             id: 80,

@@ -2,9 +2,10 @@ import Foundation
 
 /// MCDN P2P 节点的识别，以及把客户端不直连的节点地址包进 B 站 proxy-tf 代理。
 ///
-/// P2P 节点是 B 站调度给第三方机器的媒体地址，常用 4483 等非 443 端口；`BiliMediaCDNURLPolicy` 不放行这些
-/// 端口，客户端不直连，改由 B 站自己的代理去节点取字节（见 SECURITY-MODEL §4）。只决定地址形态，不发请求；
-/// 包装后的地址仍要过媒体来源策略。DTO 映射、候选排序、手动线路模板、测速样本筛选与诊断共用这一处识别。
+/// P2P 节点是 B 站调度给第三方机器的媒体地址，常用 4483 等非 443 端口，也有明文或直接以 IP 为主机的；这些
+/// 地址不过公共 HTTPS 底线，客户端不直连，改由 B 站自己的代理去节点取字节（见 SECURITY-MODEL §4）。只决定地址
+/// 形态，不发请求；包装后的地址仍要过底线。DTO 映射、重定向跟随、候选排序、手动线路模板、测速样本筛选与诊断
+/// 共用这一处识别。
 public enum BiliMCDNNode {
     /// B 站的 proxy-tf 代理主机：去 `url` 参数里的地址取字节，按 Range 返回 206。
     ///
@@ -18,11 +19,12 @@ public enum BiliMCDNNode {
         charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~"
     )
 
-    /// `*.mcdn.bilivideo.cn`／`.com` 与 `szbdyd.com` 及其子域上的 P2P 节点。
+    /// `*.mcdn.bilivideo.cn`／`.com`／`.net`、`szbdyd.com` 及其子域上的 P2P 节点，以及以 IP 为主机、路径是
+    /// `/v<数字>/resource` 的节点（与 PiliPlus 的识别一致）。
     public static func isNode(_ url: URL) -> Bool {
         guard let host = url.host?.lowercased() else { return false }
-        return host.hasSuffix(".mcdn.bilivideo.cn") || host.hasSuffix(".mcdn.bilivideo.com")
-            || host == "szbdyd.com" || host.hasSuffix(".szbdyd.com")
+        return isMCDNHost(host) || host == "szbdyd.com" || host.hasSuffix(".szbdyd.com")
+            || isIPResourceNode(url)
     }
 
     /// `proxiedURL(for:)` 生成的代理地址。
@@ -49,17 +51,31 @@ public enum BiliMCDNNode {
         proxiedNode(in: url) ?? url
     }
 
-    /// 只包装 `*.mcdn.bilivideo.cn`／`.com` 下的 HTTPS 节点；HTTP、IP 字面量与其他主机返回 nil。
+    /// 包装 `*.mcdn.bilivideo.cn`／`.com`／`.net` 下与 IP 主机上 `/v<数字>/resource` 的 HTTP(S) 节点；其他主机、
+    /// 带 userinfo 或其他 scheme 的地址返回 nil。
     ///
-    /// 调用方只对媒体来源策略不收的节点调用；策略本身就允许的节点照旧直连，不经代理。
+    /// 明文节点也包装：代理去取明文，客户端拿到的仍是 HTTPS。调用方只对不能直连的节点调用（见
+    /// `BiliMediaCDNURLPolicy.connectableURL`），能直连的节点照旧直连、不经代理。
     public static func proxiedURL(for node: URL) -> URL? {
-        guard node.scheme?.lowercased() == "https",
+        guard let scheme = node.scheme?.lowercased(), scheme == "https" || scheme == "http",
+            node.user == nil, node.password == nil,
             let host = node.host?.lowercased(),
-            host.hasSuffix(".mcdn.bilivideo.cn") || host.hasSuffix(".mcdn.bilivideo.com"),
+            isMCDNHost(host) || isIPResourceNode(node),
             let encoded = node.absoluteString.addingPercentEncoding(
                 withAllowedCharacters: unreservedCharacters
             )
         else { return nil }
         return URL(string: "https://\(proxyHost)/?url=\(encoded)")
+    }
+
+    private static func isMCDNHost(_ host: String) -> Bool {
+        host.hasSuffix(".mcdn.bilivideo.cn") || host.hasSuffix(".mcdn.bilivideo.com")
+            || host.hasSuffix(".mcdn.bilivideo.net")
+    }
+
+    /// 以 IP 为主机、路径是 `/v<数字>/resource…` 的 MCDN 节点；路径限定后其他 IP 地址不被当成节点包装。
+    private static func isIPResourceNode(_ url: URL) -> Bool {
+        guard let host = url.host, PublicHTTPSURLPolicy.isIPAddress(host) else { return false }
+        return url.path.range(of: #"^/v\d+/resource"#, options: .regularExpression) != nil
     }
 }

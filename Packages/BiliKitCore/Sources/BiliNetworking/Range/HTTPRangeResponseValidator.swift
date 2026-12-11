@@ -7,7 +7,7 @@ public enum HTTPRangeResponseError: Error, Sendable, Equatable {
     case statusCode(Int)
     /// 上游回了 3xx 且没有跟随；`location` 是 URLSession 解析出的目标，未经任何来源策略复核。
     ///
-    /// 只有 `HTTPRangeStreamingClient` 在它通过媒体来源策略后拿来发下一跳，其余只供诊断归类。没有可解析的
+    /// 只有 `HTTPRangeStreamingClient` 在它通过重定向目标规则后拿来发下一跳，其余只供诊断归类。没有可解析的
     /// `Location` 时 URLSession 不报告重定向，按 `.statusCode` 失败。
     case redirected(statusCode: Int, location: URL?)
     /// 跟随了一次重定向之后，下一跳以 `then` 失败；多跳时逐层嵌套，最外层是第一跳。

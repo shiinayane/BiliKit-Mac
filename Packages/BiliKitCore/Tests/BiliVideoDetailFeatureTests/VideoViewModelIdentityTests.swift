@@ -407,6 +407,38 @@ struct VideoViewModelIdentityTests {
         #expect(player.stopCallCount == 2)
     }
 
+    /// 播放器在页面就绪前因播放中失败请求换源：页面不能就地换源，按播放失败呈现，并带上那次失败的诊断。
+    @Test(.timeLimit(.minutes(1)))
+    @MainActor
+    func failureRefreshBeforeReadyPresentsTheFailureDiagnostic() async throws {
+        let fixture = ContentFixtures()
+        let repository = VideoRepositoryStub(fixture, pages: fixture.twoPages)
+        let player = PlayerStub(heldLoad: 1)
+        let model = makeVideoViewModel(
+            useCase: VideoUseCase(repository: repository),
+            playback: player
+        )
+        model.loadVideo(fixture.bvid)
+        await player.waitForLoadCount(1)
+        let identity = try #require(player.loadedIdentities.first)
+
+        player.requestSourceRefresh(
+            identity,
+            at: 12,
+            failureDiagnostic: PlayerStub.failureDiagnostic
+        )
+        await player.waitForStopCallCount(1)
+        player.releaseHeldLoad()
+
+        guard case .failedPage(_, let targetPage, .playback(let diagnostic)) = model.state else {
+            Issue.record("就绪前的换源请求没有呈现为分 P 播放失败")
+            return
+        }
+        #expect(diagnostic == PlayerStub.failureDiagnostic)
+        #expect(targetPage.cid == identity.cid)
+        #expect(player.refreshedIdentities.isEmpty)
+    }
+
     @Test(.timeLimit(.minutes(1)))
     @MainActor
     func failureBeforeLoadReturnsCannotRestoreReadyState() async throws {
@@ -512,14 +544,14 @@ struct VideoViewModelIdentityTests {
         let identity = try #require(model.presentedPlaybackIdentity)
         let initialRequestCount = await repository.playbackRequests.count
 
-        player.expireSource(identity, at: 40)
+        player.requestSourceRefresh(identity, at: 40)
         await player.waitForRefreshCount(1)
         guard case .ready = model.state else {
             Issue.record("换源期间页面离开了 ready")
             return
         }
-        player.expireSource(identity, at: 41)
-        await player.waitForSourceExpiryRequestCount(3)
+        player.requestSourceRefresh(identity, at: 41)
+        await player.waitForSourceRefreshRequestCount(3)
 
         #expect(await repository.playbackRequests.dropFirst(initialRequestCount) == [identity])
         #expect(player.refreshedIdentities == [identity])
@@ -532,7 +564,7 @@ struct VideoViewModelIdentityTests {
     /// 同一 CID 换成新的 load intent（A→B→A）后，旧 intent 迟到的换源事件被丢弃：不重取、不换源、不停播放器。
     @Test(.timeLimit(.minutes(1)))
     @MainActor
-    func lateSourceExpiryFromAnEarlierIntentIsIgnored() async throws {
+    func lateSourceRefreshFromAnEarlierIntentIsIgnored() async throws {
         let fixture = ContentFixtures()
         let repository = VideoRepositoryStub(fixture, pages: fixture.twoPages)
         let player = PlayerStub()
@@ -551,10 +583,10 @@ struct VideoViewModelIdentityTests {
         let requestCount = await repository.playbackRequests.count
         let stopCount = player.stopCallCount
 
-        player.publishSourceExpiry(
-            PlaybackSourceExpiryEvent(identity: identity, intent: oldIntent, positionSeconds: 30)
+        player.publishSourceRefresh(
+            PlaybackSourceRefreshEvent(identity: identity, intent: oldIntent, positionSeconds: 30)
         )
-        await player.waitForSourceExpiryRequestCount(2)
+        await player.waitForSourceRefreshRequestCount(2)
 
         guard case .ready = model.state else {
             Issue.record("旧 intent 的换源事件改变了页面状态")

@@ -44,9 +44,9 @@ final class AVPlayerTimelineAdapter {
     /// 当前 item 失败时调用；参数是 failedToPlayToEnd 通知带的错误，status 失败时为 nil。
     var onFailed: (@MainActor ((any Error)?) -> Void)?
     var onSeekSupersededByExternalJump: (@MainActor (UUID) -> Void)?
-    /// 当前 item 失败时、写 failed 之前调用，参数是失败前的快照；返回 true 表示 engine 改为换源接手，时间线不写
-    /// failed、也不调用 `onFailed`，失败前的位置与状态留给 engine 读取。
-    var recoversFromFailure: (@MainActor (PlaybackTimelineSnapshot) -> Bool)?
+    /// 当前 item 失败时、写 failed 之前调用，参数是失败前的快照与 `onFailed` 同样的错误；返回 true 表示 engine 改为
+    /// 换源接手，时间线不写 failed、也不调用 `onFailed`，失败前的位置与状态留给 engine 读取。
+    var recoversFromFailure: (@MainActor (PlaybackTimelineSnapshot, (any Error)?) -> Bool)?
     /// 播放器绕过 engine 开始播放或等数据时调用。
     ///
     /// AVPlayerView 自带的控件直接让 AVPlayer 播放，时间线并未经 `play` 记为播放。返回 true 表示 engine 已停住
@@ -636,7 +636,7 @@ final class AVPlayerTimelineAdapter {
         failedToken = token
         momentaryRateSession = nil
         observers.reset()
-        if recoversFromFailure?(store.currentSnapshot) == true { return }
+        if recoversFromFailure?(store.currentSnapshot, error) == true { return }
         store.markFailed(token: token)
         onFailed?(error)
     }
