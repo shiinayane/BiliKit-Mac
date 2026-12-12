@@ -9,6 +9,35 @@ import Testing
 /// 下一次页面出现时原地刷新一次。
 @Suite(.timeLimit(.minutes(1)))
 struct WatchLaterRemovalTests {
+    @Test(arguments: [true, false])
+    @MainActor
+    func stalePageCannotUndoAnOverlappingRemoval(writeSucceeded: Bool) async throws {
+        let repository = WatchLaterRepositoryStub(
+            results: [
+                laterPage(["BV1LaterA1", "BV1LaterB2"], page: 1, next: 2, total: 3),
+                laterPage(["BV1LaterA1", "BV1LaterC3"], page: 2, next: nil, total: 3)
+            ],
+            suspendedCalls: [2]
+        )
+        let model = WatchLaterViewModel(useCase: WatchLaterUseCase(repository: repository))
+        model.loadIfNeeded()
+        await model.waitForCurrentTask()
+        let removal = try #require(model.removeItem(bvid: "BV1LaterA1"))
+        model.loadMore()
+        try await repository.waitUntilCallCount(2)
+        if writeSucceeded {
+            #expect(model.confirmRemoval(removal))
+        }
+        await repository.releaseCall(2)
+        await model.waitForCurrentTask()
+        #expect(model.loadedBVIDs == ["BV1LaterB2", "BV1LaterC3"])
+        #expect(model.totalCount == 2)
+        guard !writeSucceeded else { return }
+        model.restoreItem(removal)
+        #expect(model.totalCount == 3)
+        #expect(model.loadedBVIDs == ["BV1LaterA1", "BV1LaterB2", "BV1LaterC3"])
+    }
+
     @Test
     @MainActor
     func optimisticRemovalRollsBackToTheSamePosition() async throws {

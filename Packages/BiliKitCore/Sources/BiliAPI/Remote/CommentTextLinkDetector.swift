@@ -152,14 +152,8 @@ enum CommentTextLinkDetector {
             page = number
             time = text[text.index(after: separator)...]
         }
-        var seconds = 0
-        for part in time.split(whereSeparator: { $0 == ":" || $0 == "：" }) {
-            guard let value = Int(part) else { return nil }
-            let (shifted, shiftOverflow) = seconds.multipliedReportingOverflow(by: 60)
-            let (sum, sumOverflow) = shifted.addingReportingOverflow(value)
-            guard !shiftOverflow, !sumOverflow else { return nil }
-            seconds = sum
-        }
+        let parts = time.split(whereSeparator: { $0 == ":" || $0 == "：" })
+        guard let seconds = RemoteClockDuration.seconds(components: parts) else { return nil }
         return .timestamp(seconds: seconds, page: page)
     }
 

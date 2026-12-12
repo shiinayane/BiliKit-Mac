@@ -137,8 +137,13 @@ public final class LibrarySidebarListModel<Value: Sendable & Equatable>:
             guard let self, !Task.isCancelled else { return }
             graceReread = nil
             countGraceEnd = nil
-            guard case .loaded = state else { return }
-            reload()
+            // 首读也可能仍在等写前的快照，补读用同一个 LatestTask 取代它，迟到的首读不能覆盖补读。
+            switch state {
+            case .loading, .loaded:
+                reload()
+            case .idle, .failed, .accountUnidentified:
+                break
+            }
         }
     }
 

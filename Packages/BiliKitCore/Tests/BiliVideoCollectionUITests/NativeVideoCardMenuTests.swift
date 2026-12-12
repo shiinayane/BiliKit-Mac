@@ -485,6 +485,9 @@ struct NativeVideoCardMenuTests {
                 ]
         )
         #expect(menu.items.first?.isEnabled == false)
+        // 真实指针可能正停在测试窗口的卡片上，悬停也会画描边；先清掉它才能单独验证菜单的开合。
+        let videoCard = try #require(card as? NativeVideoCardView)
+        videoCard.setHovered(false)
         #expect(card.layer?.borderWidth == 0)
 
         grid.collectionView.willOpenMenu(menu, with: event)

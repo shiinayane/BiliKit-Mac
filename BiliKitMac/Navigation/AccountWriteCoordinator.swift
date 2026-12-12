@@ -166,7 +166,9 @@ final class AccountWriteCoordinator: AccountRevalidationParticipant {
         start(
             change,
             account: account,
-            appliedLocally: { removal != nil },
+            appliedLocally: { [watchLaterModel] in
+                removal.map(watchLaterModel.confirmRemoval) ?? false
+            },
             rollback: { [watchLaterModel] in
                 if let removal { watchLaterModel.restoreItem(removal) }
             },

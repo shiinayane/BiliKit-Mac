@@ -139,6 +139,9 @@ public final class FavoriteFolderViewModel: AccountRevalidationParticipant {
     /// 显示的内容每被整体替换或丢弃一次就递增；乐观移除记下它，回滚时不符就不放回。
     @ObservationIgnored private var contentGeneration: UInt64 = 0
 
+    /// 每次整页加载成功时按这一页的顺序重新编号，局部移除与回滚保持其余条目的序号。
+    @ObservationIgnored private var itemOrder = ListItemOrder()
+
     public init(useCase: FavoritesUseCase, folderList: FavoriteFolderListModel) {
         self.useCase = useCase
         self.folderList = folderList
@@ -267,7 +270,7 @@ public final class FavoriteFolderViewModel: AccountRevalidationParticipant {
         guard replaceDisplayedItems(items, of: content, totalCountDelta: -1) else { return nil }
         return FavoriteFolderRemoval(
             item: item,
-            index: index,
+            ordinal: itemOrder.remove(at: index),
             folderID: entry.folderID,
             contentGeneration: contentGeneration
         )
@@ -284,7 +287,7 @@ public final class FavoriteFolderViewModel: AccountRevalidationParticipant {
             !content.items.contains(where: { $0.id == removal.item.id })
         else { return }
         var items = content.items
-        items.insert(removal.item, at: min(removal.index, items.count))
+        items.insert(removal.item, at: itemOrder.restore(removal.ordinal))
         _ = replaceDisplayedItems(items, of: content, totalCountDelta: 1)
     }
 
@@ -402,6 +405,7 @@ public final class FavoriteFolderViewModel: AccountRevalidationParticipant {
         )
         switch outcome {
         case .show:
+            itemOrder = ListItemOrder(count: result.items.count)
             contentGeneration &+= 1
             revalidation.loadSucceeded()
             if !keepingPosition {
@@ -491,7 +495,7 @@ extension FavoriteFolderViewModel {
 /// 一次乐观移除留下的回滚信息：被移除的条目、原位置、所在收藏夹与当时的内容代次；由写入协调者持有到写入结束。
 public struct FavoriteFolderRemoval: Sendable {
     let item: FavoriteItem
-    let index: Int
+    let ordinal: UInt64
     let folderID: Int64
     let contentGeneration: UInt64
 }

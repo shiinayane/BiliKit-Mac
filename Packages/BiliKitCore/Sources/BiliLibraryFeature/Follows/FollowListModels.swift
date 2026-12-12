@@ -226,7 +226,7 @@ public final class FollowListSession {
             isShowingAllFollowings
             ? relation.isFollowing : relation.allowsMembership(in: selectedRowID)
         guard !stillListed else { return }
-        _ = removeUser(mid: mid)
+        model.applyConfirmedRemoval(id: String(mid))
     }
 
     /// 乐观移除一个人（卡片菜单的取消关注），不在列表里时为 nil；失败时交回 `model.restoreItem` 放回原位。

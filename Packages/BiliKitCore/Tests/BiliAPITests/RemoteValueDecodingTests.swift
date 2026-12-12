@@ -32,6 +32,8 @@ struct RemoteValueDecodingTests {
             (":30", nil),
             ("1::30", nil),
             ("-1:00", nil),
+            ("9223372036854775807:00", nil),
+            ("1:9223372036854775807", nil),
             ("1:2:3:4", nil)
         ] as [(String, Int?)]
     )
