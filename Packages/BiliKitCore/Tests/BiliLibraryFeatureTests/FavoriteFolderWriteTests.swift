@@ -13,6 +13,18 @@ import Testing
 @MainActor
 struct FavoriteFolderWriteTests {
     @Test
+    func concurrentRemovalsRestoreOriginalOrderWhenFirstFailureArrivesFirst() async throws {
+        let (model, _) = await makeLoadedModel()
+        let first = try #require(FavoriteFolderEntry(folderID: 10, videoAID: 1))
+        let second = try #require(FavoriteFolderEntry(folderID: 10, videoAID: 2))
+        let a = try #require(model.removeItem(first))
+        let b = try #require(model.removeItem(second))
+        model.restoreItem(a)
+        model.restoreItem(b)
+        #expect(displayedIDs(model) == ["BV1Item1", "BV1Item2", "BV1Item3"])
+    }
+
+    @Test
     func removalIsOptimisticAndRollsBackInPlace() async throws {
         let (model, _) = await makeLoadedModel()
         let entry = try #require(FavoriteFolderEntry(folderID: 10, videoAID: 2))

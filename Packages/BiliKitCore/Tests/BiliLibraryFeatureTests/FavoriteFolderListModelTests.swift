@@ -12,6 +12,28 @@ import Testing
 @MainActor
 struct FavoriteFolderListModelTests {
     @Test
+    func aWriteReplacesAnInitialReadStillPendingAfterGrace() async throws {
+        let repository = FavoritesRepositoryStub()
+        let model = FavoriteFolderListModel(
+            accountScope: { .signedIn(accountID: 7) },
+            read: { id in
+                let folders = try await repository.favoriteFolders(ownerID: id)
+                if await repository.ownerIDs.count == 1 {
+                    // 首读挂起到被补读取代；超时才报错，避免补读缺失时无限等待。
+                    try await Task.sleep(for: FavoriteFolderListModel.countReadLagGrace * 2)
+                    throw ContentApplicationError.unavailable
+                }
+                return folders
+            }
+        )
+        model.synchronize()
+        try await repository.waitForFolderCalls(1)
+        model.membershipDidChange(added: [30], removed: [])
+        await waitUntilSettled(model)
+        #expect(model.state == .loaded(standardFolders))
+    }
+
+    @Test
     func signedInWindowLoadsTheAccountsFoldersOnce() async {
         let repository = FavoritesRepositoryStub()
         let model = makeModel(repository, scope: .signedIn(accountID: 7))

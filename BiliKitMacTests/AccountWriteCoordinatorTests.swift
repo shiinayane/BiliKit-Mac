@@ -12,7 +12,7 @@ import Testing
 @testable import BiliKit
 
 /// 账户写入只在窗口账户可信（已登录且 mid 已知、不在复核、没有待复核的外部换号）时发出，并绑定该账户；成功后给出结果
-/// 并让本窗口与其他窗口的稍后再看在下次出现时刷新（本窗口乐观移除过的不再刷新）；稍后再看页与收藏夹页的移除先在本地
+/// 并让本窗口与其他窗口的稍后再看在下次出现时刷新（本窗口仍保留乐观移除结果时不再刷新）；稍后再看页与收藏夹页的移除先在本地
 /// 删掉、失败放回原位；「收藏到…」面板确认时只提交勾选的差异，成功后侧栏收藏夹重读；窗口账户一变面板就关闭，重试与
 /// 确认也不在另一个账户下进行；播放页点赞乐观改动、失败放回，反方向的点赞在途时不再发，投币与三连成功后才改状态、三连
 /// 刷新收藏夹；首页推荐的「不感兴趣」与撤销先改卡片标记、失败放回，同一视频的两者同时只发一个，不在推荐里的不发；
@@ -21,6 +21,28 @@ import Testing
 @Suite(.timeLimit(.minutes(1)))
 @MainActor
 struct AccountWriteCoordinatorTests {
+    @Test
+    func removalInvalidatesARefreshThatBroughtTheVideoBack() async throws {
+        let writes = AccountWriteRepositoryStub(holdsWrites: true)
+        let window = try await signedInWindow(
+            process: makeTestProcess(),
+            writes: writes,
+            watchLater: ["BV17x411w7KC"]
+        )
+        defer { window.close() }
+        let model = window.watchLaterModel
+        await load(model)
+        window.accountWrites.removeFromWatchLater(bvid: "BV17x411w7KC")
+        await writes.waitForCallCount(1)
+        model.reload()
+        await model.waitForCurrentTask()
+        let generation = model.successfulReloadGeneration
+        await writes.releaseWrites()
+        await waitForObservedState { window.accountWrites.report != nil }
+        await load(model)
+        #expect(model.successfulReloadGeneration == generation &+ 1)
+    }
+
     @Test(arguments: [
         (AccountSessionScope.signedIn(accountID: 7), false, AccountSessionScope.unresolved, true),
         (.signedIn(accountID: 7), false, .signedIn(accountID: 7), true),

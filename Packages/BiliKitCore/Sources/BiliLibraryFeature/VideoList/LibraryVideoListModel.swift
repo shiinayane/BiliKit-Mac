@@ -96,7 +96,7 @@ public final class LibraryVideoListModel<
     public var isAwaitingAuthenticationRevalidation: Bool {
         revalidation.isAwaiting
     }
-    /// 来源给出的当前条件下的总条数：第一页与加载更多成功时都按响应更新；首次加载、条件变化、失败与 `reset` 时
+    /// 来源给出的当前条件下的总条数：第一页与未跨越移除操作的分页按响应更新；首次加载、条件变化、失败与 `reset` 时
     /// 清空，只在已显示内容时有值。
     public private(set) var totalCount: Int?
     /// 加载中的骨架应画的本页条数。
@@ -172,8 +172,14 @@ public final class LibraryVideoListModel<
     @ObservationIgnored private let loadTask = LatestTask()
     /// 显示的内容是否已被别处的写入改变，等下一次 `loadIfNeeded` 原地刷新；`reload` 开始时清除。
     @ObservationIgnored private var needsReload = false
-    /// 显示的列表每被整体替换一次（换成空列表或第一页加载成功）以 `&+=` 递增；`restoreItem` 只在与移除时相同才放回。
+    /// 显示的列表每被整体替换一次（换成空列表或第一页加载成功）以 `&+=` 递增；确认与回滚只接受同一代的移除。
     @ObservationIgnored private var contentGeneration: UInt64 = 0
+    /// 当前内容里等待写入结果的条目；回滚、确认或整体换页后不再排除。
+    @ObservationIgnored private var pendingRemovals: Set<String> = []
+    /// 本次加载更多与哪些移除重叠。
+    ///
+    /// 写入先成功时仍须挡住旧页的条目和总数，下次请求重新取样。
+    @ObservationIgnored private var pageExclusions: Set<String> = []
     /// 复核代次、是否在等复核与复核后是否已自动重载过。
     private var revalidation = AccountRevalidationProgress()
 
@@ -214,15 +220,31 @@ public final class LibraryVideoListModel<
         needsReload = true
     }
 
-    /// 乐观移除一条（稍后再看页的移除）：先从显示的列表里删掉，总数减一；没有这条或列表不在已加载状态时为 nil。
+    /// 乐观移除一条（稍后再看或取消关注）：先从显示的列表里删掉，总数减一；没有这条或列表不在已加载状态时为 nil。
     ///
-    /// 服务端确认之前只是本地变化，写入失败时交回 `restoreItem` 放回原位。由 App 的写入协调者调用，Task 也归它。
+    /// 写入失败时交回 `restoreItem`，成功时由稍后再看协调者或关注关系效果确认。由 App 的写入协调者调用，Task 也归它。
     public func removeItem(bvid: String) -> LibraryVideoListRemoval<Item, Cursor>? {
         guard phase == .loaded, let removal = list.remove(id: bvid, bvid: self.bvid) else {
             return nil
         }
+        pendingRemovals.insert(bvid)
+        if list.isLoadingMore { pageExclusions.insert(bvid) }
         totalCount = totalCount.map { max(0, $0 - 1) }
         return LibraryVideoListRemoval(removal: removal, contentGeneration: contentGeneration)
+    }
+
+    /// 稍后再看写入成功时由协调者调用；内容被替换或有刷新在途时，效果路由仍须标记过期。
+    public func confirmRemoval(_ removal: LibraryVideoListRemoval<Item, Cursor>) -> Bool {
+        guard phase == .loaded, removal.contentGeneration == contentGeneration else { return false }
+        let id = bvid(removal.removal.item)
+        guard pendingRemovals.remove(id) != nil else { return false }
+        return !list.isRefreshing
+    }
+
+    /// 关注关系效果已确认移除；其他窗口发起的写入也要从当前列表移除。
+    func applyConfirmedRemoval(id: String) {
+        if !pendingRemovals.contains(id) { _ = removeItem(bvid: id) }
+        pendingRemovals.remove(id)
     }
 
     /// 写入失败的回滚：放回原位，总数加一。
@@ -231,6 +253,9 @@ public final class LibraryVideoListModel<
     /// 状态，旧条目放进去会与新内容混排，账户变化时还会把上一账户的条目放进新账户的列表。
     public func restoreItem(_ removal: LibraryVideoListRemoval<Item, Cursor>) {
         guard phase == .loaded, removal.contentGeneration == contentGeneration else { return }
+        let id = bvid(removal.removal.item)
+        guard pendingRemovals.remove(id) != nil else { return }
+        pageExclusions.remove(id)
         let before = list.items.count
         list.restore(removal.removal, bvid: bvid)
         if list.items.count > before {
@@ -262,7 +287,7 @@ public final class LibraryVideoListModel<
                 let result = try await load(firstPageCursor)
                 guard isCurrent() else { return }
                 list.replaceFirstPage(result.page, bvid: bvid)
-                contentGeneration &+= 1
+                invalidateRemovals()
                 displayedFirstPageCursor = firstPageCursor
                 totalCount = result.totalCount
                 knownTotal = result.totalCount.map { (firstPageCursor, $0) }
@@ -295,16 +320,24 @@ public final class LibraryVideoListModel<
     /// 近尾自动加载、显式继续与加载更多失败后的重试共用：请求列表给出的同一游标。
     public func loadMore() {
         guard phase == .loaded, let continuation = list.beginLoadMore() else { return }
+        pageExclusions = pendingRemovals
         loadTask.replace { [weak self] isCurrent in
             guard let self else { return }
             do {
                 let result = try await load(continuation)
                 guard isCurrent() else { return }
-                list.apply(result.page, requested: continuation, bvid: bvid)
-                if let totalCount = result.totalCount {
+                var page = result.page
+                if !pageExclusions.isEmpty {
+                    // 远端总数可能已扣除部分移除，也可能全部未扣；保留本地已调整的值，回滚时才不会重复加一。
+                    page = VideoListPage(
+                        items: page.items.filter { !pageExclusions.contains(bvid($0)) },
+                        nextCursor: page.nextCursor
+                    )
+                } else if let totalCount = result.totalCount {
                     self.totalCount = totalCount
                     knownTotal = (displayedFirstPageCursor, totalCount)
                 }
+                list.apply(page, requested: continuation, bvid: bvid)
             } catch is CancellationError {
                 // 认证切换带来的取消只保留已显示条目，不变成自动扫描。显式继续策略的来源（历史、动态）要求用户显式继续；
                 // 停止策略的来源（稍后再看）没有显式继续入口，记为可重试的加载更多失败，底部的重试请求同一游标，
@@ -437,7 +470,13 @@ public final class LibraryVideoListModel<
     /// 换成空列表，并作废此前的乐观移除。
     private func replaceList() {
         list = emptyList()
+        invalidateRemovals()
+    }
+
+    private func invalidateRemovals() {
         contentGeneration &+= 1
+        pendingRemovals.removeAll()
+        pageExclusions.removeAll()
     }
 
     /// 进入失败页并放弃已显示条目；凭据失败时请求账户复核。
