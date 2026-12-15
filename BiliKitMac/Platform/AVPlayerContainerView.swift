@@ -1,4 +1,5 @@
 import AVKit
+import BiliApplication
 import BiliDanmaku
 import BiliPlayback
 import BiliVideoDetailFeature
@@ -7,9 +8,8 @@ import SwiftUI
 /// 把窗口常驻的播放器宿主 `NativePlayerHostView` 交给 SwiftUI 布局的 representable：自己只是一个容器，挂载时从
 /// `PlayerHostOwner` 取宿主放进来，并把 SwiftUI 侧的回调与提示同步给它；卸载时只把宿主摘下，不拆除。
 ///
-/// 只由 `PlayerHostView` 使用。宿主的创建只在 owner 第一次要它时发生（`makeHost`）；拆除在关窗时由 owner 进行，
-/// 只有关窗后迟到的挂载拿到的不留住的宿主才在这里的卸载时拆除。同一时刻只有一个容器持有宿主：新容器挂载时把宿主从旧
-/// 容器里取走，旧容器之后的更新与卸载都找不到它，不动作。
+/// 只由 `PlayerHostView` 使用。换片和关窗时的拆除归 owner；关窗后迟到挂载的临时宿主由容器拆除。
+/// 同一时刻只有一个容器持有宿主：新容器挂载时把宿主从旧容器里取走，旧容器之后的更新与卸载不动作。
 struct AVPlayerContainerView: NSViewRepresentable {
     let player: SeekTrackingPlayer
     let renderer: CoreAnimationDanmakuRenderer
@@ -31,6 +31,7 @@ struct AVPlayerContainerView: NSViewRepresentable {
     let actionMenu: PlayerActionMenuActions
     let playbackEnd: PlayerPlaybackEndActions
     let chapterAnnouncements: NativePlayerHostView.ChapterAnnouncementObserving
+    let playbackIdentity: PlaybackItemIdentity?
     let focusIdentity: String?
     let hdrEnvironment: PlaybackHDREnvironment
     let hostOwner: PlayerHostOwner
@@ -43,17 +44,24 @@ struct AVPlayerContainerView: NSViewRepresentable {
 
     func makeNSView(context: Context) -> NSView {
         let container = NSView()
-        let host = hostOwner.host { makeHost() }
+        let host = mountHost(in: container)
+        update(host, context: context)
+        return container
+    }
+
+    /// 挂载和原地换片共用同一套接线，同一容器复用宿主时保留已登记的逐页观察和键盘焦点。
+    private func mountHost(in container: NSView) -> NativePlayerHostView {
+        let host = hostOwner.host(for: playbackIdentity, making: makeHost)
+        guard host.superview !== container else { return host }
         host.removeFromSuperview()
         host.mountInPage(playbackEnd: playbackEnd, chapterAnnouncements: chapterAnnouncements)
         host.frame = container.bounds
         host.autoresizingMask = [.width, .height]
         container.addSubview(host)
-        update(host, context: context)
-        return container
+        return host
     }
 
-    /// 窗口第一次需要宿主时创建，并做不随页面变化的配置：挂上 player、原生全屏与画中画开关、HDR 登记；其余随页面
+    /// 为每个新宿主做不随页面变化的配置：挂上 player、原生全屏与画中画开关、HDR 登记；其余随页面
     /// 变化的回调与提示由每次的 `update` 同步。
     private func makeHost() -> NativePlayerHostView {
         let view = NativePlayerHostView(
@@ -89,8 +97,9 @@ struct AVPlayerContainerView: NSViewRepresentable {
     }
 
     func updateNSView(_ container: NSView, context: Context) {
+        // 已被新容器取走宿主的旧容器不能凭迟到的更新把它抢回来。
         guard let host = Self.host(in: container) else { return }
-        update(host, context: context)
+        update(hostOwner.retains(host) ? mountHost(in: container) : host, context: context)
     }
 
     private func update(_ view: NativePlayerHostView, context: Context) {
