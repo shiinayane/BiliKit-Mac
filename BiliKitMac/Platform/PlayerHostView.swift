@@ -10,7 +10,7 @@ import SwiftUI
 /// 把唯一 `AVPlayer` 宿主与弹幕 overlay 组合为稳定的播放 surface。
 ///
 /// 响应式页面可以重排这个 View，但不应创建第二个 player host：AppKit 宿主归窗口的 `PlayerHostOwner`，这个 View
-/// 卸载时宿主只被摘下，关窗时才断开 player 并释放弹幕 surface ownership。
+/// 卸载时宿主只被摘下，换宿主或关窗时才断开 player 并释放弹幕 surface ownership。
 struct PlayerHostView: View {
     @State private var previewEndedNotice: String?
     let player: SeekTrackingPlayer
@@ -105,6 +105,7 @@ struct PlayerHostView: View {
             actionMenu: actionMenu,
             playbackEnd: playbackEnd,
             chapterAnnouncements: chapterAnnouncements,
+            playbackIdentity: videoModel?.presentedPlaybackIdentity,
             focusIdentity: videoModel?.presentedBVID,
             hdrEnvironment: hdrEnvironment,
             hostOwner: hostOwner
@@ -156,6 +157,15 @@ struct PlayerHostView: View {
     }
 }
 
+/// 记录 AVKit 占用宿主的区间，供 SwiftUI 容器在交接完成后重新判断换片；不负责导航或画中画还原。
+@MainActor
+@Observable
+final class PlayerHostPresentation {
+    var fullScreen = false
+    var pictureInPicture = false
+    var isDetached: Bool { fullScreen || pictureInPicture }
+}
+
 /// 唯一的播放器 AppKit 宿主：`AVPlayerView` 子类，在 content overlay 上挂弹幕层与 SwiftUI
 /// 提示浮层。
 ///
@@ -187,6 +197,7 @@ final class NativePlayerHostView: AVPlayerView {
     private var cancelChapterAnnouncements: (@MainActor () -> Void)?
     private let overlayHostingView: PassthroughHostingView<PlayerOverlayView>
     private var installedDanmakuOverlay = false
+    let presentation = PlayerHostPresentation()
     private var isPresentingFullScreen = false
     /// 画中画的状态与「还原」的交接；只有窗口留住的宿主有，由 `PlayerHostOwner` 交来。
     var pictureInPicture: PlayerPictureInPicture?
@@ -485,7 +496,7 @@ final class NativePlayerHostView: AVPlayerView {
         window.makeFirstResponder(self)
     }
 
-    /// 拆除宿主：常驻宿主由 `PlayerHostOwner.close()` 在关窗时调用一次，关窗后迟到挂载的不留住宿主由
+    /// 拆除宿主：由 `PlayerHostOwner` 在换片重建或关窗时调用，关窗后迟到挂载的不留住宿主由
     /// `AVPlayerContainerView` 在卸载时调用。
     ///
     /// 按顺序：写入结果交回窗口、清除提示、停止播完的处理与章节提示、撤销弹幕 surface、解开弹幕时钟与 item timebase 的绑定、停止失焦与 player
@@ -765,6 +776,7 @@ final class NativePlayerHostView: AVPlayerView {
 
 extension NativePlayerHostView: AVPlayerViewDelegate {
     func playerViewWillEnterFullScreen(_ playerView: AVPlayerView) {
+        presentation.fullScreen = true
         isPresentingFullScreen = true
         writeResults?.presentOnPlayer(true)
     }
@@ -772,5 +784,10 @@ extension NativePlayerHostView: AVPlayerViewDelegate {
     func playerViewWillExitFullScreen(_ playerView: AVPlayerView) {
         isPresentingFullScreen = false
         writeResults?.presentOnPlayer(false)
+    }
+
+    // willExit 时收回浮层提示，但要等退出动画完成才能断开播放器。
+    func playerViewDidExitFullScreen(_ playerView: AVPlayerView) {
+        presentation.fullScreen = false
     }
 }
