@@ -1,41 +1,27 @@
 import AppKit
 import BiliApplication
 
-/// 窗口持有一个播放器宿主，页面卸载时只摘下它，换片兼容处理见 ARCHITECTURE「播放页布局」。
+/// 窗口唯一的播放器宿主 `NativePlayerHostView` 的 owner：宿主随窗口存活，播放页卸载时只把它从窗口里摘下。
 ///
-/// 持有画中画交接和写入结果的显示入口，每个新宿主都接到同一份。player、弹幕 renderer 与 controller 归窗口组装。
-/// 换宿主时先拆旧的再建新的，避免两套观察与弹幕时钟同时绑定。关窗时由 `WindowComposition.close()` 在关闭播放
-/// 之后调用 `close()`；之后的迟到挂载只得到不留住的临时宿主，由容器卸载时拆除。
+/// 拥有宿主实例、画中画的交接（`pictureInPicture`）与写入结果交给播放器的一面（`writeResults`），后两者交给留住的宿主；
+/// 不拥有 player、弹幕 renderer 与 controller，它们由窗口组装持有。播放页的 `AVPlayerContainerView` 挂载时经 `host(making:)` 取同一个宿主放进自己的容器，卸载时只摘下：摘下期间 player、弹幕时钟绑定与 item 观察都保留，
+/// 页面被换掉时画面不会随卸载先被清空。逐页的观察与提示由宿主自己在挂上、摘下时开关（见 `NativePlayerHostView`）。
+///
+/// 拆除只在 `close()`：由 `WindowComposition.close()` 在关闭播放之后调用一次，顺序的理由见那里。之后再有挂载（SwiftUI
+/// 在关窗后迟到的更新）只拿到不留住的新宿主，由容器卸载时拆除。
 @MainActor
 final class PlayerHostOwner {
-    /// 仅在已验证悬停后控制条不再自动隐藏的系统上承担重建成本，见 ARCHITECTURE「播放页布局」。
-    static let needsHostReplacement: Bool = {
-        let version = ProcessInfo.processInfo.operatingSystemVersion
-        return version.majorVersion == 27 && version.minorVersion == 3
-    }()
-
     private var host: NativePlayerHostView?
-    private var hostIdentity: PlaybackItemIdentity?
     private var isClosed = false
     /// 窗口的画中画状态与「还原」交接；宿主创建前就在，导航在窗口组装时接上。
     let pictureInPicture = PlayerPictureInPicture()
     /// 窗口的写入结果交给播放器的一面；窗口组装在构造写入协调者后接上，宿主创建时交给它。
     var writeResults: PlayerWriteResults?
 
-    /// 容器挂载和更新时传入已安装的媒体身份，加载中和失败时的 nil 不抹掉上一次成功安装的身份。
+    /// 窗口的宿主；还没有时用 `make` 创建并留住。
     ///
-    /// 全屏和画中画交接期间保留旧身份，等 AVKit 归还视图后由容器按最新身份重新判断。
-    func host(
-        for identity: PlaybackItemIdentity?,
-        making make: () -> NativePlayerHostView
-    ) -> NativePlayerHostView {
-        if Self.needsHostReplacement, let identity, !isClosed {
-            if let host, let hostIdentity, hostIdentity != identity {
-                guard !host.presentation.isDetached else { return host }
-                discardHost()
-            }
-            hostIdentity = identity
-        }
+    /// 关窗之后用 `make` 新建一个不留住的宿主。
+    func host(making make: () -> NativePlayerHostView) -> NativePlayerHostView {
         if let host { return host }
         let created = make()
         if !isClosed {
@@ -51,18 +37,13 @@ final class PlayerHostOwner {
         host === view
     }
 
-    /// 关窗时调用一次，重复调用不再动作。
+    /// 关窗时调用一次：拆除宿主并放开它；重复调用不再动作。
     func close() {
         guard !isClosed else { return }
         isClosed = true
-        discardHost()
-    }
-
-    private func discardHost() {
         host?.tearDown()
         host?.removeFromSuperview()
         host = nil
-        hostIdentity = nil
     }
 }
 

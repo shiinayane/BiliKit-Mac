@@ -29,6 +29,8 @@ feed = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(feed)
 CONFIG = json.loads((ROOT / 'Updates/cloudflare/release.json').read_text())
 RELEASE_DOCS = ROOT / 'docs/release'
+GENERAL_DMG = f'BiliKit-{feed.GENERAL_VERSION}-{feed.GENERAL_BUILD}-arm64.dmg'
+GENERAL_URL = f'https://github.com/{REPO}/releases/download/v{feed.GENERAL_VERSION}/{GENERAL_DMG}'
 TAP_REPO = 'shiinayane/homebrew-tap'
 TAP_CASK = 'Casks/bilikit.rb'
 # cask 的 url 由 version 的两段拼出，必须与 prepare 生成的 DMG 文件名同形；不一致说明 tap 被手动改过，停下核对。
@@ -192,10 +194,14 @@ def preflight():
         feed.validate_feed(old.read_bytes(), CONFIG)
         items = ET.fromstring(old.read_bytes()).findall('channel/item')
         require(build > max([int(i.findtext('s:version', namespaces=feed.NS)) for i in items] or [0]), 'build 必须高于线上全部版本')
-    # 公开后才写 tap；权限、cask 结构与回退在冻结前确认，避免 Release 与 feed 已上线而 tap 落后。
-    # 此时还没有 DMG，占位 SHA 只参与检查，结果丢弃。
-    require(json.loads(run('gh', 'api', f'repos/{TAP_REPO}'))['permissions']['push'], '当前 gh 账号不能写 tap 仓库')
-    bump_cask(read_tap()[0], v, build, '0' * 64)
+        if v == feed.TARGET_VERSION:
+            require(len(items) == 1 and items[0].find('enclosure').get('url') == GENERAL_URL,
+                    '定向更新需要线上已有 1.10.4 通用安装包')
+    if v != feed.TARGET_VERSION:
+        # 公开后才写 tap；权限、cask 结构与回退在冻结前确认，避免 Release 与 feed 已上线而 tap 落后。
+        # 此时还没有 DMG，占位 SHA 只参与检查，结果丢弃。
+        require(json.loads(run('gh', 'api', f'repos/{TAP_REPO}'))['permissions']['push'], '当前 gh 账号不能写 tap 仓库')
+        bump_cask(read_tap()[0], v, build, '0' * 64)
     return {'commit': commit, 'version': v, 'build': build, 'tag': tag, 'ci': ci_url,
             'created': datetime.datetime.now(datetime.timezone.utc).isoformat()}
 
@@ -324,6 +330,25 @@ def verify_dmg(dmg, app, state, out):
         run('diskutil', 'eject', mount)
 
 
+def target_appcast(current, previous):
+    """只拼接已验签的通用更新项，系统范围写入后由调用方重新签署整个 feed。"""
+    channel = current.find('channel')
+    require(len(channel.findall('item')) == 1 and len(previous.findall('channel/item')) == 1,
+            '定向发布需要一个新版本和一个线上通用版本')
+    item = channel.find('item')
+    require(item.findtext('s:shortVersionString', namespaces=feed.NS) == feed.TARGET_VERSION,
+            '定向更新版本不匹配')
+    item.find('s:minimumSystemVersion', feed.NS).text = feed.TARGET_OS
+    ET.SubElement(item, f'{{{feed.SPARKLE}}}maximumSystemVersion').text = feed.TARGET_OS
+    channel.append(previous.find('channel/item'))
+    feed.validate_targets(channel.findall('item'))
+
+
+def fetch_general_archive(directory):
+    """仅下载已发布的通用包供双包验签，禁止从候选 XML 取任意下载地址。见 SECURITY-MODEL §7。"""
+    download(GENERAL_URL, directory / GENERAL_DMG)
+
+
 def prepare(out):
     manifest = out / 'release.json'
     if manifest.exists():
@@ -399,12 +424,27 @@ def prepare(out):
     step('dmg_notary', lambda: notarize(dmg, 'dmg', out))
     verify_dmg(dmg, app, state, out)
     def appcast():
-        # generate_appcast 只嵌入与安装包同名的 .md 说明。
-        (staging / (dmg.stem + '.md')).write_text(release_notes(state['version']))
+        # 重试时隔离旧 XML 和通用包，避免 generate_appcast 把通用包指向专版的 tag。
         binary = scratch / 'SourcePackages/artifacts/sparkle/Sparkle/bin/generate_appcast'
-        logged(out / 'appcast.log', binary, '--maximum-deltas', '0', '--download-url-prefix',
-               f"https://github.com/{REPO}/releases/download/{state['tag']}/", '--embed-release-notes', staging)
-        feed.validate_feed((staging / 'appcast.xml').read_bytes(), CONFIG, staging)
+        with tempfile.TemporaryDirectory(dir=scratch) as directory:
+            work = Path(directory)
+            shutil.copyfile(dmg, work / dmg.name)
+            (work / (dmg.stem + '.md')).write_text(release_notes(state['version']))
+            logged(out / 'appcast.log', binary, '--maximum-deltas', '0', '--download-url-prefix',
+                   f"https://github.com/{REPO}/releases/download/{state['tag']}/", '--embed-release-notes', work)
+            xml = work / 'appcast.xml'
+            if state['version'] == feed.TARGET_VERSION:
+                old = work / 'previous.xml'
+                download(FEED, old)
+                feed.validate_feed(old.read_bytes(), CONFIG)
+                current = ET.parse(xml)
+                target_appcast(current.getroot(), ET.parse(old).getroot())
+                ET.register_namespace('sparkle', feed.SPARKLE)
+                current.write(xml, encoding='utf-8', xml_declaration=True)
+                logged(out / 'sign-appcast.log', binary.with_name('sign_update'), xml)
+                fetch_general_archive(staging)
+            feed.validate_feed(xml.read_bytes(), CONFIG, staging)
+            xml.replace(staging / 'appcast.xml')
     step('appcast', appcast)
     state['assets'] = {p.name: {'sha256': digest(p), 'bytes': p.stat().st_size} for p in (dmg, staging / 'appcast.xml')}
     (staging / 'SHA256SUMS').write_text(''.join(f"{v['sha256']}  {k}\n" for k, v in state['assets'].items()))
@@ -419,7 +459,11 @@ def validate_candidate_assets(out, state):
     data = (staging / 'appcast.xml').read_bytes()
     feed.validate_feed(data, CONFIG, staging)
     items = ET.fromstring(data).findall('channel/item')
-    require(len(items) == 1, '候选 feed 只能包含当前完整包')
+    targeted = state['version'] == feed.TARGET_VERSION
+    require(len(items) == (2 if targeted else 1), '候选更新项数量不符合发布范围')
+    if targeted:
+        require(items[1].find('enclosure').get('url') == GENERAL_URL, '通用更新必须指向原版安装包')
+        validate_release_item(items[1], release_notes(feed.GENERAL_VERSION))
     item = items[0]
     require(item.findtext('s:version', namespaces=feed.NS) == str(state['build']) and
             item.findtext('s:shortVersionString', namespaces=feed.NS) == state['version'], 'feed 与冻结版本不一致')
@@ -488,7 +532,8 @@ def publish(out, acceptance):
     existing_tag = run('git', 'ls-remote', 'origin', 'refs/tags/' + state['tag'])
     require(not existing_tag or existing_tag.split()[0] == state['commit'], 'tag 已被占用；拒绝公开错误源码')
     if release['isDraft']:
-        run('gh', 'release', 'edit', state['tag'], '--repo', REPO, '--draft=false', '--prerelease=false', '--latest')
+        run('gh', 'release', 'edit', state['tag'], '--repo', REPO, '--draft=false', '--prerelease=false',
+            '--latest=false' if state['version'] == feed.TARGET_VERSION else '--latest')
     # Retry after interruption is read/verify only for existing public assets.
     remote_sha = run('git', 'ls-remote', 'origin', 'refs/tags/' + state['tag']).split()[0]
     require(remote_sha == state['commit'], '公开 tag 与源码不一致；停止 feed 部署')
@@ -497,7 +542,10 @@ def publish(out, acceptance):
     for name, value in expected.items():
         download(f"https://github.com/{REPO}/releases/download/{state['tag']}/{name}", downloads / name)
         require(digest(downloads / name) == value['sha256'], '匿名下载 hash 错误；停止 feed 部署')
-    dmg = next(downloads.glob('*.dmg'))
+    dmg = downloads / next(iter(expected))
+    if state['version'] == feed.TARGET_VERSION:
+        fetch_general_archive(downloads)
+        feed.validate_feed((out / 'assets/appcast.xml').read_bytes(), CONFIG, downloads)
     verify_dmg(dmg, out / 'export/BiliKit.app', state, out)
     # Never deploy from an arbitrary dirty deployment checkout.
     deployment = out / 'deployment'
@@ -511,7 +559,7 @@ def publish(out, acceptance):
     download(FEED, downloads / 'live-appcast.xml')
     require(digest(downloads / 'live-appcast.xml') == digest(out / 'assets/appcast.xml'), '线上 feed 尚未与本次部署一致；检查缓存后复验')
     feed.validate_feed((downloads / 'live-appcast.xml').read_bytes(), CONFIG, downloads)
-    tap = update_tap(state)
+    tap = None if state['version'] == feed.TARGET_VERSION else update_tap(state)
     save(out / 'published.json', {'tag': state['tag'], 'commit': state['commit'], 'assets': expected,
                                   'feed_sha256': digest(downloads / 'live-appcast.xml'), 'tap_commit': tap})
     print(f"发布完成：https://github.com/{REPO}/releases/tag/{state['tag']}")
