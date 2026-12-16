@@ -14,6 +14,26 @@ from urllib.parse import unquote, urlsplit
 ROOT = Path(__file__).resolve().parent
 SPARKLE = "http://www.andymatuschak.org/xml-namespaces/sparkle"
 NS = {"s": SPARKLE}
+# 仅这次修复限定系统版本，普通更新仍覆盖所有受支持的系统。见 SECURITY-MODEL §7。
+TARGET_VERSION = "1.10.5"
+TARGET_OS = "27.3.0"
+GENERAL_VERSION = "1.10.4"
+GENERAL_BUILD = "30"
+
+
+def validate_targets(items):
+    """限制专版的适用范围，同时保证其余系统仍有通用更新。"""
+    versions = [item.findtext("s:shortVersionString", namespaces=NS) for item in items]
+    if TARGET_VERSION in versions:
+        require(versions == [TARGET_VERSION, GENERAL_VERSION]
+                and items[1].findtext("s:version", namespaces=NS) == GENERAL_BUILD,
+                "专版需要保留 1.10.4 通用更新")
+    for version, item in zip(versions, items):
+        targeted = version == TARGET_VERSION
+        minimum = [node.text for node in item.findall("s:minimumSystemVersion", NS)]
+        maximum = [node.text for node in item.findall("s:maximumSystemVersion", NS)]
+        require(minimum == ([TARGET_OS] if targeted else ["15.0"])
+                and maximum == ([TARGET_OS] if targeted else []), "更新项的系统范围不符合发布策略")
 
 
 def require(condition, message):
@@ -61,13 +81,13 @@ def validate_feed(data, config, archives=None):
     require(not root.findall(".//s:deltas", NS), "当前发布流程只允许完整包")
     require(not root.findall(".//s:releaseNotesLink", NS), "请使用内嵌发布说明")
     require(not root.findall(".//s:fullReleaseNotesLink", NS), "请使用内嵌发布说明")
+    validate_targets(items)
     versions = set()
     for item in items:
         version = item.findtext("s:version", namespaces=NS)
         require(version is not None and re.fullmatch(r"[1-9][0-9]*", version), "需要正整数 build")
         require(int(version) >= 2 and version not in versions, "build 必须唯一且至少为 2")
         versions.add(version)
-        require(item.findtext("s:minimumSystemVersion", namespaces=NS) == "15.0", "最低系统必须为 15.0")
         enclosures = item.findall("enclosure")
         require(len(enclosures) == 1, "每个更新项需要一个完整安装包")
         enclosure = enclosures[0]

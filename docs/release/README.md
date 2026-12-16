@@ -21,6 +21,15 @@ Developer ID、`BiliKit-Notary` 与 Sparkle EdDSA key。GitHub Actions 只跑 ma
 - 每次检查最终签名身份、profile 允许范围、有效期与精确 Keychain entitlement；wildcard profile 的
   允许范围不等于 App 实际使用 wildcard identity。
 
+## 1.10.5 定向发布例外
+
+- 1.10.5（31）仅通过 Sparkle 向 macOS 27.3 推送。最低和最高系统版本均为 `27.3.0`，不含 27.3.1。
+  该条件只筛选系统版本，无法区分同一版本的不同构建号。安装包的最低运行要求仍为 macOS 15。
+- `preflight` 要求线上是 1.10.4（30）。`prepare` 从验签通过的线上 feed 保留该通用项，加入专版范围后用
+  Sparkle `sign_update` 重签整个 feed。通用 DMG 仅供双包验签，草稿只上传 1.10.5 的 DMG。
+- `publish` 公开专版但不标 GitHub Latest，部署前后验签两个安装包。此版本跳过 tap 写权限检查和更新，
+  验收时核对 Latest 和 cask 仍为 1.10.4。其余版本遵循下方的通用发布流程。
+
 ## 1. 检查与准备
 
 ```sh

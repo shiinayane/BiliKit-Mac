@@ -142,6 +142,30 @@ class ReleaseSafetyTests(unittest.TestCase):
             with self.subTest(parts=parts), self.assertRaises(ValueError):
                 release.validate_release_item(item(*parts), notes)
 
+    def test_targeted_feed_keeps_general_upgrade_and_excludes_other_systems(self):
+        def rss(version, build):
+            return release.ET.fromstring(f'<rss xmlns:s="{release.feed.SPARKLE}" version="2.0"><channel><item>'
+                                         f'<s:version>{build}</s:version><s:shortVersionString>{version}</s:shortVersionString>'
+                                         '<s:minimumSystemVersion>15.0</s:minimumSystemVersion></item></channel></rss>')
+        current = rss('1.10.5', 31)
+        previous = rss('1.10.4', 30)
+        with self.assertRaises(ValueError):
+            release.feed.validate_targets(current.findall('channel/item'))
+        release.target_appcast(current, previous)
+        items = current.findall('channel/item')
+        release.feed.validate_targets(items)
+        def versions(field):
+            return [item.findtext('s:' + field, namespaces=release.feed.NS) for item in items]
+        self.assertEqual(versions('shortVersionString'), ['1.10.5', '1.10.4'])
+        self.assertEqual(versions('minimumSystemVersion'), ['27.3.0', '15.0'])
+        self.assertEqual(versions('maximumSystemVersion'), ['27.3.0', None])
+        with self.assertRaises(ValueError):
+            release.feed.validate_targets(items[:1])
+        items[0].find('s:maximumSystemVersion', release.feed.NS).text = '27.3.1'
+        with self.assertRaises(ValueError):
+            release.feed.validate_targets(items)
+        release.feed.validate_targets(rss('1.11.0', 32).findall('channel/item'))
+
     def test_tap_cask_only_moves_forward_to_the_same_dmg(self):
         def cask(version='1.6.0,14', sha='a' * 64, url=release.CASK_URL):
             return f'cask "bilikit" do\n  version "{version}"\n  sha256 "{sha}"\n\n  {url}\nend\n'

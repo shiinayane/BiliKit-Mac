@@ -712,7 +712,8 @@ DASH 只在 `RepresentationIndexLoader` 做一次，progressive 在 bridge 构�
 ### 分发
 
 - Developer ID 站外 DMG + 公证，不走 Mac App Store；更新用 Sparkle 完整包 + Cloudflare 静态签名 appcast，
-  不自研更新器。
+  不自研更新器。定向修复通过同一签名 feed 的系统版本上下限筛选，同时保留通用更新项。
+  GitHub Latest 和 Homebrew 只跟随通用版本，见 [发布流程](release/README.md)。
 - Homebrew 只走自有 tap `shiinayane/homebrew-tap`，cask 指向同一个 GitHub Release DMG，由 `release.py publish`
   在 feed 上线后更新；cask 声明 `auto_updates`，升级仍交给 Sparkle。官方 cask 有知名度门槛，不自行提交。
 - 1.0.0 是最后一个 Universal 版本；此后 Release 主程序只含 `arm64`，Sparkle 官方嵌套组件保留其自带
