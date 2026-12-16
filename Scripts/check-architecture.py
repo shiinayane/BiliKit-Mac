@@ -187,6 +187,8 @@ EXTRA_ALLOWED = {
     "BiliKitMac/Composition/WindowAdapters.swift": {"BiliCommentsUI"},
     "BiliKitMac/Composition/WindowComposition.swift": {"BiliCommentsUI"},
     "BiliKitMac/Platform/AccountAvatarImage.swift": {"BiliVideoCollectionUI"},
+    # 仅悬停修正通过 Objective-C 运行时校验 AVKit 实例变量的类型与偏移，见 ARCHITECTURE「播放页布局」。
+    "BiliKitMac/Platform/AVKitControlsHoverFix.swift": {"ObjectiveC"},
     # 播放器宿主的 SwiftUI representable：配置 AVPlayerView 子类（AVKit），接收弹幕 renderer 与 controller、播放引擎的字幕切换结果。
     "BiliKitMac/Platform/AVPlayerContainerView.swift": {"AVKit", "BiliDanmaku", "BiliPlayback"},
     "BiliKitMac/Platform/AppUpdater.swift": {"Sparkle"},

@@ -31,6 +31,8 @@ import os
 /// 登记、离开窗口时注销，由本视图持有；回调都在主线程。
 @MainActor
 final class DanmakuOverlayView: NSView {
+    /// 仅在受影响系统上随窗口挂载，离开窗口时释放观察和本地事件监听。
+    private(set) var controlsHoverFix: AVKitControlsHoverFix?
     private let renderer: CoreAnimationDanmakuRenderer
     private let controller: DanmakuPresentationController
     /// 按绑定 item 的 timebase 运行的时钟；renderer 的 `rootLayer` 在 surface 接管期间挂在它的时钟层下。
@@ -88,12 +90,14 @@ final class DanmakuOverlayView: NSView {
     override func viewWillMove(toWindow newWindow: NSWindow?) {
         super.viewWillMove(toWindow: newWindow)
         stopObservingScreenChanges()
+        controlsHoverFix = nil
     }
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         if let window {
             startObservingScreenChanges(of: window)
+            controlsHoverFix = AVKitControlsHoverFix(overlay: self)
             attachSurfaceIfNeeded()
             needsAncestorCheck = true
             checkClockAncestorsIfNeeded()
@@ -147,10 +151,12 @@ final class DanmakuOverlayView: NSView {
 
     // 只由跟踪区直接投递，不调用 super：默认实现沿响应链转发，AVKit 自己的跟踪区已经收到同一次移动。
     override func mouseMoved(with event: NSEvent) {
+        controlsHoverFix?.clearStaleHover(event: event)
         updateLinkCursor(isOverCard: visibleLinkCard(at: location(of: event)) != nil)
     }
 
     override func mouseExited(with event: NSEvent) {
+        controlsHoverFix?.clearStaleHover(event: event)
         updateLinkCursor(isOverCard: false)
     }
 

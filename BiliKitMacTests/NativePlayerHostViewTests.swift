@@ -12,7 +12,7 @@ import Testing
 /// 播放器宿主视图与弹幕 overlay 的生命周期：Now Playing 交给进程级控制器，准备播放期间屏蔽原生控件的操作。
 ///
 /// overlay 释放时呈现控制器与时钟随之释放；弹幕 surface 在窗口间挪动时保留已挂的弹幕；换 item 时在同一次调用
-/// 里清屏并把时钟换绑到新 item；页面卸载只摘下宿主，换片按系统版本重建，关窗时拆除。
+/// 里清屏并把时钟换绑到新 item；页面卸载只摘下宿主，换片保持宿主与播放器绑定，关窗时拆除。
 @Suite(.serialized, .timeLimit(.minutes(1)))
 struct NativePlayerHostViewTests {
     /// 局部时间与 item 时间的容差（秒）：两者按同一个宿主时刻换算，只差浮点与 CMTime 取整误差。
@@ -148,7 +148,7 @@ struct NativePlayerHostViewTests {
 
     @Test
     @MainActor
-    func windowHostSurvivesRemountAndWaitsForAVKitBeforeReplacement() async throws {
+    func windowHostSurvivesRemountAndMediaChangeUntilClosure() async throws {
         let renderer = CoreAnimationDanmakuRenderer(
             beginTimeAtMediaZero: DanmakuTimebaseClock.beginTimeAtMediaZero
         )
@@ -156,8 +156,8 @@ struct NativePlayerHostViewTests {
         let player = SeekTrackingPlayer()
         let owner = PlayerHostOwner()
         let hdrEnvironment = PlaybackHDREnvironment()
-        let first = PlaybackItemIdentity(bvid: "BV1xx411c7mD", cid: 1)
-        let page = { (identity: PlaybackItemIdentity?) in
+        let first = "BV1xx411c7mD"
+        let page = { (bvid: String?) in
             AnyView(
                 AVPlayerContainerView(
                     player: player,
@@ -194,8 +194,7 @@ struct NativePlayerHostViewTests {
                         handleEnded: { _, _ in nil }
                     ),
                     chapterAnnouncements: { _ in {} },
-                    playbackIdentity: identity,
-                    focusIdentity: identity?.bvid,
+                    focusIdentity: bvid,
                     hdrEnvironment: hdrEnvironment,
                     hostOwner: owner
                 )
@@ -233,39 +232,15 @@ struct NativePlayerHostViewTests {
         defer { media.remove() }
         let item = AVPlayerItem(url: media.mediaURL)
         player.replaceCurrentItem(with: item)
-        hosting.rootView = page(PlaybackItemIdentity(bvid: first.bvid, cid: 2))
+        hosting.rootView = page("BV1yy411c7mD")
         hosting.layoutSubtreeIfNeeded()
-        if PlayerHostOwner.needsHostReplacement {
-            try #require(await waitUntil { host.player == nil })
-            let replacement = try #require(Self.playerHost(in: hosting))
-            #expect(replacement !== host)
-            #expect(replacement.player === player)
-            #expect(player.currentItem === item)
-            #expect(hdrEnvironment.playerView === replacement)
+        #expect(Self.playerHost(in: hosting) === host)
+        #expect(host.player === player)
+        #expect(player.currentItem === item)
+        #expect(hdrEnvironment.playerView === host)
 
-            replacement.playerViewWillEnterFullScreen(replacement)
-            hosting.rootView = page(first)
-            hosting.layoutSubtreeIfNeeded()
-            replacement.playerViewWillExitFullScreen(replacement)
-            #expect(replacement.player === player)
-            replacement.playerViewDidExitFullScreen(replacement)
-            try #require(await waitUntil { replacement.player == nil })
-
-            let restored = try #require(Self.playerHost(in: hosting))
-            restored.playerViewWillStartPicture(inPicture: restored)
-            hosting.rootView = page(PlaybackItemIdentity(bvid: "BV1yy411c7mD", cid: first.cid))
-            hosting.layoutSubtreeIfNeeded()
-            restored.playerViewDidStartPicture(inPicture: restored)
-            #expect(restored.player === player)
-            restored.playerViewDidStopPicture(inPicture: restored)
-            try #require(await waitUntil { restored.player == nil })
-        } else {
-            #expect(Self.playerHost(in: hosting) === host)
-        }
-
-        let active = try #require(Self.playerHost(in: hosting))
         owner.close()
-        #expect(active.player == nil)
+        #expect(host.player == nil)
 
         hosting.rootView = AnyView(Color.clear)
         hosting.layoutSubtreeIfNeeded()

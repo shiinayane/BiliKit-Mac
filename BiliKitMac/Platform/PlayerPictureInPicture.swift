@@ -67,22 +67,12 @@ final class PlayerPictureInPicture {
 }
 
 extension NativePlayerHostView: AVPlayerViewPictureInPictureDelegate {
-    func playerViewWillStartPicture(inPicture playerView: AVPlayerView) {
-        presentation.pictureInPicture = true
-    }
-
-    func playerView(_ playerView: AVPlayerView, failedToStartPictureInPictureWithError error: Error)
-    {
-        presentation.pictureInPicture = false
-    }
-
     func playerViewDidStartPicture(inPicture playerView: AVPlayerView) {
         pictureInPicture?.didStart()
     }
 
     func playerViewDidStopPicture(inPicture playerView: AVPlayerView) {
         pictureInPicture?.didStop()
-        presentation.pictureInPicture = false
     }
 
     func playerView(
