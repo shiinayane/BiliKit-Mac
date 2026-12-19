@@ -441,8 +441,9 @@ layer 挂在时钟层下，由 item timebase 直接驱动；哪些弹幕在屏�
   确认活动窗口内指针已离开控件且无正在进行的交互时，才清除 `AVDesktopPlayerViewContentView` 的
   `_mouseIsOverControlsView`。拖动期间原生隐藏计时可能到期，导致滑块比控制栏晚消失。仅在松手后确实清除
   标记时调用签名匹配的 `showControlsTemporarily`，让 AVKit 重新计时并淡出；方法不可用时只清标记。
-  切回应用时若指针已经在视频和弹幕层之外，还会取消该视图遗留的 `_wantsMouseHiddenOnControlsHide`，
-  并按原生退出路径调用签名匹配的 `_hideControlsWithTrigger:` 结束移动计时，避免旧计时器到期时重新请求隐藏侧栏上的箭头。
+  AVKit 在隐藏计时到期时可能重新请求隐藏视频外的鼠标。通过 KVO 观察内容视图的 `showingPlaybackControls`，
+  在控件转为隐藏时同步复查指针位置。仅当指针在视频和弹幕层之外时清除该视图的 `_wantsMouseHiddenOnControlsHide`。
+  提前清除会被计时器覆盖，主动结束计时又会让控制条过早消失。内容视图变化时先撤销旧观察，弹幕层离窗时一并注销。
   画面内的指针显隐仍由 AVKit 决定，不拦截或改写全局光标行为。
   私有内存布局可能变化，系统构建号、字段类型与范围或视图关系不符时不干预。新系统默认不启用这项修正。
   确认系统已修复并结束对受影响构建的兼容后，删除该文件、弹幕层的持有与事件接线、宿主的全屏完成回调、

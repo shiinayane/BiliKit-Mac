@@ -771,7 +771,7 @@ extension NativePlayerHostView: AVPlayerViewDelegate {
 
     // 全屏切换会更换原生控制栏，等目标窗口的布局就绪后才能判断指针是否仍在控件上。
     func playerViewDidEnterFullScreen(_ playerView: AVPlayerView) {
-        danmakuOverlay.controlsHoverFix?.recheckAfterInteraction()
+        danmakuOverlay.fullScreenTransitionDidEnd()
     }
 
     func playerViewWillExitFullScreen(_ playerView: AVPlayerView) {
@@ -780,6 +780,6 @@ extension NativePlayerHostView: AVPlayerViewDelegate {
     }
 
     func playerViewDidExitFullScreen(_ playerView: AVPlayerView) {
-        danmakuOverlay.controlsHoverFix?.recheckAfterInteraction()
+        danmakuOverlay.fullScreenTransitionDidEnd()
     }
 }

@@ -32,7 +32,7 @@ import os
 @MainActor
 final class DanmakuOverlayView: NSView {
     /// 仅在受影响系统上随窗口挂载，离开窗口时释放观察和本地事件监听。
-    private(set) var controlsHoverFix: AVKitControlsHoverFix?
+    private var controlsHoverFix: AVKitControlsHoverFix?
     private let renderer: CoreAnimationDanmakuRenderer
     private let controller: DanmakuPresentationController
     /// 按绑定 item 的 timebase 运行的时钟；renderer 的 `rootLayer` 在 surface 接管期间挂在它的时钟层下。
@@ -147,6 +147,11 @@ final class DanmakuOverlayView: NSView {
                 owner: self
             )
         )
+    }
+
+    /// 播放器宿主在进出全屏完成后通知当前弹幕层复查新窗口的控制栏。
+    func fullScreenTransitionDidEnd() {
+        controlsHoverFix?.recheckAfterInteraction()
     }
 
     // 只由跟踪区直接投递，不调用 super：默认实现沿响应链转发，AVKit 自己的跟踪区已经收到同一次移动。
