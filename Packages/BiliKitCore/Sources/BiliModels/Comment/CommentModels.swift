@@ -426,6 +426,11 @@ public struct Comment: Sendable, Equatable, Identifiable {
 ///
 /// 预览只含属于该根评论的回复，按 ID 去重、至多 2 条；完整楼中楼另经回复分页读取。
 public struct CommentThread: Sendable, Equatable, Identifiable {
+    /// 折叠时只留两条回复，避免预览挤占后续根评论的空间。
+    ///
+    /// 远端映射、本地新增和展示共用此上限。
+    package static let previewLimit = 2
+
     public var id: CommentID { root.id }
 
     public var root: Comment

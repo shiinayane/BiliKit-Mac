@@ -1,13 +1,74 @@
 import AppKit
 import BiliModels
+import Synchronization
 import Testing
 
 @testable import BiliCommentsUI
 
 /// 正文与侧栏的文本视图一直走 TextKit 2：设内容、排版、算手形指针与点按判断都不会让视图退回 TextKit 1（退回后测量与显示
 /// 各走一套排版，测出的高度不再是显示的高度）。
+///
+/// 首次绘制前已缓存的表情应当直接显示。
 @Suite(.timeLimit(.minutes(1)))
 struct NativeTextViewTextKitTests: PlaybackSidebarFixtures {
+    @Test
+    @MainActor
+    func emoteCachedAfterConfigurationReplacesPlaceholderBeforeFirstDraw() throws {
+        let asset = fixtureAssetReference()
+        let cached = Mutex<CGImage?>(nil)
+        let loader = StubVideoDetailImageLoader(lookup: { _, purpose in
+            purpose == .commentEmote ? cached.withLock { $0 } : nil
+        })
+        let renderer = NativePlaybackCommentTextRenderer(
+            imagePipeline: loader,
+            resolveURL: { reference, _ in reference.remoteURL }
+        )
+        let content = CommentContent(
+            message: "[doge]",
+            emotes: [
+                CommentEmote(
+                    text: "[doge]",
+                    range: CommentTextRange(location: 0, length: 6),
+                    asset: asset,
+                    size: .standard
+                )
+            ]
+        )
+        let view = NativePlaybackCommentTextView()
+        view.frame = NSRect(x: 0, y: 0, width: 300, height: 100)
+        let window = NSWindow(
+            contentRect: view.frame,
+            styleMask: [],
+            backing: .buffered,
+            defer: false
+        )
+        window.contentView = view
+        defer { view.releaseTextStorage() }
+        view.setContent(
+            content,
+            renderer: renderer,
+            scope: NativePlaybackCommentTextScope(
+                subject: .video(aid: 1),
+                rootID: CommentID(rawValue: 1),
+                revision: 1
+            ),
+            onLayoutChange: { Issue.record("同尺寸表情不应改变行高") }
+        )
+        let attachment = try #require(
+            view.textStorage?.attribute(.attachment, at: 0, effectiveRange: nil)
+                as? NSTextAttachment
+        )
+        let placeholder = try #require(attachment.image)
+        let image = try #require(
+            NSImage(systemSymbolName: "face.smiling", accessibilityDescription: nil)?
+                .cgImage(forProposedRect: nil, context: nil, hints: nil)
+        )
+        // 同一个主线程回合内模拟后台预取完成，异步加载任务还没有机会写回。
+        cached.withLock { $0 = image }
+        view.viewWillDraw()
+        #expect(attachment.image != nil && attachment.image !== placeholder)
+    }
+
     @Test
     @MainActor
     func commentAndSidebarTextViewsStayOnTextKit2() {

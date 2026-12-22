@@ -48,12 +48,13 @@ struct CountWaiters {
 /// `VideoDetailImageLoading` 的唯一测试替身：默认全部未命中、加载不返回图；需要图片的测试按用途给出缓存命中
 /// 与加载结果。
 struct StubVideoDetailImageLoader: VideoDetailImageLoading {
+    var lookup: (@Sendable (URL, VideoDetailImagePurpose) -> CGImage?)?
     var cachedImages: [VideoDetailImagePurpose: CGImage] = [:]
     var cachedAnimations: [VideoDetailImagePurpose: NativeAnimatedImage] = [:]
     var loadedImage: VideoDetailImage?
 
     func cachedImage(for url: URL, purpose: VideoDetailImagePurpose) -> CGImage? {
-        cachedImages[purpose]
+        lookup?(url, purpose) ?? cachedImages[purpose]
     }
 
     func cachedAnimation(for url: URL, purpose: VideoDetailImagePurpose) -> NativeAnimatedImage? {
