@@ -349,6 +349,23 @@ def fetch_general_archive(directory):
     download(GENERAL_URL, directory / GENERAL_DMG)
 
 
+def install_dmg_tool(scratch, out):
+    tool = scratch / 'dmg-tool'
+    tool.mkdir(exist_ok=True)
+    for name in ('package.json', 'package-lock.json'):
+        shutil.copyfile(ROOT / 'Scripts/release/dmg' / name, tool / name)
+    logged(out / 'npm.log', 'npm', 'ci', '--no-audit', '--no-fund', cwd=tool)
+    # create-dmg 8.1.0 的两个入口都默认导入 plist，安全版本只提供具名导出。仅适配临时安装副本。
+    package = tool / 'node_modules/create-dmg'
+    for name in ('cli.js', 'sla.js'):
+        path = package / name
+        source = path.read_text()
+        original = "import plist from 'plist';"
+        require(source.count(original) == 1, f'请复核 create-dmg/{name} 的 plist 导入')
+        path.write_text(source.replace(original, "import * as plist from 'plist';"))
+    return package / 'cli.js'
+
+
 def prepare(out):
     manifest = out / 'release.json'
     if manifest.exists():
@@ -412,12 +429,8 @@ def prepare(out):
     dmg = staging / f"BiliKit-{state['version']}-{state['build']}-arm64.dmg"
     def make_dmg():
         require(not dmg.exists(), '拒绝覆盖 DMG')
-        tool = scratch / 'dmg-tool'
-        tool.mkdir(exist_ok=True)
-        for name in ('package.json', 'package-lock.json'):
-            shutil.copyfile(ROOT / 'Scripts/release/dmg' / name, tool / name)
-        logged(out / 'npm.log', 'npm', 'ci', '--no-audit', '--no-fund', cwd=tool)
-        logged(out / 'dmg.log', 'node', tool / 'node_modules/create-dmg/cli.js', app, staging, '--no-code-sign', '--no-version-in-filename')
+        cli = install_dmg_tool(scratch, out)
+        logged(out / 'dmg.log', 'node', cli, app, staging, '--no-code-sign', '--no-version-in-filename')
         (staging / 'BiliKit.dmg').rename(dmg)
         run('codesign', '--force', '--sign', IDENTITY, '--timestamp', '--identifier', BUNDLE + '.dmg', dmg)
     step('dmg', make_dmg)

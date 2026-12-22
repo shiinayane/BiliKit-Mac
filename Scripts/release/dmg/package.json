@@ -3,5 +3,10 @@
   "private": true,
   "dependencies": {
     "create-dmg": "8.1.0"
+  },
+  "overrides": {
+    "create-dmg": {
+      "plist": "5.2.2"
+    }
   }
 }
