@@ -17,6 +17,11 @@ import BiliVideoCollectionUI
 /// 之后的 `update` 与回调都直接返回。用 AppKit 的理由见 ARCHITECTURE「原生 AppKit 集合视图」。
 @MainActor
 final class NativePlaybackSidebarController: NSObject, NSCollectionViewDelegate {
+    /// 新增或更新的评论先准备约一屏，限制分页和展开时额外取图的范围。
+    private static let initialThreads = 8
+    /// 随滚动向下准备约半屏，避免为还没浏览的整页下载图片。
+    private static let upcomingThreads = 4
+
     let rootView = NativePlaybackSidebarRootView()
     let collectionView = NSCollectionView()
     let layout = NativePlaybackSidebarLayout()
@@ -195,17 +200,14 @@ final class NativePlaybackSidebarController: NSObject, NSCollectionViewDelegate 
         let changedItemIDs = presentation.changedItemIDs(
             comparedTo: previousPresentation
         )
+        let resetsPrefetch =
+            changesIdentity || replacesCommentRoots
+            || previousComments?.subject != nextComments?.subject
+        if resetsPrefetch { commentTextRenderer.cancelEmotePrefetches() }
         self.presentation = presentation
-        commentThreadsByItemID = Dictionary(
-            uniqueKeysWithValues: presentation.content?.comments.threads.map {
-                (
-                    NativePlaybackSidebarItemID.commentThread(
-                        subject: $0.subject,
-                        rootID: $0.thread.id
-                    ),
-                    $0
-                )
-            } ?? []
+        updateCommentThreads(
+            nextComments?.threads ?? [],
+            prepareFirstPage: resetsPrefetch || previousPresentation.overlay.blocksContent
         )
         commentTextRenderer.timestampLimits =
             presentation.content?.timestampLimits
@@ -222,6 +224,29 @@ final class NativePlaybackSidebarController: NSObject, NSCollectionViewDelegate 
             preservesCommentPaginationPosition: preservesCommentPaginationPosition,
             changedItemIDs: changedItemIDs
         )
+    }
+
+    // 构建条目索引时一并启动预取，让图片请求和快照排版重叠。只变赞踩数时正文无需重新准备。
+    private func updateCommentThreads(
+        _ threads: [NativePlaybackCommentThreadPresentation],
+        prepareFirstPage: Bool
+    ) {
+        var remaining = presentation.overlay.blocksContent ? 0 : Self.initialThreads
+        var next: [NativePlaybackSidebarItemID: NativePlaybackCommentThreadPresentation] = [:]
+        next.reserveCapacity(threads.count)
+        for row in threads {
+            let id = NativePlaybackSidebarItemID.commentThread(
+                subject: row.subject,
+                rootID: row.thread.id
+            )
+            next[id] = row
+            guard remaining > 0,
+                prepareFirstPage || commentThreadsByItemID[id]?.revision != row.revision
+            else { continue }
+            commentTextRenderer.prefetchEmotes(row)
+            remaining -= 1
+        }
+        commentThreadsByItemID = next
     }
 
     func tearDown() {
@@ -249,6 +274,7 @@ final class NativePlaybackSidebarController: NSObject, NSCollectionViewDelegate 
         itemIDs.removeAll()
         commentThreadsByItemID.removeAll(keepingCapacity: false)
         commentRenderRevisions.removeAll(keepingCapacity: false)
+        commentTextRenderer.cancelEmotePrefetches()
         commentTextRenderer.removeAllFailures()
         heightCache.removeAll()
         collectionView.delegate = nil
@@ -325,9 +351,18 @@ final class NativePlaybackSidebarController: NSObject, NSCollectionViewDelegate 
         willDisplay item: NSCollectionViewItem,
         forRepresentedObjectAt indexPath: IndexPath
     ) {
-        guard let itemID = dataSource?.itemIdentifier(for: indexPath),
-            case .commentsFooter = itemID
-        else { return }
-        scheduleNextCommentsPageIfNeeded()
+        guard !isTornDown, let itemID = dataSource?.itemIdentifier(for: indexPath) else { return }
+        if case .commentsFooter = itemID {
+            scheduleNextCommentsPageIfNeeded()
+        } else if case .commentThread = itemID, !presentation.overlay.blocksContent {
+            for offset in 1...Self.upcomingThreads {
+                let next = IndexPath(item: indexPath.item + offset, section: indexPath.section)
+                guard next.item < collectionView.numberOfItems(inSection: indexPath.section),
+                    let id = dataSource?.itemIdentifier(for: next),
+                    let row = commentThreadsByItemID[id]
+                else { break }
+                commentTextRenderer.prefetchEmotes(row)
+            }
+        }
     }
 }

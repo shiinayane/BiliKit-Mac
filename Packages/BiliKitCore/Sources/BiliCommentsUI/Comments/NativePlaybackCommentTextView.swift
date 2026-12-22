@@ -4,7 +4,7 @@ import BiliModels
 /// 评论正文：可选择、不可编辑的 `NSTextView`（TextKit 2，见 `NativeTextKit`），显示渲染器给出的富文本，点击链接（含链接前的
 /// 图标附件）交给 `onOpenLink`。
 ///
-/// 拥有表情与链接图标的加载 Task 与它的代次 `renderGeneration`：每次设置内容或释放时递增并取消在途加载；加载结果
+/// 拥有表情与链接图标的加载 Task 与它的代次 `renderGeneration`：每次渲染或释放时递增并取消在途加载；加载结果
 /// 只在代次与渲染作用域都仍相同时写回附件。有附件加载失败时重新渲染（失败的改回原文）并通知行高变化。
 ///
 /// 动态卡片（BiliLibraryFeature）也用它显示正文：`maximumLines` 限制行数（测量经渲染器的 `measurement`，同一行数上限），
@@ -41,6 +41,11 @@ package final class NativePlaybackCommentTextView: NSTextView, NSTextViewDelegat
     private var onLayoutChange: (() -> Void)?
     private var renderGeneration: UInt64 = 0
     private var renderTask: Task<Void, Never>?
+    // 仅保留本次正文未完成的附件。首次绘制前复查一次，复用或释放时丢弃，避免滚动重绘反复查缓存。
+    private var pendingAttachments:
+        [NativePlaybackCommentTextRenderer.PendingAsset: [NSTextAttachment]] = [:]
+    private var checkBeforeDrawing = false
+
     private var linkTargets: [CommentLinkTarget] = []
 
     package init() {
@@ -124,8 +129,6 @@ package final class NativePlaybackCommentTextView: NSTextView, NSTextViewDelegat
         scope: NativePlaybackCommentTextScope,
         onLayoutChange: @escaping () -> Void
     ) {
-        renderGeneration &+= 1
-        renderTask?.cancel()
         self.content = content
         self.renderer = renderer
         self.scope = scope
@@ -133,8 +136,33 @@ package final class NativePlaybackCommentTextView: NSTextView, NSTextViewDelegat
         applyContent()
     }
 
+    package override func viewWillDraw() {
+        defer { super.viewWillDraw() }
+        guard checkBeforeDrawing, let renderer, !visibleRect.isEmpty else { return }
+        checkBeforeDrawing = false
+        let previousCount = pendingAttachments.count
+        for (asset, attachments) in pendingAttachments
+        where renderer.applyCached(asset, to: attachments) {
+            pendingAttachments[asset] = nil
+        }
+        guard pendingAttachments.count < previousCount else { return }
+        if pendingAttachments.isEmpty {
+            renderTask?.cancel()
+            renderTask = nil
+        }
+        invalidateAttachmentLayout()
+    }
+
+    // 附件换了图、尺寸不变：只设 needsDisplay 不一定重画附件，先让排版失效（TextKit 2 实测）。
+    private func invalidateAttachmentLayout() {
+        if let textLayoutManager {
+            textLayoutManager.invalidateLayout(for: textLayoutManager.documentRange)
+        }
+    }
+
     private func applyContent() {
         guard let content, let renderer, let scope else { return }
+        cancelLoads()
         let previousSelections = selectedRanges
         let rendered = renderer.render(content, scope: scope)
         textStorage?.setAttributedString(rendered.attributedString)
@@ -151,22 +179,24 @@ package final class NativePlaybackCommentTextView: NSTextView, NSTextViewDelegat
     private func scheduleLoads(
         _ rendered: NativePlaybackCommentTextRenderer.RenderedText
     ) {
-        renderTask?.cancel()
         guard let renderer, let scheduledScope = scope,
             !rendered.pendingAssets.isEmpty
-        else {
-            renderTask = nil
-            return
+        else { return }
+        for asset in rendered.pendingAssets {
+            pendingAttachments[asset] = rendered.attachments[asset.reference] ?? []
         }
+        checkBeforeDrawing = true
         let generation = renderGeneration
+        let assets = rendered.pendingAssets
         renderTask = Task { [weak self] in
+            guard !Task.isCancelled else { return }
             let results = await withTaskGroup(
                 of: (
                     NativePlaybackCommentTextRenderer.PendingAsset,
                     VideoDetailImage?
                 ).self
             ) { group in
-                for pending in rendered.pendingAssets {
+                for pending in assets {
                     group.addTask {
                         (pending, await renderer.load(pending))
                     }
@@ -185,13 +215,15 @@ package final class NativePlaybackCommentTextView: NSTextView, NSTextViewDelegat
                 self.scope == scheduledScope
             else { return }
 
+            self.checkBeforeDrawing = false
             var hasFailure = false
             for (pending, result) in results {
+                // 同一条正文可能只有部分表情赶上首帧，迟到的结果不能覆盖它们或将其标为失败。
+                guard let attachments = self.pendingAttachments.removeValue(forKey: pending) else {
+                    continue
+                }
                 if let result {
-                    renderer.apply(
-                        result,
-                        to: rendered.attachments[pending.reference] ?? []
-                    )
+                    renderer.apply(result, to: attachments)
                 } else if renderer.markUnavailable(
                     pending.reference,
                     in: scheduledScope
@@ -203,19 +235,22 @@ package final class NativePlaybackCommentTextView: NSTextView, NSTextViewDelegat
                 applyContent()
                 onLayoutChange?()
             } else {
-                // 附件换了图、尺寸不变：只设 needsDisplay 不一定重画附件，先让排版失效（TextKit 2 实测）。
-                if let textLayoutManager {
-                    textLayoutManager.invalidateLayout(for: textLayoutManager.documentRange)
-                }
+                invalidateAttachmentLayout()
                 needsDisplay = true
             }
         }
     }
 
-    package func releaseTextStorage() {
+    private func cancelLoads() {
         renderGeneration &+= 1
         renderTask?.cancel()
         renderTask = nil
+        pendingAttachments.removeAll()
+        checkBeforeDrawing = false
+    }
+
+    package func releaseTextStorage() {
+        cancelLoads()
         content = nil
         renderer = nil
         scope = nil

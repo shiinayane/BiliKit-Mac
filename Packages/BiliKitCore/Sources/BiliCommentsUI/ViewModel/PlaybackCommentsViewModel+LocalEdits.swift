@@ -120,7 +120,7 @@ extension PlaybackCommentsViewModel {
         if replyStates[rootID]?.isExpanded != true {
             // 预览的契约是至多 2 条（`CommentThread`），新回复挤掉最旧的那条。
             threads[index].replyPreview = Array(
-                ([comment] + threads[index].replyPreview).prefix(2)
+                ([comment] + threads[index].replyPreview).prefix(CommentThread.previewLimit)
             )
         }
     }

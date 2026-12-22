@@ -186,10 +186,7 @@ final class NativePlaybackCommentRepliesPanelView: NSView {
         isHidden = false
         let expanded = replyState?.isExpanded == true
         let dialog = expanded ? replyState?.dialog : nil
-        let replies =
-            expanded
-            ? replyState?.shownReplies ?? []
-            : Array(thread.replyPreview.prefix(2))
+        let replies = thread.panelReplies(replyState)
         // 「查看对话」只在翻页列表里提供，预览与对话里不再进入另一串对话。翻页加载中原页的回复还在，入口也保留，
         // 不随点下一页先消失；这时点它会放弃那次翻页（见 `PlaybackCommentsViewModel.showDialog`）。
         let offersDialog = expanded && dialog == nil

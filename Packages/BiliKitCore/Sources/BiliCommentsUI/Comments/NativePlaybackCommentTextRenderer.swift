@@ -64,6 +64,9 @@ package struct NativePlaybackCommentTextMeasurement: Equatable {
 /// 按先进先出淘汰；控制器每次更新只保留仍在呈现列表里的作用域，拆除时清空）。失败的附件在该作用域内改回原文，
 /// 不再请求。图片加载经取图 port，不缓存图片。
 ///
+/// 播放侧栏在主线程登记表情预取任务，按 URL 合并。换评论区、刷新、拆除时取消，析构时兜底。
+/// 预取只填充窗口缓存，不写附件或失败记录，正文仍按自己的作用域取图。
+///
 /// 还拥有正文高度的有界缓存：行高测量与评论行的 `layout()` 都经 `height(_:commentID:width:scope:)` 取正文高度，
 /// 同一宽度下只渲染、排版一次。失败记录一变（记下新的失败、丢掉不再呈现的作用域的记录、清空）缓存键里的
 /// `failureRevision` 就递增，改回原文或重新加载后的高度不会沿用旧值。
@@ -84,6 +87,10 @@ package final class NativePlaybackCommentTextRenderer {
         /// 读屏文本：带标题的链接读标题，表情保留原文写法，图标不读。
         let accessibilityText: String
     }
+
+    /// 限制每个侧栏并行预取的地址数，给可见行和头像留出请求空间。
+    private static let maximumPrefetches = 8
+    private var prefetches: [URL: Task<Void, Never>] = [:]
 
     private let imagePipeline: any VideoDetailImageLoading
     private let resolveURL: CommentAssetURLResolver
@@ -136,6 +143,42 @@ package final class NativePlaybackCommentTextRenderer {
         self.imagePipeline = imagePipeline
         self.resolveURL = resolveURL
     }
+
+    /// 由播放侧栏在快照排版前或邻近行出现时调用，复用正文的资源解析和图片管线。
+    package func prefetchEmotes(_ row: NativePlaybackCommentThreadPresentation) {
+        guard prefetches.count < Self.maximumPrefetches else { return }
+        let replies = row.thread.panelReplies(row.replyState)
+        for comment in [row.thread.root] + replies {
+            guard case .available(let details) = comment.payload else { continue }
+            for emote in details.content.emotes where emote.size != .unknown {
+                guard prefetches.count < Self.maximumPrefetches else { return }
+                guard let url = assetURL(emote.asset, scope: row.textScope),
+                    prefetches[url] == nil,
+                    imagePipeline.cachedImage(for: url, purpose: .commentEmote) == nil
+                else { continue }
+                // 在主线程排版期间就能开始请求。取消检查与删除在同一主线程回合，旧任务不会移除新任务。
+                prefetches[url] = Task.detached(priority: .userInitiated) {
+                    [weak self, imagePipeline] in
+                    guard !Task.isCancelled else { return }
+                    _ = await imagePipeline.image(for: url, purpose: .commentEmote)
+                    await self?.finishPrefetch(url)
+                }
+            }
+        }
+    }
+
+    private func finishPrefetch(_ url: URL) {
+        guard !Task.isCancelled else { return }
+        prefetches[url] = nil
+    }
+
+    /// 侧栏换评论区、刷新或拆除时只撤回预取等待者，已显示的行仍可继续取图。
+    package func cancelEmotePrefetches() {
+        for task in prefetches.values { task.cancel() }
+        prefetches.removeAll()
+    }
+
+    isolated deinit { cancelEmotePrefetches() }
 
     func render(
         _ content: CommentContent,
@@ -282,12 +325,24 @@ package final class NativePlaybackCommentTextRenderer {
         bodyHeights.removeAll()
     }
 
+    /// 首次绘制前只检查内存缓存，未完成的附件交给原有异步任务。
+    func applyCached(_ asset: PendingAsset, to attachments: [NSTextAttachment]) -> Bool {
+        guard let image = imagePipeline.cachedImage(for: asset.url, purpose: .commentEmote)
+        else { return false }
+        apply(image, to: attachments)
+        return true
+    }
+
     package func apply(
         _ result: VideoDetailImage,
         to attachments: [NSTextAttachment]
     ) {
+        apply(result.image, to: attachments)
+    }
+
+    private func apply(_ image: CGImage, to attachments: [NSTextAttachment]) {
         for attachment in attachments {
-            attachment.image = Self.fittedImage(result.image, side: attachment.bounds.width)
+            attachment.image = Self.fittedImage(image, side: attachment.bounds.width)
         }
     }
 
@@ -524,6 +579,15 @@ package final class NativePlaybackCommentTextRenderer {
     /// 符号与文字之间的细空格（U+2009）：普通空格在中文里太宽，不留又贴在字上。
     private static let symbolSpacing = "\u{2009}"
 
+    private func assetURL(
+        _ reference: CommentAssetReference,
+        scope: NativePlaybackCommentTextScope
+    ) -> URL? {
+        guard !unavailableAssets.contains(UnavailableAssetKey(scope: scope, reference: reference))
+        else { return nil }
+        return resolveURL(reference, nil)
+    }
+
     /// 小图片附件：已缓存时直接显示，否则先放占位并登记待加载；本作用域内已标记不可用时为 nil。
     private func assetAttachment(
         _ reference: CommentAssetReference,
@@ -534,10 +598,7 @@ package final class NativePlaybackCommentTextRenderer {
         attachments: inout [CommentAssetReference: [NSTextAttachment]],
         pending: inout [CommentAssetReference: PendingAsset]
     ) -> NSTextAttachment? {
-        guard
-            !unavailableAssets.contains(UnavailableAssetKey(scope: scope, reference: reference)),
-            let url = resolveURL(reference, nil)
-        else { return nil }
+        guard let url = assetURL(reference, scope: scope) else { return nil }
         let image = imagePipeline.cachedImage(for: url, purpose: .commentEmote)
         let attachment = makeAttachment(
             image: image,

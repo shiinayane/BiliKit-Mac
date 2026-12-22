@@ -14,6 +14,15 @@ package struct NativePlaybackCommentWriteAvailability: Equatable, Hashable {
     )
 }
 
+extension CommentThread {
+    /// 预取、测高和回复面板共用当前展示的回复范围。
+    func panelReplies(_ state: PlaybackCommentReplyState?) -> [BiliModels.Comment] {
+        guard case .available(let details) = root.payload, details.replyCount > 0 else { return [] }
+        if let state, state.isExpanded { return state.shownReplies }
+        return Array(replyPreview.prefix(Self.previewLimit))
+    }
+}
+
 /// 一条根评论在侧栏里的呈现：评论、楼中楼状态，以及由全部可见内容算出的 `revision` 与 `reactionRevision`。
 ///
 /// `revision` 在构造时按评论对象、根评论、预览回复与楼中楼状态（含已加载的回复）求哈希；它变化时这一行重载，

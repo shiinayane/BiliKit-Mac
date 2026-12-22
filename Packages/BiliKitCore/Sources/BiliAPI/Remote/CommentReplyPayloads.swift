@@ -281,7 +281,10 @@ struct CommentReplyPayload: Decodable, Sendable {
             else { return nil }
             return reply
         }
-        return CommentThread(root: root, replyPreview: Array(preview.prefix(2)))
+        return CommentThread(
+            root: root,
+            replyPreview: Array(preview.prefix(CommentThread.previewLimit))
+        )
     }
 
     func model(

@@ -134,19 +134,19 @@ package enum NativePlaybackCommentsItemMeasurement {
         else { return 0 }
         let innerWidth = max(60, width - replyPanelPadding * 2)
         var height = replyPanelPadding
+        let replies = thread.panelReplies(replyState)
+        if replyState?.isExpanded == true { height += replyHeaderRowHeight }
+        for (index, reply) in replies.enumerated() {
+            height += comment(
+                reply,
+                width: innerWidth,
+                isReply: true,
+                textRenderer: textRenderer,
+                textScope: textScope
+            )
+            if index < replies.count - 1 { height += replyRowSpacing }
+        }
         if let replyState, replyState.isExpanded {
-            height += replyHeaderRowHeight
-            let replies = replyState.shownReplies
-            for (index, reply) in replies.enumerated() {
-                height += comment(
-                    reply,
-                    width: innerWidth,
-                    isReply: true,
-                    textRenderer: textRenderer,
-                    textScope: textScope
-                )
-                if index < replies.count - 1 { height += replyRowSpacing }
-            }
             switch NativePlaybackCommentRepliesFooter(replyState) {
             case .loading, .failed, .emptyDialog:
                 height += replyStatusHeight
@@ -160,17 +160,6 @@ package enum NativePlaybackCommentsItemMeasurement {
                 break
             }
         } else {
-            let replies = Array(thread.replyPreview.prefix(2))
-            for (index, reply) in replies.enumerated() {
-                height += comment(
-                    reply,
-                    width: innerWidth,
-                    isReply: true,
-                    textRenderer: textRenderer,
-                    textScope: textScope
-                )
-                if index < replies.count - 1 { height += replyRowSpacing }
-            }
             if !replies.isEmpty { height += 9 }
             height += 24
         }
