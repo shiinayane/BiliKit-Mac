@@ -46,3 +46,5 @@ BiliKit 内退出登录，再退出 App 并删除 `/Applications/BiliKit.app`。
 数据边界见 [`PRIVACY.md`](./PRIVACY.md)，第三方许可证见
 [`THIRD_PARTY_NOTICES.md`](./THIRD_PARTY_NOTICES.md)，安全问题请按 [`SECURITY.md`](./SECURITY.md)
 私下报告。
+
+<!-- probe2 -->
