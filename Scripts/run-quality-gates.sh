@@ -6,9 +6,9 @@ umask 077
 
 mode="${1:-app}"
 case "$mode" in
-    static|package|app) ;;
+    static|package|app|ci-app) ;;
     *)
-        echo "用法：$0 [static|package|app]" >&2
+        echo "用法：$0 [static|package|app|ci-app]" >&2
         exit 2
         ;;
 esac
@@ -47,30 +47,35 @@ trap 'exit 143' TERM
 
 . Scripts/isolated-toolchain.sh
 
-echo "[Gate] static"
-python3 -B Scripts/check-architecture.py
-python3 -B Scripts/check-file-length.py
-sh Scripts/check-secrets.sh
-sh Scripts/check-project-contract.sh
-python3 -B Scripts/check-localization.py
-sh Scripts/check-swift-format.sh
-git diff --check
-git diff --cached --check
-python3 -B -m unittest discover -s Scripts/tests -p 'test_*.py'
+run_static() {
+    echo "[Gate] static"
+    python3 -B Scripts/check-architecture.py
+    python3 -B Scripts/check-file-length.py
+    sh Scripts/check-secrets.sh
+    sh Scripts/check-project-contract.sh
+    python3 -B Scripts/check-localization.py
+    sh Scripts/check-swift-format.sh
+    git diff --check
+    git diff --cached --check
+    python3 -B -m unittest discover -s Scripts/tests -p 'test_*.py'
 
-echo "[Gate] release safety contracts"
-python3 -B -m unittest discover -s Scripts/release -p 'test_*.py'
-(cd Updates/cloudflare && python3 -B -m unittest discover -s tests)
+    echo "[Gate] release safety contracts"
+    python3 -B -m unittest discover -s Scripts/release -p 'test_*.py'
+    (cd Updates/cloudflare && python3 -B -m unittest discover -s tests)
+}
 
-if [ "$mode" = "static" ]; then
-    exit 0
-fi
+# CI 的另一台 runner 已负责静态检查和按需运行的包测试。本地 app 仍依次执行所有阶段。
+if [ "$mode" != "ci-app" ]; then
+    run_static
+    if [ "$mode" = "static" ]; then
+        exit 0
+    fi
 
-echo "[Gate] package"
-package_test "" --quiet
-
-if [ "$mode" = "package" ]; then
-    exit 0
+    echo "[Gate] package"
+    package_test "" --quiet
+    if [ "$mode" = "package" ]; then
+        exit 0
+    fi
 fi
 
 echo "[Gate] app build-for-testing"

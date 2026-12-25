@@ -21,77 +21,119 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # 只维护发布工具链 Xcode 27：完整 Gate（static、package、App 构建与测试），并导出 App 供启动冒烟。
-  build-and-test:
-    name: Build and test (macos-27)
+  plan:
+    name: Select quality gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
     outputs:
-      gate-mode: ${{ steps.quality-gate.outputs.mode }}
-    runs-on: xcode-27
-    timeout-minutes: 30
-    env:
-      DEVELOPER_DIR: /Applications/Xcode_27.0.app/Contents/Developer
-
+      checks: ${{ steps.select.outputs.checks }}
+      app: ${{ steps.select.outputs.app }}
+      dmg: ${{ steps.select.outputs.dmg }}
     steps:
-      - name: Check out repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: &checkout actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+      - id: select
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [[ -n "$BASE_SHA" ]] && git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
+            git diff --check "$BASE_SHA"...HEAD
+            if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+              git diff --no-renames --name-only "$BASE_SHA"...HEAD | sh Scripts/select-quality-gate.sh | tee -a "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          elif [[ "$GITHUB_EVENT_NAME" != workflow_dispatch ]]; then
+            git diff --check HEAD^ HEAD
+          fi
+          sh Scripts/select-quality-gate.sh </dev/null | tee -a "$GITHUB_OUTPUT"
 
+  checks:
+    name: Static and package checks
+    needs: plan
+    runs-on: xcode-27
+    timeout-minutes: 30
+    env: &xcode
+      DEVELOPER_DIR: /Applications/Xcode_27.0.app/Contents/Developer
+    steps:
+      - uses: *checkout
       - name: Show toolchain
         run: |
           sw_vers
           xcodebuild -version
           xcrun swift --version
           xcrun swift-format --version
-
-      - name: Check changed diff whitespace
-        if: github.event_name != 'workflow_dispatch'
+      - name: Run static checks and selected package tests
         env:
-          BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
-        run: |
-          if git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
-            git diff --check "$BASE_SHA"...HEAD
-          else
-            git diff --check HEAD^ HEAD
-          fi
-
-      - name: Select quality gate
-        id: quality-gate
-        shell: bash
-        env:
-          # 只有 PR 提供 base；push、定时与手动运行始终走完整 app Gate（发布依赖 main push 的三环境结果）。
-          BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || '' }}
-        run: |
-          mode=app
-          if [[ -n "$BASE_SHA" ]] && git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
-            mode=$(git diff --name-only "$BASE_SHA"...HEAD | sh Scripts/select-quality-gate.sh)
-          fi
-          echo "mode=${mode}" >>"$GITHUB_OUTPUT"
-          echo "Selected quality gate: ${mode}"
-
-      - name: Run selected quality gate (includes strict Swift format lint)
-        env:
-          BILIKIT_APP_OUTPUT: ${{ runner.temp }}/BiliKit.app.tar
           BILIKIT_FAILURE_OUTPUT: ${{ runner.temp }}/gate-failure
-        run: sh Scripts/run-quality-gates.sh "${{ steps.quality-gate.outputs.mode }}"
-
-      - name: Upload gate failure evidence
-        if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        run: sh Scripts/run-quality-gates.sh "${{ needs.plan.outputs.checks }}"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: needs.plan.outputs.dmg == 'true'
         with:
-          name: gate-failure-macos-27-${{ github.run_attempt }}
+          node-version-file: Scripts/release/dmg/.node-version
+          package-manager-cache: false
+      - name: Verify DMG tool startup
+        if: needs.plan.outputs.dmg == 'true'
+        working-directory: Scripts/release
+        run: |
+          python3 -B - <<'PY'
+          import subprocess
+          import tempfile
+          from pathlib import Path
+          from release import install_dmg_tool
+
+          with tempfile.TemporaryDirectory() as directory:
+              root = Path(directory)
+              cli = install_dmg_tool(root, root)
+              subprocess.run(['node', cli, '--help'], check=True)
+          PY
+      - &evidence
+        name: Upload gate failure evidence
+        if: failure()
+        uses: &upload actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gate-failure-${{ github.job }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/gate-failure
           if-no-files-found: ignore
           retention-days: 7
 
+  app:
+    name: Build and test app
+    needs: plan
+    if: needs.plan.outputs.app == 'true'
+    runs-on: xcode-27
+    timeout-minutes: 30
+    env: *xcode
+    steps:
+      - uses: *checkout
+      - name: Build and test app
+        env:
+          BILIKIT_FAILURE_OUTPUT: ${{ runner.temp }}/gate-failure
+          BILIKIT_APP_OUTPUT: ${{ runner.temp }}/BiliKit.app.tar
+        run: sh Scripts/run-quality-gates.sh ci-app
+      - *evidence
       - name: Share app with older macOS runners
-        if: steps.quality-gate.outputs.mode == 'app'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: *upload
         with:
           name: app-${{ github.sha }}
           path: ${{ runner.temp }}/BiliKit.app.tar
           if-no-files-found: error
           retention-days: 1
+
+  # 分支保护与发布脚本依赖此名称。上游失败或意外跳过时必须显式失败，避免跳过的检查被当作成功。
+  build-and-test:
+    name: Build and test (macos-27)
+    needs: [plan, checks, app]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify required macOS 27 results
+        run: |
+          test "${{ needs.plan.result }}" = success
+          test "${{ needs.checks.result }}" = success
+          test "${{ needs.app.result }}" = "${{ needs.plan.outputs.app == 'true' && 'success' || 'skipped' }}"
 
   # 较旧系统只启动发布工具链构建的 App，不编译、不跑测试：测试 bundle 依赖随 Xcode 发布的
   # Testing.framework，旧 runner 上的 Xcode 无法加载 27 构建的 bundle，而 Xcode 27 不支持 macOS 15。
@@ -100,7 +142,8 @@ jobs:
   # required checks 永远停在 pending。
   launch-smoke:
     name: Build and test (${{ matrix.os }})
-    needs: build-and-test
+    needs: [plan, app]
+    if: "!cancelled() && needs.plan.result == 'success' && needs.app.result != 'failure'"
     strategy:
       fail-fast: false
       matrix:
@@ -108,28 +151,28 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     env:
-      GATE_MODE: ${{ needs.build-and-test.outputs.gate-mode }}
+      HAS_APP: ${{ needs.plan.outputs.app }}
 
     steps:
       - name: Skip without app build
-        if: env.GATE_MODE != 'app'
-        run: echo "Gate mode ${GATE_MODE} built no app; launch smoke skipped."
+        if: env.HAS_APP != 'true'
+        run: echo "No app build; launch smoke skipped."
 
       - name: Check out repository
-        if: env.GATE_MODE == 'app'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: env.HAS_APP == 'true'
+        uses: *checkout
 
       - name: Show system
-        if: env.GATE_MODE == 'app'
+        if: env.HAS_APP == 'true'
         run: sw_vers
 
       - name: Retrieve app from this workflow
-        if: env.GATE_MODE == 'app'
+        if: env.HAS_APP == 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: app-${{ github.sha }}
           path: ${{ runner.temp }}/app
 
       - name: Launch smoke test
-        if: env.GATE_MODE == 'app'
+        if: env.HAS_APP == 'true'
         run: sh Scripts/smoke-launch-app.sh "${{ runner.temp }}/app/BiliKit.app.tar"
