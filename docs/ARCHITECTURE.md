@@ -726,7 +726,8 @@ DASH 只在 `RepresentationIndexLoader` 做一次，progressive 在 bridge 构�
   静态检查与包测试、App 构建与测试，两个任务的结果合并为 macOS 27 必需检查。只有 PR 按变更范围裁剪，
   main push、定时和手动运行都执行完整 Gate。macOS 26／15 只启动同一 App 做冒烟：旧 runner 上的 Xcode
   加载不了 27 构建的测试 bundle，而 Xcode 27 不支持 macOS 15。因此 AVFoundation、loopback 与窗口行为在最低系统上没有自动验证。
-- PR 可分别恢复 SwiftPM 和 App 构建产物；工具链、绝对路径、构建配置或源码文件集合变化时冷构建。
+- PR 可分别恢复 SwiftPM 和 App 构建产物；Swift 源文件增删和移动交给构建系统重新枚举。
+  工具链、绝对路径、构建配置或非 Swift 输入文件集合变化时冷构建。
   仅对内容一致的输入恢复纳秒修改时间。恢复或增量构建失败时清空本次产物并冷构建，测试失败不重试。
   缓存的读写边界见 SECURITY-MODEL §7。
 - Gate 判定包测试通过不只看 `swift test` 的退出码：测试进程中途正常退出时退出码仍是 0。`package_test` 把
