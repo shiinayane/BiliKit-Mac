@@ -83,7 +83,7 @@ jobs:
               printf '%s\n' "$DEVELOPER_DIR" "$GITHUB_WORKSPACE" "$RUNNER_TEMP" "$RUNNER_ARCH" "$CONFIG"
             } | shasum -a 256 | cut -d' ' -f1
           )
-          if [[ "$GITHUB_EVENT_NAME" == push || "$GITHUB_EVENT_NAME" == schedule || ( "$GITHUB_HEAD_REF" == ci-source-cache && "$GITHUB_RUN_ATTEMPT" == 1 ) ]]; then
+          if [[ "$GITHUB_EVENT_NAME" == push || "$GITHUB_EVENT_NAME" == schedule || ( "$GITHUB_HEAD_REF" == codex/ci-source-cache && "$GITHUB_RUN_ATTEMPT" == 1 ) ]]; then
             echo 'BILIKIT_CACHE_SAVE=true' >> "$GITHUB_ENV"
           fi
           echo "prefix=build-v1-$GITHUB_JOB-$fingerprint-" >> "$GITHUB_OUTPUT"
