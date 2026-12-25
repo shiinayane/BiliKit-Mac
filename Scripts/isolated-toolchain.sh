@@ -28,6 +28,10 @@ isolated() {
 
 # 在任务临时根里运行 `swift test`；参数原样接在 test 之后（含 list 子命令）。
 swiftpm_test() {
+    # CI 不提供编辑器跳转，构建与枚举测试时都不生成源码索引。
+    if [ "${GITHUB_ACTIONS:-}" = true ]; then
+        set -- "$@" --disable-index-store
+    fi
     isolated swiftpm-home xcrun swift test "$@" \
         --package-path Packages/BiliKitCore \
         --scratch-path "$artifact_root/swiftpm" \
@@ -57,6 +61,9 @@ package_test() {
 }
 
 app_xcodebuild() {
+    if [ "${GITHUB_ACTIONS:-}" = true ]; then
+        set -- "$@" COMPILER_INDEX_STORE_ENABLE=NO
+    fi
     isolated xcode-home xcodebuild \
         -quiet \
         -project BiliKitMac.xcodeproj \
