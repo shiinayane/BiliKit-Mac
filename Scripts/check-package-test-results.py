@@ -1,6 +1,6 @@
 """核对包测试确实跑完：应运行的每个测试都在 xUnit 结果里，且没有失败。
 
-由 isolated-toolchain.sh 的 package_test 在 `swift test` 之后调用。测试进程中途正常退出时
+由完整 Gate 和定向测试脚本在 `swift test` 之后调用。测试进程中途正常退出时
 （测试或被测代码调用 `exit(0)`，或 AppKit 让 Swift 并发主执行器的 `CFRunLoopRun` 返回，
 运行时随即 `exit(0)`），swift test 的退出码仍是 0；SwiftPM 按测试 bundle 分进程运行，
 终端里的“passed”汇总行也可能来自别的 bundle。两者都不能证明测试跑完，所以逐个比对：

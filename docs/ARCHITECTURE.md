@@ -730,8 +730,9 @@ DASH 只在 `RepresentationIndexLoader` 做一次，progressive 在 bridge 构�
   工具链、绝对路径、构建配置或非 Swift 输入文件集合变化时冷构建。
   仅对内容一致的输入恢复纳秒修改时间。恢复或增量构建失败时清空本次产物并冷构建，测试失败不重试。
   缓存的读写边界见 SECURITY-MODEL §7。
-- Gate 判定包测试通过不只看 `swift test` 的退出码：测试进程中途正常退出时退出码仍是 0。`package_test` 把
-  xUnit 结果与 `swift test list` 逐个比对（`Scripts/check-package-test-results.py`）。
+- Gate 判定包测试通过不只看 `swift test` 的退出码：测试进程中途正常退出时退出码仍是 0。CI 构建一次，
+  在独立 SwiftPM 工作目录并行运行播放模块与其余包测试，保留各模块的进程隔离。完整 Gate 和定向测试
+  都把各自的 xUnit 结果与 `swift test list` 选出的测试逐个比对（`Scripts/check-package-test-results.py`）。
 - 包测试进程里不进入 AppKit 事件循环（弹出菜单、`nextEvent(matching:)`、模态会话）：事件线程会向主 run loop
   投递 `CFRunLoopStop`，Swift 并发主执行器被停下后运行时直接 `exit(0)`，测试静默中断。
 - App 测试不读仓库源文件：仓库在外接卷上时系统每次都会弹出访问授权，Gate 无法无人值守。源文件检查放在
