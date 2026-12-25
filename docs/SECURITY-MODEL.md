@@ -378,6 +378,8 @@ Sparkle 更新网络，以及任何 redirect 后的主机。只认精确主机�
 - Cloudflare 只托管已签名 `appcast.xml` 与 `_headers`；DMG 只来自固定仓库的 GitHub Release
   `/releases/download/<tag>/<file>.dmg`，拒绝草稿、latest 与 query。build 号正整数递增，资产不覆盖，
   坏版本用更高 build 前向修复。
+- CI 的编译缓存可供外部 PR 读取，只存构建目录、公开依赖和输入文件摘要与时间，不上传 HOME、凭据或测试结果。
+  PR 只读，main push 和定时任务仅从冷构建写入，手动运行与本地发布流程不使用缓存，防止 PR 产物进入发布链路。
 - EdDSA 与 Developer ID 私钥只在发布机 Keychain 与加密备份，不进仓库、CI、Cloudflare、参数或日志。
 
 ## 8. 日志、fixture、截图

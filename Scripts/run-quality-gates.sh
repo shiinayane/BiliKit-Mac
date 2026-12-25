@@ -16,7 +16,15 @@ esac
 repository_root=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd -P)
 cd "$repository_root"
 
-artifact_root=$(mktemp -d "${TMPDIR:-/tmp}/BiliKit-quality-gate.XXXXXX")
+# 只有 CI 缓存任务使用固定目录。先独占新建，清理时绝不接管已有目录。
+cache_hit=${BILIKIT_CACHE_HIT:-}
+if [ -n "$cache_hit" ] || [ "${BILIKIT_CACHE_SAVE:-}" = true ]; then
+    cache_archive="${RUNNER_TEMP:?}/BiliKit-build.tar"
+    artifact_root="$RUNNER_TEMP/BiliKit-quality-gate"
+    mkdir "$artifact_root"
+else
+    artifact_root=$(mktemp -d "${TMPDIR:-/tmp}/BiliKit-quality-gate.XXXXXX")
+fi
 # 失败时把测试结果包留到 BILIKIT_FAILURE_OUTPUT（CI 上传为 artifact），其余一律清理。
 save_failure_evidence() {
     [ -n "${BILIKIT_FAILURE_OUTPUT:-}" ] || return 0
@@ -45,7 +53,34 @@ trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
+reset_build() {
+    echo "::warning::构建缓存不可用，清空本次产物并冷构建"
+    cache_hit=
+    rm -rf -- "$artifact_root"
+    mkdir "$artifact_root"
+    . Scripts/isolated-toolchain.sh
+}
+
+if [ -n "$cache_hit" ]; then
+    # 用 pax 保留纳秒时间，外层压缩与传输交给 actions/cache。
+    if ! tar -xf "$cache_archive" -C "$artifact_root" ||
+        ! python3 -B Scripts/ci-build-cache.py restore "$artifact_root/inputs.json"; then
+        reset_build
+    fi
+fi
 . Scripts/isolated-toolchain.sh
+
+save_build() {
+    [ "${BILIKIT_CACHE_SAVE:-}" = true ] || return 0
+    # 只归档构建目录，不带 HOME、凭据、测试日志或结果。见 SECURITY-MODEL §7。
+    python3 -B Scripts/ci-build-cache.py record "$artifact_root/inputs.json" &&
+        tar --format pax -cf "$cache_archive" -C "$artifact_root" --exclude 'DerivedData/Logs' \
+            inputs.json ModuleCache.noindex "$@" ||
+        {
+            rm -f -- "$cache_archive"
+            echo "::warning::本次构建缓存未生成"
+        }
+}
 
 run_static() {
     echo "[Gate] static"
@@ -72,14 +107,25 @@ if [ "$mode" != "ci-app" ]; then
     fi
 
     echo "[Gate] package"
-    package_test "" --quiet
+    # 只对恢复后的构建失败重试。测试和 xUnit 完整性检查失败必须直接传出。
+    if [ -n "$cache_hit" ] && swiftpm_test list --quiet >/dev/null; then
+        package_test "" --quiet --skip-build
+    else
+        if [ -n "$cache_hit" ]; then reset_build; fi
+        package_test "" --quiet
+    fi
     if [ "$mode" = "package" ]; then
+        save_build swiftpm swiftpm-cache
         exit 0
     fi
 fi
 
 echo "[Gate] app build-for-testing"
-app_xcodebuild build-for-testing
+if ! app_xcodebuild build-for-testing; then
+    [ -n "$cache_hit" ] || exit 1
+    reset_build
+    app_xcodebuild build-for-testing
+fi
 
 set -- "$derived_data"/Build/Products/*.xctestrun
 [ "$#" -eq 1 ] && [ -f "$1" ] || {
@@ -102,4 +148,5 @@ if [ -n "${BILIKIT_APP_OUTPUT:-}" ]; then
     tar -cf "$BILIKIT_APP_OUTPUT" -C "$derived_data/Build/Products/Debug" BiliKit.app
 fi
 
+save_build DerivedData SourcePackages
 echo "[Gate] app passed"
