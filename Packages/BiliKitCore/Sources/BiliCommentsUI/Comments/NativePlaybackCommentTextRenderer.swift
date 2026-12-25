@@ -89,7 +89,7 @@ package final class NativePlaybackCommentTextRenderer {
     }
 
     /// 限制每个侧栏并行预取的地址数，给可见行和头像留出请求空间。
-    private static let maximumPrefetches = 8
+    private static let maximumPrefetches = 9
     private var prefetches: [URL: Task<Void, Never>] = [:]
 
     private let imagePipeline: any VideoDetailImageLoading
