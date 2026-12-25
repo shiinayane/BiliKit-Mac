@@ -99,6 +99,45 @@ run_static() {
     (cd Updates/cloudflare && python3 -B -m unittest discover -s tests)
 }
 
+# 播放测试等待 AVPlayer 重试时，其他模块可在独立进程中运行，避免 AppKit 测试共用主线程。
+run_ci_package_tests() {
+    # 构建并枚举一次。仅恢复后的构建失败允许冷重建，测试与完整性检查失败不重试。
+    if ! swiftpm_test list --quiet > "$artifact_root/list.txt"; then
+        [ -n "$cache_hit" ] || return 1
+        reset_build
+        swiftpm_test list --quiet > "$artifact_root/list.txt"
+    fi
+
+    # SwiftPM 在 --skip-build 下也独占工作目录。用 APFS 写时复制隔离锁，副本不进入缓存。
+    playback_root="$artifact_root/playback"
+    mkdir "$playback_root"
+    cp -cR "$artifact_root/swiftpm" "$playback_root/swiftpm"
+
+    results="$artifact_root/package-test-results"
+    mkdir "$results"
+    playback=BiliPlaybackTests
+    awk -F. -v module="$playback" -v dir="$results" '
+        { print > (dir ($1 == module ? "/playback.txt" : "/other.txt")) }
+    ' "$artifact_root/list.txt"
+
+    echo "[Gate] 并行运行 $playback 与其余包测试"
+    (
+        artifact_root="$playback_root"
+        . Scripts/isolated-toolchain.sh
+        swiftpm_test --quiet --skip-build --test-product "$playback" --xunit-output "$results/playback.xml"
+    ) &
+    playback_pid=$!
+    # 两组都退出后才能收集失败现场和清理工作目录。
+    test_status=0
+    swiftpm_test --quiet --skip-build --skip "^${playback}($|[.])" --xunit-output "$results/other.xml" || test_status=$?
+    wait "$playback_pid" || test_status=$?
+    [ "$test_status" -eq 0 ] || return "$test_status"
+
+    for group in playback other; do
+        python3 -B Scripts/check-package-test-results.py "$results/$group.txt" "$results/$group.xml"
+    done
+}
+
 # CI 的另一台 runner 已负责静态检查和按需运行的包测试。本地 app 仍依次执行所有阶段。
 if [ "$mode" != "ci-app" ]; then
     run_static
@@ -107,11 +146,9 @@ if [ "$mode" != "ci-app" ]; then
     fi
 
     echo "[Gate] package"
-    # 只对恢复后的构建失败重试。测试和 xUnit 完整性检查失败必须直接传出。
-    if [ -n "$cache_hit" ] && swiftpm_test list --quiet >/dev/null; then
-        package_test "" --quiet --skip-build
+    if [ "${GITHUB_ACTIONS:-}" = true ]; then
+        run_ci_package_tests
     else
-        if [ -n "$cache_hit" ]; then reset_build; fi
         package_test "" --quiet
     fi
     if [ "$mode" = "package" ]; then
