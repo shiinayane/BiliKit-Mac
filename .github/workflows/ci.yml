@@ -64,10 +64,52 @@ jobs:
           xcodebuild -version
           xcrun swift --version
           xcrun swift-format --version
+      - &cache-plan
+        name: Select build cache
+        if: github.job == 'app' || needs.plan.outputs.checks == 'package'
+        id: cache
+        shell: bash
+        env:
+          CONFIG: ${{ hashFiles('**/Package.swift', '**/Package.resolved', 'BiliKitMac.xcodeproj/**', 'Configuration/**', 'Scripts/isolated-toolchain.sh', 'Scripts/run-quality-gates.sh', 'Scripts/ci-build-cache.py') }}
+        run: |
+          # Swift Build 的中间产物含绝对路径；工作区或工具链切换时不复用。
+          fingerprint=$(
+            {
+              xcodebuild -version
+              xcrun --sdk macosx --show-sdk-build-version
+              sw_vers -buildVersion
+              # 文件增删或移动后从干净目录构建，避免残留已删除的资源。
+              git ls-files -z Packages/BiliKitCore BiliKitMac BiliKitMacTests
+              printf '%s\n' "$DEVELOPER_DIR" "$GITHUB_WORKSPACE" "$RUNNER_TEMP" "$RUNNER_ARCH" "$CONFIG"
+            } | shasum -a 256 | cut -d' ' -f1
+          )
+          if [[ "$GITHUB_EVENT_NAME" == push || "$GITHUB_EVENT_NAME" == schedule ]]; then
+            echo 'BILIKIT_CACHE_SAVE=true' >> "$GITHUB_ENV"
+          fi
+          echo "prefix=build-v1-$GITHUB_JOB-$fingerprint-" >> "$GITHUB_OUTPUT"
+      - &restore
+        name: Restore build cache
+        id: restore
+        if: steps.cache.outputs.prefix && github.event_name == 'pull_request'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/BiliKit-build.tar
+          key: ${{ steps.cache.outputs.prefix }}${{ github.sha }}
+          restore-keys: ${{ steps.cache.outputs.prefix }}
       - name: Run static checks and selected package tests
         env:
+          BILIKIT_CACHE_HIT: ${{ steps.restore.outputs.cache-matched-key }}
           BILIKIT_FAILURE_OUTPUT: ${{ runner.temp }}/gate-failure
         run: sh Scripts/run-quality-gates.sh "${{ needs.plan.outputs.checks }}"
+      - &save
+        name: Save clean build cache
+        if: env.BILIKIT_CACHE_SAVE == 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/BiliKit-build.tar
+          key: ${{ steps.cache.outputs.prefix }}${{ github.sha }}
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: needs.plan.outputs.dmg == 'true'
         with:
@@ -107,8 +149,11 @@ jobs:
     env: *xcode
     steps:
       - uses: *checkout
+      - *cache-plan
+      - *restore
       - name: Build and test app
         env:
+          BILIKIT_CACHE_HIT: ${{ steps.restore.outputs.cache-matched-key }}
           BILIKIT_FAILURE_OUTPUT: ${{ runner.temp }}/gate-failure
           BILIKIT_APP_OUTPUT: ${{ runner.temp }}/BiliKit.app.tar
         run: sh Scripts/run-quality-gates.sh ci-app
@@ -120,6 +165,7 @@ jobs:
           path: ${{ runner.temp }}/BiliKit.app.tar
           if-no-files-found: error
           retention-days: 1
+      - *save
 
   # 分支保护与发布脚本依赖此名称。上游失败或意外跳过时必须显式失败，避免跳过的检查被当作成功。
   build-and-test:
