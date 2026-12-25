@@ -78,8 +78,8 @@ jobs:
               xcodebuild -version
               xcrun --sdk macosx --show-sdk-build-version
               sw_vers -buildVersion
-              # 文件增删或移动后从干净目录构建，避免残留已删除的资源。
-              git ls-files -z Packages/BiliKitCore BiliKitMac BiliKitMacTests
+              # Swift Build 重新枚举源码；资源增删仍需冷构建，避免包内残留已删除的文件。
+              git ls-files -z -- Packages/BiliKitCore BiliKitMac BiliKitMacTests ':(exclude)*.swift'
               printf '%s\n' "$DEVELOPER_DIR" "$GITHUB_WORKSPACE" "$RUNNER_TEMP" "$RUNNER_ARCH" "$CONFIG"
             } | shasum -a 256 | cut -d' ' -f1
           )
