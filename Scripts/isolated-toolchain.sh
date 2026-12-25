@@ -26,9 +26,11 @@ isolated() {
         "$@"
 }
 
-# 在任务临时根里运行 `swift test`；参数原样接在 test 之后（含 list 子命令）。
+# 原生后端把各模块测试链接到同一 bundle，让 Swift Testing 跨模块并发执行。
+# 运行与 list 必须选择同一后端，否则 --skip-build 找不到产物。
 swiftpm_test() {
     isolated swiftpm-home xcrun swift test "$@" \
+        --build-system native \
         --package-path Packages/BiliKitCore \
         --scratch-path "$artifact_root/swiftpm" \
         --cache-path "$artifact_root/swiftpm-cache" \
