@@ -83,14 +83,14 @@ jobs:
               printf '%s\n' "$DEVELOPER_DIR" "$GITHUB_WORKSPACE" "$RUNNER_TEMP" "$RUNNER_ARCH" "$CONFIG"
             } | shasum -a 256 | cut -d' ' -f1
           )
-          if [[ "$GITHUB_EVENT_NAME" == push || "$GITHUB_EVENT_NAME" == schedule || ( "$GITHUB_HEAD_REF" == codex/ci-build-cache && "$GITHUB_RUN_ATTEMPT" == 1 ) ]]; then
+          if [[ "$GITHUB_EVENT_NAME" == push || "$GITHUB_EVENT_NAME" == schedule ]]; then
             echo 'BILIKIT_CACHE_SAVE=true' >> "$GITHUB_ENV"
           fi
           echo "prefix=build-v1-$GITHUB_JOB-$fingerprint-" >> "$GITHUB_OUTPUT"
       - &restore
         name: Restore build cache
         id: restore
-        if: steps.cache.outputs.prefix && github.event_name == 'pull_request' && env.BILIKIT_CACHE_SAVE != 'true'
+        if: steps.cache.outputs.prefix && github.event_name == 'pull_request'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         continue-on-error: true
         with:
