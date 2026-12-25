@@ -722,9 +722,10 @@ DASH 只在 `RepresentationIndexLoader` 做一次，progressive 在 bridge 构�
   在 feed 上线后更新；cask 声明 `auto_updates`，升级仍交给 Sparkle。官方 cask 有知名度门槛，不自行提交。
 - 1.0.0 是最后一个 Universal 版本；此后 Release 主程序只含 `arm64`，Sparkle 官方嵌套组件保留其自带
   架构。不为旧 Intel 用户建立专用 feed。
-- 只维护发布工具链 Xcode 27 一个版本，不保留按编译器版本分叉的代码。CI 在 macOS 27 上跑完整
-  Gate；macOS 26／15 只启动同一 App 做冒烟：旧 runner 上的 Xcode 加载不了 27 构建的测试 bundle，而 Xcode 27
-  不支持 macOS 15。因此 AVFoundation、loopback 与窗口行为在最低系统上没有自动验证。
+- 只维护发布工具链 Xcode 27 一个版本，不保留按编译器版本分叉的代码。CI 在两台 macOS 27 上并行执行
+  静态检查与包测试、App 构建与测试，两个任务的结果合并为 macOS 27 必需检查。只有 PR 按变更范围裁剪，
+  main push、定时和手动运行都执行完整 Gate。macOS 26／15 只启动同一 App 做冒烟：旧 runner 上的 Xcode
+  加载不了 27 构建的测试 bundle，而 Xcode 27 不支持 macOS 15。因此 AVFoundation、loopback 与窗口行为在最低系统上没有自动验证。
 - Gate 判定包测试通过不只看 `swift test` 的退出码：测试进程中途正常退出时退出码仍是 0。`package_test` 把
   xUnit 结果与 `swift test list` 逐个比对（`Scripts/check-package-test-results.py`）。
 - 包测试进程里不进入 AppKit 事件循环（弹出菜单、`nextEvent(matching:)`、模态会话）：事件线程会向主 run loop
