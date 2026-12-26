@@ -123,12 +123,16 @@ struct BiliAPIClientHistoryTests {
                       {"title":"","view_at":1700000040,"history":{"oid":54000003,"business":"article"}}
                     ]}}
                     """#
+                ),
+                jsonResponse(
+                    #"{"code":0,"data":{"cursor":{"max":1,"view_at":1,"business":"article"},"list":[]}}"#
                 )
             ]
         )
         let client = BiliAPIClient(transport: transport, requestAuthorizer: StubAuthorizer())
 
-        let page = try await client.watchHistory(WatchHistoryQuery(filter: .all), pageSize: 20)
+        let query = WatchHistoryQuery(filter: .all)
+        let page = try await client.watchHistory(query, pageSize: 20)
 
         #expect(page.items.map(\.id) == ["cv54000001", "article-list:900", "live:3001"])
         #expect(
@@ -142,8 +146,10 @@ struct BiliAPIClientHistoryTests {
         )
         #expect(page.items[0].owner?.name == "作者甲")
         #expect(page.items[0].device == .web)
-        // 六行少于每页条数：到底。
-        #expect(page.continuation == nil)
+        // 短页仍可能有更早的记录；下一页原始列表为空时，即使回显游标也应结束。
+        let continuation = try #require(page.continuation)
+        let last = try await client.watchHistory(query, after: continuation, pageSize: 20)
+        #expect(last.continuation == nil)
     }
 
     /// 有关键词时在分类里搜索：`business` 跟随分类，`has_more` 时下一页是 `pn` 加一；没有结果的页 `list` 为 null；列表

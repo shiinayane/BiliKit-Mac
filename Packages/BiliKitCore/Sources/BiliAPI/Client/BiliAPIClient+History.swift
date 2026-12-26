@@ -6,8 +6,6 @@ import Foundation
 /// 观看历史的列出与搜索、读过的专栏记入历史，与观看进度写入（heartbeat）。
 extension BiliAPIClient {
     /// 历史接口一页可请求的最大条数，超出按无效请求在发请求前拒绝。
-    ///
-    /// 调大前要先确认接口仍按请求的条数返回，否则“本页条数少于每页条数即到底”的判断会提前停止翻页。
     private static let maximumWatchHistoryPageSize = 30
 
     /// 观看历史的一页：关键词为空时按时间列出 `query` 的分类（`history/cursor`，沿接口给的游标翻页），不为空时在这个
@@ -56,7 +54,7 @@ extension BiliAPIClient {
             referer: Self.watchHistoryReferer,
             access: .accountRead(missingCredential: .fail)
         )
-        return try payload.model(pageSize: pageSize)
+        return try payload.model()
     }
 
     private func searchWatchHistory(
