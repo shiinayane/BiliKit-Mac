@@ -30,14 +30,14 @@ struct PlayerActionMenuActions {
     /// 跳到当前 item 的某一秒并继续播放；跳不了（还没有可跳的画面）时返回 false。
     ///
     /// 跳过去后的章节提示由章节模型发出，菜单不另外提示。
-    let seek: @MainActor (Int) -> Bool
+    let seek: @MainActor (Double) -> Bool
 
     @MainActor
     static func make(
         videoModel: VideoViewModel,
         chapterModel: VideoChapterModel,
         timeline: @escaping @MainActor () -> PlaybackTimelineSnapshot,
-        seek: @escaping @MainActor (Int) -> Bool,
+        seek: @escaping @MainActor (Double) -> Bool,
         pausePlayback: @escaping @MainActor () -> Void,
         endBehavior: PlaybackEndBehaviorStore,
         window: PlayerWindowContext
@@ -306,7 +306,7 @@ final class PlayerActionMenuController: NSObject, NSMenuDelegate {
         guard let actions, let index = sender.representedObject as? Int,
             listedChapters.indices.contains(index),
             actions.chapters().chapters == listedChapters,
-            actions.seek(listedChapters[index].startSeconds)
+            actions.seek(Double(listedChapters[index].startSeconds))
         else { return presentFeedback(.unavailable) }
     }
 

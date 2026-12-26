@@ -26,8 +26,7 @@ enum DanmakuDuplicateMerger {
     static let maximumComparedRepetition = 3
     /// 组首本身不是高赞、靠并入的弹幕带上高赞图标时，ID 加这个后缀。
     ///
-    /// 纹理与在屏 layer 按 ID 复用，开关合并时同一 ID 若从无图标变成有图标，旧纹理会被拉伸到新宽度；换一个 ID
-    /// 就会重新准备纹理。正文不变的合并弹幕沿用组首 ID，开关合并时原位换上新的 placement。
+    /// 高赞来自整组时用独立 ID 区分组首原样式；正文不变的合并弹幕沿用组首 ID，开关合并时原位换上新的 placement。
     static let promotedHighLikeIDSuffix = "#highLike"
 
     /// 合并后的组，顺序仍按组首的 (时间, ID)；没有同文的弹幕自成一组。
@@ -37,6 +36,7 @@ enum DanmakuDuplicateMerger {
         struct GroupKey: Hashable {
             let mode: DanmakuPresentationMode
             let text: String
+            let targetSeconds: Int?
         }
         struct Group {
             let first: DanmakuEvent
@@ -52,7 +52,11 @@ enum DanmakuDuplicateMerger {
                 groups.append(Group(first: event, isHighLike: event.isHighLike))
                 continue
             }
-            let key = GroupKey(mode: event.mode, text: comparisonKey(for: event.text))
+            let key = GroupKey(
+                mode: event.mode,
+                text: comparisonKey(for: event.text),
+                targetSeconds: event.airborneSeconds
+            )
             if let index = openGroupIndex[key],
                 event.timeSeconds - groups[index].first.timeSeconds <= windowSeconds
             {
@@ -71,20 +75,22 @@ enum DanmakuDuplicateMerger {
                     laterArrivalTimes: group.laterArrivalTimes
                 )
             }
+            var promoted = DanmakuEvent(
+                id: first.id + promotedHighLikeIDSuffix,
+                timeSeconds: first.timeSeconds,
+                mode: first.mode,
+                text: first.text,
+                fontSize: first.fontSize,
+                colorRGB: first.colorRGB,
+                colorStyle: first.colorStyle,
+                weight: first.weight,
+                isHighLike: group.isHighLike,
+                isUploader: first.isUploader,
+                isOwn: first.isOwn
+            )
+            promoted.airborneSeconds = first.airborneSeconds
             return DanmakuDuplicateGroup(
-                event: DanmakuEvent(
-                    id: first.id + promotedHighLikeIDSuffix,
-                    timeSeconds: first.timeSeconds,
-                    mode: first.mode,
-                    text: first.text,
-                    fontSize: first.fontSize,
-                    colorRGB: first.colorRGB,
-                    colorStyle: first.colorStyle,
-                    weight: first.weight,
-                    isHighLike: group.isHighLike,
-                    isUploader: first.isUploader,
-                    isOwn: first.isOwn
-                ),
+                event: promoted,
                 laterArrivalTimes: group.laterArrivalTimes
             )
         }

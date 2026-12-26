@@ -9,7 +9,7 @@ import os
 /// `ownerID` 防止已拆除 host 的迟到 layout/detach 清空新 host；零尺寸只表示 surface 尚未完成布局，
 /// 不会扩大为另一个渲染会话。用 AppKit：弹幕由 Core Animation layer 树渲染，要作为 layer-backed
 /// `NSView` 放进 `AVPlayerView` 的 content overlay，才能随 detached 全屏一起移动，见
-/// docs/ARCHITECTURE.md「播放页布局」。鼠标事件只在正在显示的关联视频卡片上接收：点击经 `openLinkedVideo`
+/// docs/ARCHITECTURE.md「播放页布局」。只接收空降弹幕和关联视频卡片的点击。卡片经 `openLinkedVideo`
 /// 在应用内打开该视频，悬停时换手形光标；其余位置 `hitTest` 返回 nil，点击与悬停照常落到下方的 AVKit 视图。
 /// 卡片是否在显示按本视图时钟的 D 与卡片的时间区间判断（见 `CoreAnimationDanmakuRenderer.visibleLinkCards`），
 /// 与画面上卡片的显隐同一个时间；光标只在鼠标移动时更新，卡片在静止的指针下出现或消失不换光标。
@@ -30,7 +30,7 @@ import os
 /// backing scale，还要在窗口换屏、屏幕分辨率变化时重新发布屏幕尺寸。这两个通知的观察在进入窗口时
 /// 登记、离开窗口时注销，由本视图持有；回调都在主线程。
 @MainActor
-final class DanmakuOverlayView: NSView {
+final class DanmakuOverlayView: NSView, NSGestureRecognizerDelegate {
     /// 仅在受影响系统上随窗口挂载，离开窗口时释放观察和本地事件监听。
     private var controlsHoverFix: AVKitControlsHoverFix?
     private let renderer: CoreAnimationDanmakuRenderer
@@ -55,6 +55,21 @@ final class DanmakuOverlayView: NSView {
     var openLinkedVideo: ((String) -> Void)?
     /// 是否由本视图换上了手形光标；移出卡片或离开本视图时换回箭头，只还原自己换上的光标。
     private var showsLinkCursor = false
+    /// 宿主注入的当前分 P 跳转，切换媒体或加载期间不可操作。
+    var seekAirborne: (@MainActor (Int) -> Bool)?
+    /// 略过指针快速扫过的弹幕，延迟只作用于暂停，不阻塞点击。
+    private static let hoverDelay: Duration = .milliseconds(100)
+    /// 给用户留出阅读和点击的时间，超时后即使仍悬停也恢复运动。
+    private static let hoverLimit: Duration = .seconds(5)
+    /// 超时后保留 ID 到移出，避免原地微动反复冻结。
+    ///
+    /// 换绑和离窗时先取消任务，再释放悬停。
+    private var hoveredID: String?
+    /// 仅保留本次按下时的目标，下次按下覆盖，换绑或离窗时作废。
+    private var pressedAirborneSeconds: Int?
+    private var hoverTask: Task<Void, Never>?
+
+    deinit { hoverTask?.cancel() }
 
     init(
         renderer: CoreAnimationDanmakuRenderer,
@@ -77,9 +92,15 @@ final class DanmakuOverlayView: NSView {
             self.controller.displayClockDidChange(ownerID: self.ownerID)
             self.checkClockAncestorsIfNeeded()
         }
-        addGestureRecognizer(
-            NSClickGestureRecognizer(target: self, action: #selector(linkCardClicked))
+        let click = NSClickGestureRecognizer(target: self, action: #selector(linkClicked))
+        click.delegate = self
+        addGestureRecognizer(click)
+        let airborneClick = AirborneClickRecognizer(
+            target: self,
+            action: #selector(airborneClicked)
         )
+        airborneClick.delegate = self
+        addGestureRecognizer(airborneClick)
     }
 
     @available(*, unavailable)
@@ -89,6 +110,9 @@ final class DanmakuOverlayView: NSView {
 
     override func viewWillMove(toWindow newWindow: NSWindow?) {
         super.viewWillMove(toWindow: newWindow)
+        pressedAirborneSeconds = nil
+        endHover()
+        updateLinkCursor(isOverCard: false)
         stopObservingScreenChanges()
         controlsHoverFix = nil
     }
@@ -121,6 +145,8 @@ final class DanmakuOverlayView: NSView {
             DanmakuClockPrecondition.missingTimebase.report()
         }
         guard boundTimebase !== timebase else { return }
+        pressedAirborneSeconds = nil
+        endHover()
         if isSurfaceAttached {
             controller.playerItemWillChange(ownerID: ownerID)
         }
@@ -134,7 +160,9 @@ final class DanmakuOverlayView: NSView {
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
-        visibleLinkCard(at: convert(point, from: superview)) == nil ? nil : self
+        let location = convert(point, from: superview)
+        return visibleLinkCard(at: location) != nil || airborne(at: location) != nil
+            ? self : nil
     }
 
     override func updateTrackingAreas() {
@@ -157,24 +185,103 @@ final class DanmakuOverlayView: NSView {
     // 只由跟踪区直接投递，不调用 super：默认实现沿响应链转发，AVKit 自己的跟踪区已经收到同一次移动。
     override func mouseMoved(with event: NSEvent) {
         controlsHoverFix?.clearStaleHover(event: event)
-        updateLinkCursor(isOverCard: visibleLinkCard(at: location(of: event)) != nil)
+        let point = location(of: event)
+        let overCard = visibleLinkCard(at: point) != nil
+        let hit = overCard ? nil : airborne(at: point)
+        if hit?.id != hoveredID {
+            endHover()
+            if let hit {
+                hoveredID = hit.id
+                hoverTask = Task { [weak self] in
+                    do { try await Task.sleep(for: Self.hoverDelay) } catch { return }
+                    guard !Task.isCancelled, self?.beginHoverIfStillUnderPointer(id: hit.id) == true
+                    else { return }
+                    do { try await Task.sleep(for: Self.hoverLimit) } catch { return }
+                    guard let self, !Task.isCancelled, self.hoveredID == hit.id else { return }
+                    self.resumeHover()
+                    self.updateLinkCursor(isOverCard: false)
+                }
+            }
+        }
+        updateLinkCursor(isOverCard: overCard || hit != nil)
     }
 
     override func mouseExited(with event: NSEvent) {
         controlsHoverFix?.clearStaleHover(event: event)
+        endHover()
         updateLinkCursor(isOverCard: false)
     }
 
-    /// 卡片点击由手势识别器识别，不重写 `mouseDown`／`mouseUp`。
+    // 滚动弹幕在抬起前可能已经移走，尤其是悬停刚满五秒时。按下时取目标，由各自的识别器排除拖动。
+    func gestureRecognizer(
+        _ gestureRecognizer: NSGestureRecognizer,
+        shouldAttemptToRecognizeWith event: NSEvent
+    ) -> Bool {
+        guard event.type == .leftMouseDown else { return false }
+        let point = location(of: event)
+        let overCard = visibleLinkCard(at: point) != nil
+        if gestureRecognizer is NSClickGestureRecognizer { return overCard }
+        pressedAirborneSeconds = overCard ? nil : airborne(at: point)?.seconds
+        return pressedAirborneSeconds != nil
+    }
+
+    /// 卡片与空降点击由手势识别器识别，不重写 `mouseDown`／`mouseUp`。
     ///
     /// AVKit 在播放器内容视图（本视图的祖先）上挂了延迟主键事件的点击识别器，按下与抬起要等它判定失败后才补发给
     /// 本视图，补发时已对不上卡片，点击就丢了。识别器直接收到原始事件，在抬起时识别。
-    @objc private func linkCardClicked(_ recognizer: NSClickGestureRecognizer) {
+    @objc private func linkClicked(_ recognizer: NSClickGestureRecognizer) {
         let point = recognizer.location(in: self)
-        guard recognizer.state == .ended, let bvid = visibleLinkCard(at: point)?.card.bvid else {
-            return
+        guard recognizer.state == .ended else { return }
+        if let bvid = visibleLinkCard(at: point)?.card.bvid {
+            openLinkedVideo?(bvid)
         }
-        openLinkedVideo?(bvid)
+    }
+
+    @objc private func airborneClicked(_ recognizer: AirborneClickRecognizer) {
+        defer { pressedAirborneSeconds = nil }
+        guard recognizer.state == .ended, let seconds = pressedAirborneSeconds,
+            controller.acceptsAirborne(seconds: seconds), seekAirborne?(seconds) == true
+        else { return }
+        endHover()
+        updateLinkCursor(isOverCard: false)
+    }
+
+    private func airborne(at point: NSPoint) -> (id: String, seconds: Int)? {
+        guard seekAirborne != nil, let layer, let time = clock.displayTime(),
+            let hit = renderer.airborneHit(at: point, displayTime: time, in: layer),
+            controller.acceptsAirborne(seconds: hit.seconds)
+        else { return nil }
+        return hit
+    }
+
+    private func beginHoverIfStillUnderPointer(id: String) -> Bool {
+        guard hoveredID == id, let window else { return false }
+        // 即使指针没动，等待期间滚动弹幕也可能已经离开。
+        let point = convert(window.mouseLocationOutsideOfEventStream, from: nil)
+        let overCard = visibleLinkCard(at: point) != nil
+        guard !overCard, airborne(at: point)?.id == id, let time = clock.displayTime() else {
+            hoveredID = nil
+            updateLinkCursor(isOverCard: overCard)
+            return false
+        }
+        renderer.holdAirborne(id: id, displayTime: time)
+        return true
+    }
+
+    private func resumeHover() {
+        guard let hoveredID else { return }
+        if let time = clock.displayTime() {
+            renderer.resumeAirborne(id: hoveredID, displayTime: time)
+        } else {
+            renderer.resetHover()
+        }
+    }
+
+    private func endHover() {
+        hoverTask?.cancel()
+        hoverTask = nil
+        resumeHover()
+        hoveredID = nil
     }
 
     /// 此刻正在显示的关联视频卡片，位置在本视图坐标（本视图的 layer 与视图同一坐标）。
@@ -237,6 +344,8 @@ final class DanmakuOverlayView: NSView {
     /// 撤销当前 host 的 ownership；不是 owner 时不会触碰后来接管的 surface。
     func detachSurface() {
         guard isSurfaceAttached else { return }
+        pressedAirborneSeconds = nil
+        endHover()
         isSurfaceAttached = false
         if controller.detachSurface(ownerID: ownerID),
             renderer.rootLayer.superlayer === clock.layer
@@ -340,3 +449,38 @@ private enum DanmakuClockPrecondition: String {
 
 /// 时钟层发布的就是 `BiliDanmaku` 的显示时间 D；`displayTime()` 的实现与线程规则见 `DanmakuTimebaseClock`。
 extension DanmakuTimebaseClock: DanmakuDisplayClock {}
+
+/// 只识别空降弹幕上的主键点按，保存按下位置，跳转目标和可播校验交给弹幕视图。
+///
+/// 跟随滚动文字时手指会有小幅位移，AppKit 的通用点击识别器会将其判为拖动，且无法配置容差。
+private final class AirborneClickRecognizer: NSGestureRecognizer {
+    // 允许跟着滚动方向移动约半个常规弹幕字宽，更远视为拖动，即使回到起点也不跳。
+    private static let movementLimit: CGFloat = 12
+    private var origin: CGPoint?
+
+    override func mouseDown(with event: NSEvent) {
+        super.mouseDown(with: event)
+        origin = event.locationInWindow
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        super.mouseDragged(with: event)
+        if !isNearOrigin(event) { state = .failed }
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        super.mouseUp(with: event)
+        state = isNearOrigin(event) ? .ended : .failed
+    }
+
+    override func reset() {
+        super.reset()
+        origin = nil
+    }
+
+    private func isNearOrigin(_ event: NSEvent) -> Bool {
+        guard let origin else { return false }
+        let point = event.locationInWindow
+        return hypot(point.x - origin.x, point.y - origin.y) <= Self.movementLimit
+    }
+}

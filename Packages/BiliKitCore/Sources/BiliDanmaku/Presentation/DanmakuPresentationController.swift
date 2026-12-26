@@ -116,9 +116,23 @@ public final class DanmakuPresentationController: DanmakuPresentationSink {
             identity = snapshotIdentity
             resetTimelineState()
         }
+        if latestSnapshot?.discontinuityGeneration != snapshot.discontinuityGeneration {
+            backend.resetHover()
+        }
         latestSnapshot = snapshot
         refreshCommandCards()
         evaluate()
+    }
+
+    /// 浮层悬停与点击前复核当前 item 的实际可播时长，避免跳到试看范围外。
+    ///
+    /// 见 SECURITY-MODEL §4。
+    public func acceptsAirborne(seconds: Int) -> Bool {
+        canReconcile
+            && DanmakuSegmentCache.acceptsAirborne(
+                seconds: seconds,
+                duration: latestSnapshot?.durationSeconds
+            )
     }
 
     public func displayTime() -> Double? {

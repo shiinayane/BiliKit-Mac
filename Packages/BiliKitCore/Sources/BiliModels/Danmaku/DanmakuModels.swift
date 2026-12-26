@@ -43,6 +43,8 @@ public struct DanmakuEvent: Sendable, Hashable, Identifiable {
     public let isUploader: Bool
     /// 本窗口刚发出、在本地立即上屏的弹幕；不参与重复合并，免得并进别人的组里看不出发出去了。
     public let isOwn: Bool
+    /// 仅分段解码器可从远端动作生成，播放端还要检查当前分 P 的时长。
+    package var airborneSeconds: Int?
 
     public init(
         id: String,

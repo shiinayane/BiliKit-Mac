@@ -1,5 +1,6 @@
 import BiliApplication
 import BiliModels
+import CoreGraphics
 import Foundation
 import Testing
 
@@ -122,6 +123,47 @@ struct DanmakuTextureRasterizerTests {
         let decorated = try texture(decorated: true)
         #expect(decorated.widthPixels > plain.widthPixels)
         #expect(decorated.heightPixels == plain.heightPixels)
+    }
+
+    @Test(arguments: [1.0, 2.0])
+    func airborneIconKeepsItsSkyBlueFill(backingScale: Double) throws {
+        let layout = try #require(
+            DanmakuTextureRasterizer.lineLayout(
+                DanmakuTextMeasureKey(
+                    text: "空降01:00 正片开始",
+                    fontSize: 25,
+                    isHighLike: true,
+                    isUploader: false,
+                    backingScale: backingScale,
+                    isAirborne: true
+                ),
+                foreground: nil
+            )
+        )
+        let icon = try #require(layout.airborne)
+        #expect(icon.underline.maxX < icon.frame.minX)
+        for (color, style) in [
+            (UInt32(0), DanmakuColorStyle.solid), (0xFFFFFF, .solid), (0xFFFFFF, .vipGradient)
+        ] {
+            let key = DanmakuTextureCacheKey(
+                text: "空降01:00 正片开始",
+                fontSize: 25,
+                isHighLike: true,
+                isUploader: false,
+                colorRGB: color,
+                colorStyle: style,
+                backingScale: backingScale,
+                isAirborne: true
+            )
+            let texture = try #require(DanmakuTextureRasterizer.rasterize(key: key))
+            let pixels = [UInt8](texture.pixels)
+            let hasBlueCanopy = stride(from: 0, to: pixels.count, by: 4).contains { offset in
+                offset % texture.bytesPerRow > texture.widthPixels * 2
+                    && pixels[offset] == 128 && pixels[offset + 1] == 216
+                    && pixels[offset + 2] == 255 && pixels[offset + 3] == 255
+            }
+            #expect(hasBlueCanopy)
+        }
     }
 
     /// 高赞图标是固定的黄色，深色描边与阴影也不随弹幕颜色变：浅色、深色、黄色与大会员弹幕的图标那几列逐字节相同。

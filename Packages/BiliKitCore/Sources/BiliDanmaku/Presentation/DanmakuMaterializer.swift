@@ -154,7 +154,7 @@ final class DanmakuMaterializer {
         }
     }
 
-    /// 移除不再需要的 layer；仍需要但 placement 变了的（重排）原位换成新 placement。
+    /// 移除不再需要或事件已变的 layer；仅车道和时长重排时原位换成新 placement。
     ///
     /// 纹理按旧 backing scale 栅格化的也立即换：旧纹理按新 placement 拉伸，新纹理就绪后原位替换，所以屏上的
     /// placement 总出自当前布局表。新纹理被 backend 的纹理字节上限拒绝时，这条弹幕一直用旧纹理到离场，但车道
@@ -162,13 +162,24 @@ final class DanmakuMaterializer {
     private func removeInstalled(notIn desiredByID: [String: DanmakuLanePlacement]) {
         for (eventID, placement) in installed {
             guard let desired = desiredByID[eventID] else {
+                // 悬停只延长显示期限，不能保留已经被过滤、换道或移出分段的旧弹幕。
+                let local = backend.localTime(eventID: eventID, displayTime: displayTime)
+                if local < displayTime, local >= placement.admittedAtSeconds,
+                    viewport.shows(placement, at: local),
+                    table.values.contains(where: {
+                        $0.placements(at: local, lookahead: 0).contains(placement)
+                    })
+                {
+                    continue
+                }
                 backend.remove(eventID: eventID)
                 installed[eventID] = nil
                 installedScales[eventID] = nil
                 continue
             }
             guard desired != placement else { continue }
-            if backend.update(desired) {
+            // 时长到达后同一 ID 可能新增或失去空降标记，不能只更新点击目标而沿用旧图。
+            if placement.request.event == desired.request.event, backend.update(desired) {
                 installed[eventID] = desired
             } else {
                 backend.remove(eventID: eventID)
@@ -183,10 +194,12 @@ final class DanmakuMaterializer {
         installedScales[eventID] != backingScale
     }
 
-    /// 丢弃不再需要的在途准备；仍需要的换上最新的 placement。
+    /// 只有事件没变时，旧请求准备的纹理才能用于新 placement。
     private func discardPreparations(notIn desiredByID: [String: DanmakuLanePlacement]) {
         for (eventID, preparation) in pending {
-            if let desired = desiredByID[eventID] {
+            if let desired = desiredByID[eventID],
+                preparation.placement.request.event == desired.request.event
+            {
                 pending[eventID]?.placement = desired
             } else {
                 pending[eventID] = nil

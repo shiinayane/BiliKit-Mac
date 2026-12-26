@@ -427,6 +427,25 @@ struct BiliDanmakuRepositoryTests {
         #expect(event.colorRGB == 0xFF_FFFF)
     }
 
+    @Test
+    func airborneRequiresAnExplicitMatchingTimestamp() throws {
+        var reply = Bilikit_Danmaku_SegmentReply()
+        for action in [
+            "airborne:705000", "", "airborne:1000", "airborne:705000&url=x", "airborne:705001"
+        ] {
+            var element = Bilikit_Danmaku_Element()
+            element.id = Int64(reply.elements.count + 1)
+            element.mode = 1
+            element.content = "🕐空降11：45"
+            element.action = action
+            reply.elements.append(element)
+        }
+        let events = try DanmakuPayloadDecoder.events(from: reply.serializedData())
+        #expect(events.count == reply.elements.count)
+        #expect(events.first?.airborneSeconds == 705)
+        #expect(events.dropFirst().allSatisfy { $0.airborneSeconds == nil })
+    }
+
     /// 字段 13 只认 bit2 为高赞；保护、直播等其他位不影响。
     @Test(
         arguments: [
