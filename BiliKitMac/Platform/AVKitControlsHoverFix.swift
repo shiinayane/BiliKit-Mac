@@ -3,13 +3,13 @@ import ObjectiveC
 
 /// 修正 AVKit 错留的控制栏悬停标记，跟随弹幕层进入和离开窗口，不持有播放器。
 ///
-/// macOS 27.3 上指针离开控制栏后，原生计时器照常到期，但 AVKit 仍把鼠标当作停在控件上。
+/// 从 macOS 27.3 起，指针离开控制栏后，原生计时器照常到期，但 AVKit 仍可能把鼠标当作停在控件上。
 /// 公开的 controlsStyle 不能重置这个状态。换片重建宿主也无法恢复当前视频，还会打断焦点与弹幕绑定。
 /// 仅纠正确认残留的悬停与指针退出状态，显隐时机和动画仍由 AVKit 控制。
 ///
 /// 弹幕层持有本对象，离开窗口时释放。主线程上观察当前内容视图的控件显隐，换视图时先注销旧观察。
 /// 析构时注销显隐观察、本应用的鼠标松开监听和菜单、窗口通知。延迟复查弱引用本对象。
-/// 系统修复后连同弹幕层接线、全屏完成回调和白名单移除，见 ARCHITECTURE「播放页布局」。
+/// 系统修复后连同弹幕层接线、全屏完成回调和 ObjectiveC 导入例外移除，见 ARCHITECTURE「播放页布局」。
 @MainActor
 final class AVKitControlsHoverFix: NSObject {
     private let runtime: AVKitRuntime
@@ -158,7 +158,7 @@ final class AVKitControlsHoverFix: NSObject {
         )
     }
 
-    // 此构建的 AVKit 在计时到期时重新置位隐藏指针请求，随后同步通知控件显隐，最后才隐藏指针。
+    // 受影响的 AVKit 在计时到期时重新置位隐藏指针请求，随后同步通知控件显隐，最后才隐藏指针。
     // 移出画面时提前清标记会被覆盖，提前走原生退出路径又会让控制栏立即消失。
     override nonisolated func observeValue(
         forKeyPath keyPath: String?,
@@ -178,7 +178,7 @@ final class AVKitControlsHoverFix: NSObject {
     }
 }
 
-/// 封装实测构建的 AVKit 私有布局与方法签名，进程内只解析一次，不持有播放器或窗口。
+/// 封装当前系统的 AVKit 私有布局与方法签名，进程内只解析一次，不持有播放器或窗口。
 ///
 /// 调用方只传入本次由 contentView(for:) 确认的内容视图。原始地址仅在主线程同步访问期间有效。
 @MainActor
@@ -193,13 +193,14 @@ private struct AVKitRuntime {
     private let showSelector: Selector?
 
     private init?() {
-        // 直接写私有字段有内存破坏风险。只匹配实测的完整系统构建号，不把相邻补丁版视作相同布局。
-        let verifiedBuild = "26C62"
-        var length = verifiedBuild.utf8.count + 1
-        var build = [CChar](repeating: 0, count: length)
-        guard sysctlbyname("kern.osversion", &build, &length, nil, 0) == 0,
-            build.elementsEqual(verifiedBuild.utf8CString),
-            let contentClass = NSClassFromString("AVDesktopPlayerViewContentView") as? NSView.Type
+        // 同一故障跨系统补丁版本存在。版本只限定起点，写入前须核对当前 AVKit 的布局和显隐接口。
+        guard #available(macOS 27.3, *),
+            let contentClass = NSClassFromString("AVDesktopPlayerViewContentView") as? NSView.Type,
+            let getter = class_getInstanceMethod(
+                contentClass,
+                NSSelectorFromString(Self.visibilityKey)
+            ),
+            let encoding = method_getTypeEncoding(getter), String(cString: encoding) == "B16@0:8"
         else { return nil }
 
         // 以运行时元数据取得偏移，字段缺失、类型或存储范围不符时整项停用。
