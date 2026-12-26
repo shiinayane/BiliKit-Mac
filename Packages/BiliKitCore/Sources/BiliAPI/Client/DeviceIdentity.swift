@@ -3,8 +3,7 @@ import Foundation
 /// 网页端读取携带的一组设备 Cookie：`buvid3`、可选的 `buvid4` 与下发时刻 `b_nut`。
 ///
 /// 是设备标识而不是凭据：不证明任何账户身份，也不进 Keychain；持久化与清理规则见 SECURITY-MODEL §6，
-/// 哪些请求携带见 §3。值只从 spi 下发或 `localFallback` 生成，经 `init?(buvid3:buvid4:issuedAt:)` 校验字符集与长度，
-/// 不合格的值不会写进 Cookie 头。
+/// 哪些请求携带见 §3。外部值须校验字符集与长度，本地值只用固定格式和十六进制字符生成。
 public struct DeviceIdentity: Sendable, Equatable {
     public let buvid3: String
     public let buvid4: String?
@@ -12,13 +11,17 @@ public struct DeviceIdentity: Sendable, Equatable {
     public let issuedAt: Int64
 
     /// 值必须是 Cookie 安全的短 token：spi 的 `b_3` 形如 `8-4-4-4-17` 位十六进制加 `infoc`，`b_4` 另含 base64 段；
-    /// 不按精确格式匹配，接口细节漂移时仍可用，但拒绝分号、空白与过长的值，防止注入额外的 Cookie。
+    /// 不按精确格式匹配，接口细节漂移时仍可用，但拒绝分号、空白与过长的值，防止注入额外的 Cookie，见 SECURITY-MODEL §3。
     public init?(buvid3: String, buvid4: String?, issuedAt: Int64) {
         guard Self.isCookieSafe(buvid3, maximumLength: Self.maximumBuvid3Length),
             buvid4.map({ Self.isCookieSafe($0, maximumLength: Self.maximumBuvid4Length) }) ?? true,
             issuedAt > 0
         else { return nil }
-        self.buvid3 = buvid3
+        self.init(validatedBuvid3: buvid3, buvid4: buvid4, issuedAt: issuedAt)
+    }
+
+    private init(validatedBuvid3: String, buvid4: String?, issuedAt: Int64) {
+        self.buvid3 = validatedBuvid3
         self.buvid4 = buvid4
         self.issuedAt = issuedAt
     }
@@ -31,10 +34,8 @@ public struct DeviceIdentity: Sendable, Equatable {
             String((0..<length).map { _ in hexDigits.randomElement() ?? "0" })
         }
         let value = groups.joined(separator: "-") + "infoc"
-        guard let identity = DeviceIdentity(buvid3: value, buvid4: nil, issuedAt: issuedAt) else {
-            preconditionFailure("本地生成的 buvid3 必须满足自身的校验")
-        }
-        return identity
+        // 固定格式只产生 46 个安全 ASCII 字节，见 SECURITY-MODEL §3。系统时钟异常时只给内存值取最小正秒数。
+        return DeviceIdentity(validatedBuvid3: value, buvid4: nil, issuedAt: max(1, issuedAt))
     }
 
     /// 授权器给出的 Cookie 之后并入的那一段。
@@ -60,13 +61,14 @@ public struct DeviceIdentity: Sendable, Equatable {
     private static let maximumBuvid3Length = 64
     private static let maximumBuvid4Length = 160
     private static let hexDigits = Array("0123456789ABCDEF")
-    private static let cookieSafeCharacters = CharacterSet(
-        charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-+/="
+    private static let cookieSafeBytes = Set(
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-+/=".utf8
     )
 
     private static func isCookieSafe(_ value: String, maximumLength: Int) -> Bool {
-        !value.isEmpty && value.count <= maximumLength
-            && value.unicodeScalars.allSatisfy(cookieSafeCharacters.contains)
+        let bytes = value.utf8
+        guard !bytes.isEmpty, bytes.count <= maximumLength else { return false }
+        return bytes.allSatisfy { cookieSafeBytes.contains($0) }
     }
 }
 
