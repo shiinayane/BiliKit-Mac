@@ -134,9 +134,10 @@ extension WindowAdapters {
                 )
             }
         )
-        // 跳到当前 item 的某一秒并继续播放：动作菜单的章节与播放页的跳转共用；跳不了（还没有可跳的画面）时返回 false。
-        let seekAndPlay: @MainActor (Int) -> Bool = { seconds in
-            guard seconds >= 0, playerEngine.requestSeek(to: .seconds(seconds)) else {
+        // 章节、空降与播放页共用跳转入口，保留小数秒以便撤销空降时回到点击前的位置。
+        let seekAndPlay: @MainActor (Double) -> Bool = { seconds in
+            guard seconds.isFinite, seconds >= 0, playerEngine.requestSeek(to: .seconds(seconds))
+            else {
                 return false
             }
             playerEngine.play()
@@ -258,7 +259,7 @@ extension WindowAdapters {
             },
             seekPlayback: { bvid, seconds in
                 guard playerEngine.currentTimelineSnapshot.identity?.bvid == bvid else { return }
-                _ = seekAndPlay(seconds)
+                _ = seekAndPlay(Double(seconds))
             },
             nowPlayingConnection: .live(engine: playerEngine),
             makeWatchProgressConnection: { videoModel in

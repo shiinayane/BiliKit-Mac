@@ -3,7 +3,7 @@ import BiliModels
 import CoreText
 import Foundation
 
-/// 决定弹幕纹理尺寸的输入：文字、归一化字号、是否带高赞图标、是否是 UP 主弹幕与 backing scale；颜色与描边样式不影响
+/// 决定弹幕纹理尺寸的输入：文字、归一化字号、是否带高赞图标、UP 主标签、空降标记与 backing scale；颜色与描边样式不影响
 /// 排版，不在其中。
 ///
 /// 由 `DanmakuTextureRasterizer.measureKey` 归一化后生成；纹理缓存 key 在它之上再加颜色。
@@ -13,6 +13,7 @@ struct DanmakuTextMeasureKey: Hashable, Sendable {
     let isHighLike: Bool
     let isUploader: Bool
     let backingScale: Double
+    var isAirborne = false
 }
 
 /// 一行弹幕文字的排版结果与纹理像素尺寸。
@@ -21,6 +22,11 @@ struct DanmakuTextMeasureKey: Hashable, Sendable {
 /// 速度与追尾判断不会因两边各算一份而漂移。
 struct DanmakuTextLineLayout {
     let line: CTLine
+    /// 图标和文字的起点由测量、下划线和栅格化共用。
+    let leadingX: CGFloat
+    let textX: CGFloat
+    /// 整行下划线和尾部伞形标记，均用纹理内的 point 坐标。
+    let airborne: DanmakuAirborneIcon?
     /// UP 主弹幕的黑底与标签；普通弹幕为 nil。
     let uploaderStyle: DanmakuUploaderStyle?
     /// 高赞弹幕开头的图标，画在文字左侧；没有时文字从留白处开始。
@@ -56,7 +62,8 @@ extension DanmakuTextureRasterizer {
             fontSize: DanmakuEvent.normalizedFontSize(event.fontSize),
             isHighLike: event.isHighLike,
             isUploader: event.isUploader,
-            backingScale: backingScale
+            backingScale: backingScale,
+            isAirborne: event.airborneSeconds != nil
         )
     }
 
@@ -100,9 +107,6 @@ extension DanmakuTextureRasterizer {
             CTLineGetTypographicBounds(line, &ascent, &descent, &leading)
         )
         let uploaderStyle = key.isUploader ? DanmakuUploaderStyle(fontSize: key.fontSize) : nil
-        if let uploaderStyle {
-            width += uploaderStyle.leadingWidth + uploaderStyle.trailingWidth
-        }
         let highLikeIcon =
             key.isHighLike ? DanmakuHighLikeIcon.icon(forFontSize: key.fontSize) : nil
         if let highLikeIcon {
@@ -110,6 +114,16 @@ extension DanmakuTextureRasterizer {
             // 图标以对齐框底边坐在基线上；small 档本就落在文字的上下伸展之内，取并集只防符号尺寸变化时被裁掉。
             ascent = max(ascent, highLikeIcon.size.height - highLikeIcon.descentBelowBaseline)
             descent = max(descent, highLikeIcon.descentBelowBaseline)
+        }
+        // 与英文大写字母等高，沿用高赞图标的字间距，不改变弹幕车道高度。
+        let underlineWidth = width
+        let iconSize = key.isAirborne ? font.capHeight : nil
+        if let iconSize {
+            width += iconSize + key.fontSize * DanmakuHighLikeIcon.spacingFontSizeRatio
+        }
+        let contentWidth = width
+        if let uploaderStyle {
+            width += uploaderStyle.leadingWidth + uploaderStyle.trailingWidth
         }
         let height = ascent + descent + leading
         guard width.isFinite, height.isFinite, width > 0, height > 0 else {
@@ -141,8 +155,30 @@ extension DanmakuTextureRasterizer {
         else {
             return nil
         }
+        let leadingX = CGFloat(paddingPixels) / scale + (uploaderStyle?.leadingWidth ?? 0)
+        let textX = leadingX + (highLikeIcon.map { $0.size.width + $0.spacing } ?? 0)
+        let baseline = CGFloat(paddingPixels) / scale + descent
+        let airborne = iconSize.map { size in
+            DanmakuAirborneIcon(
+                frame: CGRect(
+                    x: leadingX + contentWidth - size,
+                    y: baseline,
+                    width: size,
+                    height: size
+                ),
+                underline: CGRect(
+                    x: leadingX,
+                    y: baseline + CTFontGetUnderlinePosition(font),
+                    width: underlineWidth,
+                    height: max(1 / scale, abs(CTFontGetUnderlineThickness(font)))
+                )
+            )
+        }
         return DanmakuTextLineLayout(
             line: line,
+            leadingX: leadingX,
+            textX: textX,
+            airborne: airborne,
             uploaderStyle: uploaderStyle,
             highLikeIcon: highLikeIcon,
             descent: descent,

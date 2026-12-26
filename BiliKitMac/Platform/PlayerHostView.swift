@@ -368,6 +368,7 @@ final class NativePlayerHostView: AVPlayerView {
             return
         }
         if blocked {
+            overlayModel.clearAirborneUndo()
             cancelMomentaryPlaybackRate()
         }
         if !blocked {
@@ -388,9 +389,19 @@ final class NativePlayerHostView: AVPlayerView {
         overlayModel.setResumeNotice(notice, restartFromBeginning: restartFromBeginning)
     }
 
-    /// 动作菜单的意图与打开网页的入口；宿主创建与每次更新时调用。
+    /// 宿主更新时接入菜单和空降共用的跳转入口，撤销前复核播放项目。
     func setActionMenu(_ actions: PlayerActionMenuActions, openURL: OpenURLAction) {
         actionMenu.update(actions: actions, openURL: openURL)
+        danmakuOverlay.seekAirborne = nil
+        guard !blocksNativePlaybackInteraction else { return }
+        danmakuOverlay.seekAirborne = { [weak self, seek = actions.seek] seconds in
+            guard let self, let item = self.player?.currentItem else { return false }
+            return self.overlayModel.seekAirborne(from: item.currentTime().seconds, to: seconds) {
+                [weak self, weak item] position in
+                guard let item, self?.player?.currentItem === item else { return false }
+                return seek(position)
+            }
+        }
     }
 
     /// 宿主创建时开始按「播放结束后」处理播完，拆除时停止；提示显示在播放器浮层上。
@@ -491,6 +502,7 @@ final class NativePlayerHostView: AVPlayerView {
     /// 按顺序：写入结果交回窗口、清除提示、停止播完的处理与章节提示、撤销弹幕 surface、解开弹幕时钟与 item timebase 的绑定、停止失焦与 player
     /// 观察、停止键盘监听、结束临时倍速，最后断开 player，避免宿主继续呈现。
     func tearDown() {
+        overlayModel.clearAirborneUndo()
         writeResults?.presentOnPlayer(false)
         setResumeNotice(nil, restartFromBeginning: {})
         setPreviewEndedNotice(nil)
@@ -532,6 +544,7 @@ final class NativePlayerHostView: AVPlayerView {
     /// player、弹幕绑定与 item 观察都保留，被换掉的页面带着画面离开；失焦观察与临时倍速在离开窗口时
     /// （`viewWillMove(toWindow:)`）收掉。
     func unmountFromPage() {
+        overlayModel.clearAirborneUndo()
         // 全屏中离开播放页时 AVKit 是否先回调退出全屏不确定；不在播放页上就把结果交回窗口，挂上时按全屏状态再取回。
         writeResults?.presentOnPlayer(false)
         stopPlaybackEndObservation()
@@ -570,6 +583,7 @@ final class NativePlayerHostView: AVPlayerView {
             Task { @MainActor in
                 self?.cancelMomentaryPlaybackRate()
                 self?.overlayModel.clearResumeNotice(markDismissed: true)
+                self?.overlayModel.clearAirborneUndo()
                 self?.startObservingCurrentItem()
                 self?.updatePlaybackActivity()
             }

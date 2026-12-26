@@ -15,6 +15,48 @@ import Testing
 @MainActor
 struct PlayerOverlayModelTests {
     @Test
+    func airborneUndoAppearsOnLandingAndRestoresTheExactPositionOnce() throws {
+        let model = PlayerOverlayModel()
+        var jumps: [Double] = []
+        let seek: @MainActor (Double) -> Bool = {
+            jumps.append($0)
+            return true
+        }
+        let resume = PlaybackResumeNotice(positionSeconds: 112, token: PlaybackResumeToken())
+        model.setResumeNotice(resume) {}
+        #expect(model.seekAirborne(from: 114.625, to: 199, seek: seek))
+        #expect(model.undoToken == nil)
+        model.observeTimeJump(toSeconds: 199.05)
+        let token = try #require(model.undoToken)
+        model.setResumeNotice(resume) {}
+        #expect(model.resumeNotice == nil)
+        model.activatePositionButton(token: token)
+        model.activatePositionButton(token: token)
+        #expect(jumps == [199, 114.625])
+        #expect(model.undoToken == nil)
+    }
+
+    @Test
+    func airborneUndoBelongsOnlyToTheLatestSuccessfulJump() throws {
+        let model = PlayerOverlayModel()
+        #expect(model.seekAirborne(from: 10, to: 40) { _ in true })
+        model.observeTimeJump(toSeconds: 40)
+        let first = try #require(model.undoToken)
+        #expect(model.seekAirborne(from: 41, to: 90) { _ in true })
+        model.observeTimeJump(toSeconds: 90)
+        let second = try #require(model.undoToken)
+        model.expireResumeNotice(token: first)
+        #expect(!model.seekAirborne(from: 91, to: 140) { _ in false })
+        #expect(model.undoToken == second)
+        model.expireResumeNotice(token: second)
+        #expect(model.undoToken == nil)
+        #expect(model.seekAirborne(from: 92, to: 150) { _ in true })
+        model.observeTimeJump(toSeconds: 150)
+        model.observeTimeJump(toSeconds: 20)
+        #expect(model.undoToken == nil)
+    }
+
+    @Test
     func heldMomentaryRateStaysUntilEndedWhileOtherFeedbackExpires() throws {
         let model = PlayerOverlayModel()
 

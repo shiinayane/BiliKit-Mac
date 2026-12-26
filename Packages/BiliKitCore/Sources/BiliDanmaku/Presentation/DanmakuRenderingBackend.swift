@@ -69,14 +69,18 @@ public protocol DanmakuRenderingBackend: AnyObject {
     ) -> DanmakuInstallResult
     /// 已在屏的弹幕换成新的 placement（重排后车道或时长变了），复用原纹理；不在屏时返回 false。
     ///
-    /// 纹理是否仍按当前 backing scale 栅格化由 `DanmakuMaterializer` 记录与判断，旧 scale 的纹理不会经
-    /// 这里复用。
+    /// `DanmakuMaterializer` 只对事件未变的弹幕调用；同 ID 的空降样式变化必须重新准备纹理。
+    /// backing scale 变化时，旧图可临时按新车道展示，待新倍率的纹理就绪后替换。
     @discardableResult
     func update(_ placement: DanmakuLanePlacement) -> Bool
     /// 丢弃一条没有挂上的准备记录；对未知 ID 是空操作。
     func discardPreparation(preparationID: UInt64)
     /// 取消全部在途与已就绪未挂上的准备，被取消的请求不再回调。
     func cancelAllPreparations()
+    /// 对齐时用单条弹幕的局部时间判断悬停后是否仍可见，未悬停时沿用媒体时间。
+    func localTime(eventID: String, displayTime: Double) -> Double
+    /// 时间线跳变时消除悬停偏移，防止跳回旧位置时弹幕继续滞后。
+    func resetHover()
     func remove(eventID: String)
     func clearAll()
     func setOpacity(_ opacity: DanmakuOpacity)

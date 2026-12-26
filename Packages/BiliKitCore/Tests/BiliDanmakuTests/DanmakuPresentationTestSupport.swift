@@ -179,6 +179,9 @@ final class RecordingRenderingBackend: DanmakuRenderingBackend {
         heldPreparationIDs.removeAll()
     }
 
+    func localTime(eventID: String, displayTime: Double) -> Double { displayTime }
+    func resetHover() {}
+
     func remove(eventID: String) {
         removedHistory.append(eventID)
         installed[eventID] = nil

@@ -17,6 +17,118 @@ struct CoreAnimationDanmakuRendererTests {
     private static let beginTimeAtMediaZero: CFTimeInterval = 1e-100
 
     @Test
+    func airborneHitsFrontmostOverlappingDanmakuUnlessOneIsHeld() async throws {
+        let renderer = makeRenderer()
+        let root = renderer.rootLayer
+        for index in 1...8 {
+            var event = danmakuEvent(id: String(index), mode: .top, text: "00:0\(index)")
+            event.airborneSeconds = index
+            _ = try await prepareAndInstall(
+                renderer: renderer,
+                event: event,
+                preparationID: UInt64(index),
+                lane: 0
+            )
+        }
+        let layer = try #require(danmakuLayers(renderer).first)
+        let point = layer.convert(CGPoint(x: layer.bounds.midX, y: layer.bounds.midY), to: root)
+        renderer.holdAirborne(id: "1", displayTime: 2)
+        #expect(renderer.airborneHit(at: point, displayTime: 3, in: root)?.seconds == 1)
+        renderer.resumeAirborne(id: "1", displayTime: 3)
+        for index in (1...8).reversed() {
+            #expect(renderer.airborneHit(at: point, displayTime: 3, in: root)?.seconds == index)
+            renderer.remove(eventID: String(index))
+        }
+    }
+
+    @Test
+    func airborneHoverDoesNotKeepFilteredDanmakuOnScreen() async throws {
+        let renderer = makeRenderer()
+        var event = danmakuEvent(id: "jump", mode: .top, text: "03:19")
+        event.airborneSeconds = 199
+        _ = await prepare(renderer: renderer, event: event, preparationID: 10)
+        renderer.discardPreparation(preparationID: 10)
+        let materializer = DanmakuMaterializer(backend: renderer, currentDisplayTime: { 2 })
+        let table = layoutTable([1: [event]])
+        materializer.reconcile(table: table, displayTime: 2, viewport: viewport())
+        renderer.holdAirborne(id: event.id, displayTime: 2)
+        materializer.reconcile(table: table, displayTime: 6, viewport: viewport())
+        try #require(!danmakuLayers(renderer).isEmpty)
+        materializer.reconcile(table: [:], displayTime: 6, viewport: viewport())
+        #expect(danmakuLayers(renderer).isEmpty)
+    }
+
+    @Test(arguments: [true, false])
+    func airborneRestoresItsTextureWhenDurationArrivesAfterTheDanmaku(
+        plainCached: Bool
+    ) async throws {
+        let renderer = makeRenderer()
+        let plain = danmakuEvent(id: "jump", text: "空降 03:19")
+        var jump = plain
+        jump.airborneSeconds = 199
+        // 重进时先收到文字，稍后才知道时长。普通纹理命中则已上屏，未命中则要等主线程下一次回调。
+        func cachedImage(_ event: DanmakuEvent, id: UInt64) async throws -> AnyObject {
+            _ = try await prepareAndInstall(
+                renderer: renderer,
+                event: event,
+                preparationID: id,
+                lane: 0
+            )
+            defer { renderer.remove(eventID: event.id) }
+            return try #require(danmakuLayers(renderer).first?.contents as AnyObject?)
+        }
+        let marked = try await cachedImage(jump, id: 10)
+        let original = plainCached ? try await cachedImage(plain, id: 11) : nil
+        let materializer = DanmakuMaterializer(backend: renderer, currentDisplayTime: { 1 })
+        func image(for event: DanmakuEvent) -> AnyObject? {
+            materializer.reconcile(
+                table: layoutTable([1: [event]]),
+                displayTime: 1,
+                viewport: viewport()
+            )
+            return danmakuLayers(renderer).first?.contents as AnyObject?
+        }
+        #expect(image(for: plain) === original)
+        #expect(image(for: jump) === marked)
+        if plainCached { #expect(image(for: plain) === original) }
+    }
+
+    @Test(arguments: [DanmakuPresentationMode.scrolling, .top, .bottom])
+    func airborneFollowsTheWholeLine(_ mode: DanmakuPresentationMode) async throws {
+        let renderer = makeRenderer()
+        var event = danmakuEvent(id: "jump", mode: mode, text: "空降01:00 正片开始")
+        event.airborneSeconds = 60
+        let metrics = try await prepareAndInstall(
+            renderer: renderer,
+            event: event,
+            preparationID: 1,
+            lane: 0
+        )
+        let layer = try #require(danmakuLayers(renderer).first)
+        let root = renderer.rootLayer
+        let y = layer.convert(layer.bounds, to: root).midY
+        // 运动中点时正文居中。整条正文和伞能跳，未进场和已离场的弹幕不拦截点击。
+        func target(_ x: CGFloat, _ time: Double) -> Int? {
+            let hit = renderer.airborneHit(at: CGPoint(x: x, y: y), displayTime: time, in: root)
+            return hit?.seconds
+        }
+        let center = root.bounds.midX
+        #expect(target(center, 3) == 60)
+        #expect(target(center + metrics.width / 2 - event.fontSize / 2, 3) == 60)
+        #expect(target(center - metrics.width / 2 + event.fontSize / 2, 3) == 60)
+        #expect(target(center, 0) == nil)
+        #expect(target(center, 5) == nil)
+        if mode == .scrolling { #expect(target(center, 2) == nil) }
+        renderer.holdAirborne(id: event.id, displayTime: 3)
+        #expect(target(center, 8) == 60)
+        renderer.resumeAirborne(id: event.id, displayTime: 8)
+        #expect(target(center, 8) == 60)
+        #expect(target(center, 10) == nil)
+        renderer.resetHover()
+        #expect(target(center, 8) == nil)
+    }
+
+    @Test
     func rendererAppliesUserOpacityToDanmakuOnlyAndReleasesTextureBytes() async throws {
         let renderer = makeRenderer()
         let fixture = fixtureEvent(
@@ -398,7 +510,8 @@ struct CoreAnimationDanmakuRendererTests {
         let text = String(repeating: "W", count: 100)
         var nextPreparationID: UInt64 = 0
         func install(_ id: String, admittedAt: Double) async -> DanmakuInstallResult {
-            let event = danmakuEvent(id: id, time: admittedAt, text: text, fontSize: 36)
+            var event = danmakuEvent(id: id, time: admittedAt, text: text, fontSize: 36)
+            event.airborneSeconds = 199
             nextPreparationID += 1
             guard
                 case .ready(let metrics) = await prepare(
@@ -416,6 +529,10 @@ struct CoreAnimationDanmakuRendererTests {
             )
         }
 
+        // 按媒体时间已经离场的悬停弹幕仍然可见，不能当作过期纹理腾掉。
+        let held = await install("held", admittedAt: 1)
+        try #require(held.isInstalled)
+        renderer.holdAirborne(id: "held", displayTime: 2)
         var lookaheadIDs: [String] = []
         while lookaheadIDs.count < 200 {
             let id = String(format: "lookahead-%03d", lookaheadIDs.count)

@@ -181,9 +181,15 @@ public final class DanmakuSession: DanmakuSessionControlling {
 
     private func handle(_ snapshot: PlaybackTimelineSnapshot) {
         guard let identity, snapshot.identity == identity else { return }
-        segmentCache.observe(snapshot)
         presentationSink?.apply(snapshot)
+        observePosition(snapshot)
         requestSegments(for: snapshot)
+    }
+
+    private func observePosition(_ snapshot: PlaybackTimelineSnapshot) {
+        if let identity, segmentCache.observe(snapshot) {
+            presentationSink?.setSegments(presentationSegments(), for: identity)
+        }
     }
 
     /// 按快照请求还缺的分段：已缓存、失败过、在途或名额已满的跳过。
@@ -207,7 +213,7 @@ public final class DanmakuSession: DanmakuSessionControlling {
     /// 可能一到就被淘汰。
     private func requestRemainingSegments() {
         let current = timeline.currentTimelineSnapshot
-        segmentCache.observe(current)
+        observePosition(current)
         requestSegments(for: current)
     }
 

@@ -61,29 +61,25 @@ enum PlayerOverlayLayout {
     static let coordinateSpace = "PlayerOverlay"
 }
 
-/// “从头播放”按钮的标题，按钮文字与 accessibility label 共用。
-enum PlayerResumeNoticePresentation {
-    static var title: String { AppStrings.localized("从头播放") }
-}
-
-/// “从头播放”提示的自动收起规则。
+/// “从头播放”和“撤销空降”按钮的自动收起规则。
 ///
-/// `delay` 是续播后提示保留的时长，到时淡出，同一次续播不再出现；调长更久遮挡画面，
+/// `delay` 从续播或空降落地后开始计时，到时淡出；调长更久遮挡画面，
 /// 调短用户来不及点。
 enum PlayerResumeNoticeDismissalPolicy {
     static let delay: Duration = .seconds(5)
     static let fadeDurationSeconds = OverlayFadePolicy.durationSeconds
-    /// 时间跳转后离续播位置超过该秒数即视为用户已自行定位，收起“从头播放”。
+    /// 允许收到跳转通知前画面已略微前进，超出此范围视为另行定位。
     static let positionToleranceSeconds: Double = 0.5
 }
 
 private struct PlayerResumeButton: View {
+    let isUndo: Bool
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
             Label(
-                PlayerResumeNoticePresentation.title,
+                isUndo ? AppStrings.localized("撤销空降") : AppStrings.localized("从头播放"),
                 systemImage: "arrow.uturn.backward"
             )
             .fontWeight(.semibold)
@@ -91,8 +87,11 @@ private struct PlayerResumeButton: View {
             .padding(.vertical, 9)
         }
         .modifier(PlayerResumeButtonStyle())
-        .accessibilityLabel(PlayerResumeNoticePresentation.title)
-        .accessibilityHint(AppStrings.localized("将当前视频定位到开头并继续播放"))
+        .accessibilityHint(
+            isUndo
+                ? AppStrings.localized("回到空降前的位置并继续播放")
+                : AppStrings.localized("将当前视频定位到开头并继续播放")
+        )
     }
 }
 
@@ -145,7 +144,7 @@ final class PassthroughHostingView<Content: View>: NSHostingView<Content> {
     }
 }
 
-/// 播放器 content overlay 上的全部临时提示：准备与加载转圈、快捷键反馈、显示在播放器上的写入结果、“从头播放”按钮与
+/// 播放器 content overlay 上的全部临时提示：准备与加载转圈、快捷键反馈、显示在播放器上的写入结果、定位按钮与
 /// 试看结束徽章。
 ///
 /// 自动消失的计时由 `PlayerOverlayView` 的 `.task(id:)` 持有；这里只保存状态与 identity 规则。
@@ -166,6 +165,19 @@ final class PlayerOverlayModel {
         var interruptsAnnouncement = true
     }
 
+    /// 每次空降单独计时，目标落地前不展示，撤销动作由宿主校验仍是同一播放项目。
+    private struct AirborneUndo {
+        let token = PlaybackResumeToken()
+        let target: Double
+        let restore: @MainActor () -> Void
+        var landed = false
+    }
+
+    private var airborneUndo: AirborneUndo?
+    var undoToken: PlaybackResumeToken? {
+        airborneUndo?.landed == true ? airborneUndo?.token : nil
+    }
+    fileprivate var positionButtonToken: PlaybackResumeToken? { undoToken ?? resumeNotice?.token }
     private(set) var feedback: Feedback?
     private(set) var resumeNotice: PlaybackResumeNotice?
     private(set) var previewEndedMessage: String?
@@ -210,10 +222,12 @@ final class PlayerOverlayModel {
     }
     @ObservationIgnored var danmakuComposerFrame: CGRect?
 
-    /// 只有“从头播放”按钮与呼出的弹幕输入胶囊接收鼠标；坐标为 overlay 根视图空间。
+    /// 只有当前定位按钮与呼出的弹幕输入胶囊接收鼠标；坐标为 overlay 根视图空间。
     var interactiveFrames: [CGRect] {
         var frames: [CGRect] = []
-        if resumeNotice != nil, let resumeButtonFrame { frames.append(resumeButtonFrame) }
+        if positionButtonToken != nil, let resumeButtonFrame {
+            frames.append(resumeButtonFrame)
+        }
         if danmakuComposer?.isPresented == true, let danmakuComposerFrame {
             frames.append(danmakuComposerFrame)
         }
@@ -294,18 +308,64 @@ final class PlayerOverlayModel {
         resumeNotice = notice
     }
 
-    /// 自动消失：淡出并记住 token，同一次续播不再出现。
-    func expireResumeNotice(token: PlaybackResumeToken) {
-        guard resumeNotice?.token == token else { return }
-        withAnimation(
-            .easeInOut(duration: PlayerResumeNoticeDismissalPolicy.fadeDurationSeconds)
-        ) {
-            clearResumeNotice(markDismissed: true)
+    /// 宿主在空降前传入当前播放位置，撤销共用同一个带 item 校验的跳转入口。
+    func seekAirborne(
+        from origin: Double,
+        to seconds: Int,
+        seek: @escaping @MainActor (Double) -> Bool
+    ) -> Bool {
+        let target = Double(seconds)
+        guard origin.isFinite, origin >= 0 else { return seek(target) }
+        // 时间跳变通知可以在 seek 内同步送达，先保存目标再发起。
+        let previous = airborneUndo
+        airborneUndo = AirborneUndo(target: target) { _ = seek(origin) }
+        guard seek(target) else {
+            airborneUndo = previous
+            return false
+        }
+        return true
+    }
+
+    /// 切换播放项目、离开页面或拆除宿主时由宿主撤回。
+    func clearAirborneUndo() {
+        airborneUndo = nil
+    }
+
+    func activatePositionButton(token: PlaybackResumeToken) {
+        if let undo = airborneUndo, undo.landed, undo.token == token {
+            clearAirborneUndo()
+            undo.restore()
+        } else if resumeNotice?.token == token {
+            restartFromBeginning()
         }
     }
 
-    /// 播放项目时间跳转后离开续播位置即收起提示；位置未知时同样收起。
+    /// 只收起本次显示的按钮，上一条提示的计时不能关掉新提示。
+    func expireResumeNotice(token: PlaybackResumeToken) {
+        guard positionButtonToken == token else { return }
+        withAnimation(
+            .easeInOut(duration: PlayerResumeNoticeDismissalPolicy.fadeDurationSeconds)
+        ) {
+            if undoToken == token {
+                clearAirborneUndo()
+            } else {
+                clearResumeNotice(markDismissed: true)
+            }
+        }
+    }
+
+    /// 空降到达目标后才显示撤销按钮，另行定位或时间未知时收起定位提示。
     func observeTimeJump(toSeconds seconds: Double) {
+        if let undo = airborneUndo {
+            if abs(seconds - undo.target)
+                <= PlayerResumeNoticeDismissalPolicy.positionToleranceSeconds
+            {
+                airborneUndo?.landed = true
+                if resumeNotice != nil { clearResumeNotice(markDismissed: true) }
+            } else {
+                clearAirborneUndo()
+            }
+        }
         guard let resumeNotice,
             !seconds.isFinite
                 || abs(seconds - resumeNotice.positionSeconds)
@@ -505,21 +565,23 @@ struct PlayerOverlayView: View {
 
     @ViewBuilder
     private var resumeButton: some View {
-        if let notice = model.resumeNotice {
-            PlayerResumeButton { model.restartFromBeginning() }
-                .onGeometryChange(for: CGRect.self) { proxy in
-                    proxy.frame(in: .named(PlayerOverlayLayout.coordinateSpace))
-                } action: { frame in
-                    model.resumeButtonFrame = frame
-                }
-                .padding(.leading, PlayerOverlayLayout.edgeInset)
-                .padding(.bottom, PlayerOverlayLayout.bottomInset)
-                .transition(.opacity)
-                .task(id: notice.token) {
-                    try? await Task.sleep(for: PlayerResumeNoticeDismissalPolicy.delay)
-                    guard !Task.isCancelled else { return }
-                    model.expireResumeNotice(token: notice.token)
-                }
+        if let token = model.positionButtonToken {
+            PlayerResumeButton(isUndo: model.undoToken != nil) {
+                model.activatePositionButton(token: token)
+            }
+            .onGeometryChange(for: CGRect.self) { proxy in
+                proxy.frame(in: .named(PlayerOverlayLayout.coordinateSpace))
+            } action: { frame in
+                model.resumeButtonFrame = frame
+            }
+            .padding(.leading, PlayerOverlayLayout.edgeInset)
+            .padding(.bottom, PlayerOverlayLayout.bottomInset)
+            .transition(.opacity)
+            .task(id: token) {
+                try? await Task.sleep(for: PlayerResumeNoticeDismissalPolicy.delay)
+                guard !Task.isCancelled else { return }
+                model.expireResumeNotice(token: token)
+            }
         }
     }
 

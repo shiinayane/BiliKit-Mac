@@ -13,6 +13,29 @@ import Testing
 struct DanmakuSegmentCacheTests {
     private let identity = PlaybackItemIdentity(bvid: "BV1SegmentCache", cid: 1)
 
+    @Test
+    func airborneTracksPlayableDurationWithoutReloadingTheSegment() {
+        var cache = DanmakuSegmentCache()
+        cache.begin(for: identity)
+        var event = danmakuEvent(id: "jump", text: "空降01:00")
+        event.airborneSeconds = 60
+        cache.store(DanmakuSegment(index: 1, events: [event]), for: identity, displayTime: nil)
+        #expect(cache.segments[1]?.first?.airborneSeconds == nil)
+        for duration in [61.0, 60.0, 90.0] {
+            cache.observe(
+                PlaybackTimelineSnapshot(
+                    identity: identity,
+                    positionSeconds: 1,
+                    durationSeconds: duration,
+                    rate: 1,
+                    state: .playing,
+                    discontinuityGeneration: 1
+                )
+            )
+            #expect(cache.segments[1]?.first?.airborneSeconds == (duration > 60 ? 60 : nil))
+        }
+    }
+
     @Test(
         arguments: [
             (5.0, nil, [1, 2]),

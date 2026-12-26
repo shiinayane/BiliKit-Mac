@@ -55,7 +55,7 @@ public final class CoreAnimationDanmakuRenderer:
     /// 同一次 reconcile 的增删拆进不同的提交；速率为 0 时移除的淡出过渡还会冻在第一帧。
     static let disabledActions: [String: any CAAction] = [
         "onOrderIn": NSNull(), "onOrderOut": NSNull(), "sublayers": NSNull(),
-        "position": NSNull(), "bounds": NSNull(), "opacity": NSNull()
+        "position": NSNull(), "bounds": NSNull(), "opacity": NSNull(), "zPosition": NSNull()
     ]
 
     public let rootLayer: CALayer
@@ -198,8 +198,11 @@ public final class CoreAnimationDanmakuRenderer:
         let others = entries.values.map(\.placement).filter {
             $0.request.event.id != admittingID
         }
-        let finished = others.filter { $0.expiresAtSeconds <= position }
-            .sorted { $0.request.event.id < $1.request.event.id }
+        // 悬停期间及恢复后按该条的局部时间判定到期，不能提前腾掉仍在画面里的纹理。
+        let finished = others.filter {
+            $0.expiresAtSeconds <= localTime(eventID: $0.request.event.id, displayTime: position)
+        }
+        .sorted { $0.request.event.id < $1.request.event.id }
         var lookahead: [DanmakuLanePlacement] = []
         if placement.admittedAtSeconds <= position {
             lookahead = others.filter { $0.admittedAtSeconds > position }
@@ -279,6 +282,88 @@ public final class CoreAnimationDanmakuRenderer:
         in layer: CALayer
     ) -> [DanmakuVisibleLinkCard] {
         commandCardLayers.visibleLinkCards(displayTime: displayTime, in: layer)
+    }
+
+    public func localTime(eventID: String, displayTime: Double) -> Double {
+        guard let layer = entries[eventID]?.layer else { return displayTime }
+        return layer.speed == 0 ? layer.timeOffset : displayTime - layer.beginTime
+    }
+
+    /// 只冻结命中的弹幕及其计数胶囊。
+    ///
+    /// 调用方在移出或超时时用当前显示时间恢复。
+    public func holdAirborne(id: String, displayTime: Double) {
+        guard let entry = entries[id], entry.placement.request.event.airborneSeconds != nil,
+            entry.layer.speed != 0
+        else {
+            return
+        }
+        let time = localTime(eventID: id, displayTime: displayTime)
+        entry.layer.speed = 0
+        entry.layer.timeOffset = time
+        entry.layer.zPosition = 1
+    }
+
+    /// 保留已经过去的悬停时长，从停住的位置继续，不跳到原时间线上的位置。
+    public func resumeAirborne(id: String, displayTime: Double) {
+        guard let layer = entries[id]?.layer, layer.speed == 0 else { return }
+        layer.beginTime = max(0, displayTime - layer.timeOffset)
+        layer.timeOffset = 0
+        layer.speed = 1
+        layer.zPosition = 0
+    }
+
+    public func resetHover() {
+        for entry in entries.values where entry.placement.request.event.airborneSeconds != nil {
+            entry.layer.beginTime = 0
+            entry.layer.timeOffset = 0
+            entry.layer.speed = 1
+            entry.layer.zPosition = 0
+        }
+    }
+
+    /// 整条空降弹幕都可悬停和点击，优先命中已经停住的那条。
+    ///
+    /// 按时钟与线性轨迹换算滚动弹幕位置。
+    public func airborneHit(
+        at point: CGPoint,
+        displayTime: Double,
+        in layer: CALayer
+    ) -> (id: String, seconds: Int)? {
+        var hit: (id: String, seconds: Int, layer: CALayer)?
+        for (id, entry) in entries {
+            guard let seconds = entry.placement.request.event.airborneSeconds else { continue }
+            let placement = entry.placement
+            let request = placement.request
+            let elapsed =
+                localTime(eventID: id, displayTime: displayTime) - placement.admittedAtSeconds
+            guard elapsed >= 0, elapsed < request.durationSeconds,
+                let parent = entry.layer.superlayer,
+                parent.opacity > 0
+            else { continue }
+            let local = parent.convert(point, from: layer)
+            var frame = entry.layer.frame
+            if request.event.mode == .scrolling {
+                // 进场时左边缘在锚点原点，模型 frame 已含计数胶囊占用的行程。
+                frame.origin.x *= elapsed / request.durationSeconds
+            }
+            guard frame.contains(local) else { continue }
+            if entry.layer.speed == 0 { return (id, seconds) }
+            if let hit, !isAbove(entry.layer, other: hit.layer) { continue }
+            hit = (id, seconds, entry.layer)
+        }
+        return hit.map { ($0.id, $0.seconds) }
+    }
+
+    // 未悬停的弹幕 zPosition 相同。仅在重叠时按实际绘制顺序比较，同类看弹幕层，跨类看锚点层。
+    private func isAbove(_ layer: CALayer, other: CALayer) -> Bool {
+        if layer.superlayer === other.superlayer {
+            return layer.superlayer?.sublayers?.last(where: { $0 === layer || $0 === other })
+                === layer
+        }
+        return rootLayer.sublayers?.last(where: {
+            $0 === layer.superlayer || $0 === other.superlayer
+        }) === layer.superlayer
     }
 
     public func setOpacity(_ opacity: DanmakuOpacity) {

@@ -57,7 +57,7 @@ enum DanmakuPayloadDecoder {
             guard totalTextLength <= maximumTextLength else {
                 throw BiliAPIError.invalidDanmakuData
             }
-            return DanmakuEvent(
+            var event = DanmakuEvent(
                 id: id,
                 timeSeconds: timeSeconds,
                 mode: mode,
@@ -71,7 +71,27 @@ enum DanmakuPayloadDecoder {
                 isHighLike: element.attributes & highLikeAttributeMask != 0,
                 isUploader: false
             )
+            event.airborneSeconds = airborneSeconds(action: element.action, text: text)
+            return event
         }
+    }
+
+    /// 只接受与正文时间戳一致的整秒空降，不把远端动作当作链接或跨分 P 指令。
+    ///
+    /// 见 SECURITY-MODEL §4。
+    private static func airborneSeconds(action: String, text: String) -> Int? {
+        let prefix = "airborne:"
+        guard action.hasPrefix(prefix) else { return nil }
+        let raw = action.dropFirst(prefix.count)
+        guard raw.utf8.allSatisfy({ (48...57).contains($0) }),
+            let milliseconds = Int(raw), milliseconds.isMultiple(of: 1000)
+        else { return nil }
+        let seconds = milliseconds / 1000
+        for link in CommentTextLinkDetector.links(in: text, excluding: []) {
+            guard case .timestamp(seconds, nil) = link.target else { continue }
+            return seconds
+        }
+        return nil
     }
 
     /// 只认大会员渐变（60001）；其他或将来新增的彩色类型按普通弹幕显示。

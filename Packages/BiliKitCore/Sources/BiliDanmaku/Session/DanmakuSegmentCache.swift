@@ -28,6 +28,8 @@ struct DanmakuSegmentCache: Sendable {
     private(set) var identity: PlaybackItemIdentity?
     /// 按分段号缓存的事件，保持分段里的原始顺序；排序由车道布局负责。
     private(set) var segments: [Int: [DanmakuEvent]] = [:]
+    /// 分段内按原始下标保留空降秒数，时长确定或变化时只复核这些目标，随分段一起淘汰。
+    private var airborneTargets: [Int: [Int: Int]] = [:]
     /// 最近一个快照的位置与时长，拖动中随每一步更新。
     ///
     /// 淘汰时保护这个位置需要的分段。
@@ -35,14 +37,13 @@ struct DanmakuSegmentCache: Sendable {
     private var durationSeconds: Double?
 
     mutating func begin(for identity: PlaybackItemIdentity) {
+        reset()
         self.identity = identity
-        segments.removeAll(keepingCapacity: false)
-        snapshotPosition = nil
-        durationSeconds = nil
     }
 
     mutating func reset() {
         identity = nil
+        airborneTargets.removeAll()
         segments.removeAll(keepingCapacity: false)
         snapshotPosition = nil
         durationSeconds = nil
@@ -53,10 +54,39 @@ struct DanmakuSegmentCache: Sendable {
     }
 
     /// 记下当前 identity 的快照位置；拖动中也要更新，否则拖到远处时落点分段一到就被淘汰。
-    mutating func observe(_ snapshot: PlaybackTimelineSnapshot) {
-        guard snapshot.identity == identity else { return }
+    ///
+    /// 返回 true 时会话需重新交付分段，让空降样式与可播范围同步。
+    @discardableResult
+    mutating func observe(_ snapshot: PlaybackTimelineSnapshot) -> Bool {
+        guard snapshot.identity == identity else { return false }
         snapshotPosition = snapshot.positionSeconds
+        guard durationSeconds != snapshot.durationSeconds else { return false }
         durationSeconds = snapshot.durationSeconds
+        var changed = false
+        for index in airborneTargets.keys where refreshAirborne(in: index) {
+            changed = true
+        }
+        return changed
+    }
+
+    /// 显示与点击共用当前分 P 的可播范围，时长未知或超出试看范围时只显示原文，见 SECURITY-MODEL §4。
+    static func acceptsAirborne(seconds: Int, duration: Double?) -> Bool {
+        guard let duration else { return false }
+        return seconds >= 0 && Double(seconds) < duration
+    }
+
+    private mutating func refreshAirborne(in index: Int) -> Bool {
+        guard let targets = airborneTargets[index] else { return false }
+        var changed = false
+        for (offset, seconds) in targets {
+            let value =
+                Self.acceptsAirborne(seconds: seconds, duration: durationSeconds) ? seconds : nil
+            if segments[index]?[offset].airborneSeconds != value {
+                segments[index]?[offset].airborneSeconds = value
+                changed = true
+            }
+        }
+        return changed
     }
 
     /// 缓存一个分段，超出上限时按类型说明淘汰；identity 不符或分段号无效时返回 false。
@@ -70,6 +100,12 @@ struct DanmakuSegmentCache: Sendable {
     ) -> Bool {
         guard self.identity == identity, segment.index > 0 else { return false }
         segments[segment.index] = segment.events
+        var targets: [Int: Int] = [:]
+        for (offset, event) in segment.events.enumerated() {
+            if let seconds = event.airborneSeconds { targets[offset] = seconds }
+        }
+        airborneTargets[segment.index] = targets.isEmpty ? nil : targets
+        _ = refreshAirborne(in: segment.index)
         trim(displayTime: displayTime)
         return true
     }
@@ -130,6 +166,7 @@ struct DanmakuSegmentCache: Sendable {
         let excess = segments.count - Self.maximumCachedSegments
         for index in evictable.prefix(excess) {
             segments[index] = nil
+            airborneTargets[index] = nil
         }
     }
 

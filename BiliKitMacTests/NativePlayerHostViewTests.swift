@@ -536,6 +536,10 @@ private final class InstallSignalingBackend: DanmakuRenderingBackend {
         renderer.discardPreparation(preparationID: preparationID)
     }
     func cancelAllPreparations() { renderer.cancelAllPreparations() }
+    func localTime(eventID: String, displayTime: Double) -> Double {
+        renderer.localTime(eventID: eventID, displayTime: displayTime)
+    }
+    func resetHover() { renderer.resetHover() }
     func remove(eventID: String) { renderer.remove(eventID: eventID) }
     func clearAll() { renderer.clearAll() }
     func setOpacity(_ opacity: DanmakuOpacity) { renderer.setOpacity(opacity) }
