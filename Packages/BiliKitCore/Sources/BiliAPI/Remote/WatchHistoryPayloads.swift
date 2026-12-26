@@ -7,7 +7,7 @@ import Foundation
 /// `WatchHistoryPage`。
 ///
 /// 只按账户读取（见 SECURITY-MODEL §3）；行逐条宽松解码（「全部」里混着番剧、直播等字段不同的行，一行认不出不让整页
-/// 失败），按 `id` 去重交给分页列表 `PagedVideoList`；本页的行数（不是映射出的条数）少于每页条数或没有游标时没有下一页。
+/// 失败），按 `id` 去重交给分页列表 `PagedVideoList`。
 struct WatchHistoryPayload: Decodable, Sendable {
     let cursor: WatchHistoryCursorPayload?
     let list: [LossyDecodable<WatchHistoryItemPayload>]
@@ -26,10 +26,13 @@ struct WatchHistoryPayload: Decodable, Sendable {
             ) ?? []
     }
 
-    func model(pageSize: Int) throws -> WatchHistoryPage {
+    /// 不足请求条数时仍沿游标翻页。
+    ///
+    /// 只有原始列表为空或没有游标才结束，映射后为空的页交给用例有界跳过。
+    func model() throws -> WatchHistoryPage {
         let items = list.compactMap { $0.value?.model() }
         let continuation: WatchHistoryContinuation?
-        if list.count >= pageSize, let cursor {
+        if !list.isEmpty, let cursor {
             continuation = try cursor.continuation()
         } else {
             continuation = nil
