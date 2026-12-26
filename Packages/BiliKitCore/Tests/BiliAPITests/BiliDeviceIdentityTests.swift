@@ -113,6 +113,16 @@ struct BiliDeviceIdentityTests {
         #expect(transport.capturedRequests().count == 2)
     }
 
+    @Test(arguments: [Int64.zero, -1])
+    func invalidClockStillAllowsAnInMemoryDeviceCookie(_ timestamp: Int64) {
+        let local = DeviceIdentity.localFallback(issuedAt: timestamp)
+
+        #expect(local.issuedAt > 0)
+        let checked = DeviceIdentity(buvid3: local.buvid3, buvid4: nil, issuedAt: local.issuedAt)
+        #expect(checked == local)
+        #expect(DeviceIdentity(buvid3: local.buvid3, buvid4: nil, issuedAt: timestamp) == nil)
+    }
+
     @Test
     func identityPastItsRetentionIsReplaced() async throws {
         let expired = try identity(

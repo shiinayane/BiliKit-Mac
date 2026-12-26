@@ -167,10 +167,68 @@ jobs:
           retention-days: 1
       - *save
 
+  # PR 额外验证 Intel 产物。编译使用发布工具链，运行验证使用 macOS 15 Intel runner。
+  # 这个 job 放在上游 CI 内，避免只在贡献者 fork 的 push workflow 中验证。
+  intel:
+    name: Build and test (macos-15-intel)
+    needs: plan
+    if: github.event_name == 'pull_request'
+    runs-on: xcode-27
+    timeout-minutes: 30
+    env: *xcode
+    steps:
+      - uses: *checkout
+      - name: Build Intel Release
+        run: |
+          xcodebuild -quiet -project BiliKitMac.xcodeproj -scheme BiliKitMac \
+            -configuration Release -destination 'generic/platform=macOS' \
+            -derivedDataPath "$RUNNER_TEMP/intel-dd" \
+            -clonedSourcePackagesDirPath "$RUNNER_TEMP/SourcePackages" \
+            ARCHS=x86_64 ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO build
+      - name: Verify Intel app
+        run: |
+          cd "$RUNNER_TEMP/intel-dd/Build/Products/Release"
+          app=BiliKit.app/Contents
+          plutil -extract LSMinimumSystemVersion raw -expect string "$app/Info.plist" | grep -Fx '15.0'
+          lipo -archs "$app/MacOS/BiliKit" | grep -Fx x86_64
+          while IFS= read -r -d '' binary; do
+            if [[ $(file -b "$binary") == *Mach-O* ]]; then
+              lipo "$binary" -verify_arch x86_64
+            fi
+          done < <(find "$app/Frameworks" -type f -print0)
+          tar -cf "$RUNNER_TEMP/BiliKit-intel.app.tar" BiliKit.app
+      - name: Upload Intel app
+        uses: *upload
+        with:
+          name: app-intel-${{ github.sha }}
+          path: ${{ runner.temp }}/BiliKit-intel.app.tar
+          if-no-files-found: error
+          retention-days: 1
+
+  intel_launch_smoke:
+    name: Build and test (macos-15-intel launch)
+    needs: intel
+    if: needs.intel.result == 'success'
+    runs-on: macos-15-intel
+    timeout-minutes: 10
+    steps:
+      - uses: *checkout
+      - name: Show system
+        run: |
+          sw_vers
+          uname -m
+      - name: Retrieve Intel app
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: app-intel-${{ github.sha }}
+          path: ${{ runner.temp }}/app
+      - name: Launch Intel app
+        run: sh Scripts/smoke-launch-app.sh "$RUNNER_TEMP/app/BiliKit-intel.app.tar"
+
   # 分支保护与发布脚本依赖此名称。上游失败或意外跳过时必须显式失败，避免跳过的检查被当作成功。
   build-and-test:
     name: Build and test (macos-27)
-    needs: [plan, checks, app]
+    needs: [plan, checks, app, intel, intel_launch_smoke]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -180,6 +238,8 @@ jobs:
           test "${{ needs.plan.result }}" = success
           test "${{ needs.checks.result }}" = success
           test "${{ needs.app.result }}" = "${{ needs.plan.outputs.app == 'true' && 'success' || 'skipped' }}"
+          test "${{ needs.intel.result }}" = "${{ github.event_name == 'pull_request' && 'success' || 'skipped' }}"
+          test "${{ needs.intel_launch_smoke.result }}" = "${{ github.event_name == 'pull_request' && 'success' || 'skipped' }}"
 
   # 较旧系统只启动发布工具链构建的 App，不编译、不跑测试：测试 bundle 依赖随 Xcode 发布的
   # Testing.framework，旧 runner 上的 Xcode 无法加载 27 构建的 bundle，而 Xcode 27 不支持 macOS 15。
