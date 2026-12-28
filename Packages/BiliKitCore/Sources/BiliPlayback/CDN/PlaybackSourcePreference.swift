@@ -102,7 +102,7 @@ public enum PlaybackSourcePreference: Sendable, Equatable {
     case experimentalBilivideoRoute(BilivideoRoute)
 }
 
-/// 按 host 把候选地址归入 Akamai 或 bilivideo，只用于排序与测速选址。
+/// 按 host 把候选地址归入 Akamai 或 bilivideo，供排序、测速选址与已固定来源的媒体分块策略使用。
 ///
 /// 这不是来源校验：地址是否允许由 `BiliMediaCDNURLPolicy` 判定，见 SECURITY-MODEL §4。
 public enum PlaybackSourceClassifier {

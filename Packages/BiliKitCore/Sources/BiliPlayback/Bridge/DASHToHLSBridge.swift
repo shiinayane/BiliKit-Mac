@@ -351,9 +351,8 @@ public struct DASHToHLSBridge: Sendable {
                         relativePath: videoMediaPath,
                         resource: .remote(
                             try LoopbackRemoteResource(
-                                sourceURL: videoIndex.sourceURL,
-                                contentLength: loadedVideo.completeMediaLength,
-                                contentType: video.mimeType,
+                                video: loadedVideo,
+                                dynamicRange: dynamicRange,
                                 headers: headers
                             )
                         )

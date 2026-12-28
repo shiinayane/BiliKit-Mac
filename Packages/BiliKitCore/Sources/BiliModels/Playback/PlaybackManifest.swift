@@ -86,6 +86,9 @@ public enum VideoRepresentationAttributesError: Error, Sendable, Equatable {
 /// `primaryURL` 与 `backupURLs` 映射时都已通过 `BiliMediaCDNURLPolicy` 并去重；线路偏好可能重排或
 /// 改写候选，所以播放桥读取 SIDX 前与 loopback 资源构造时仍会再查（见 SECURITY-MODEL §4）。
 public struct MediaRepresentation: Sendable, Equatable {
+    /// playurl 的 HDR 真彩清晰度 ID，供视频阶梯筛选和播放桥识别同一档位。
+    package static let hdrTrueColorID = 125
+
     public let id: Int
     public let kind: MediaKind
     public let codecs: String

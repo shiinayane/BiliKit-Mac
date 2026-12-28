@@ -63,6 +63,8 @@ extension LoopbackPlaybackServer {
         reason: String,
         headers: [String: String]
     ) -> Data {
+        var headers = headers
+        headers["Connection"] = "close"
         let head =
             (["HTTP/1.1 \(status) \(reason)"]
             + headers.sorted { $0.key < $1.key }.map { "\($0.key): \($0.value)" }

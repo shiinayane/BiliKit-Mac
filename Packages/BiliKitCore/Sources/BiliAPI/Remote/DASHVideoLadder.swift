@@ -31,7 +31,7 @@ struct DASHVideoLadder: Sendable, Equatable {
     ///
     /// 它们不进 SDR 阶梯：HDR 档必须带 `VIDEO-RANGE` 写进 master，否则会被当成 SDR 选中、颜色错误
     /// （PQ 不标时 item 直接失败，整条 HEVC 阶梯随之回退到 AVC）。
-    static let hdrQualityIDs = [126, 125]
+    static let hdrQualityIDs = [126, MediaRepresentation.hdrTrueColorID]
     /// 不用的 HDR 清晰度 ID：HDR Vivid（129）。
     ///
     /// 请求它要在 fnval 里带 16384 位，Web playurl 对带这一位的 fnval 一律返回 -400，游客与登录态相同（实测），

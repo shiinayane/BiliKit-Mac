@@ -1,3 +1,4 @@
+import BiliModels
 import BiliNetworking
 import Foundation
 import Synchronization
@@ -11,6 +12,31 @@ public struct LoopbackRemoteResource: Sendable, Equatable {
     public let contentLength: Int64
     public let contentType: String
     public let headers: [String: String]
+
+    /// 仅指定视频档的媒体正文可以分块，起点之前的 init 和索引保持单次读取。
+    fileprivate private(set) var serialMediaStart: Int64?
+
+    /// 由播放桥按 SIDX 最终命中的主机登记视频路由，线路偏好不保证该来源可用。
+    init(
+        video: LoadedVideoVariant,
+        dynamicRange: VideoDynamicRangeMetadata?,
+        headers: [String: String]
+    ) throws {
+        try self.init(
+            sourceURL: video.index.sourceURL,
+            contentLength: video.completeMediaLength,
+            contentType: video.representation.mimeType,
+            headers: headers
+        )
+        // PQ 和 HLG 也可能是杜比视界的基础层，排除带杜比补充编码或指定编码的 init。
+        if video.representation.id == MediaRepresentation.hdrTrueColorID,
+            let dynamicRange, dynamicRange.supplementalCodecs == nil,
+            dynamicRange.requiredCodecs == nil,
+            PlaybackSourceClassifier.category(for: sourceURL) == .akamai
+        {
+            serialMediaStart = video.index.index.references.first?.byteRange.start
+        }
+    }
 
     public init(
         sourceURL: URL,
@@ -258,6 +284,33 @@ public enum LoopbackPlaybackResource: Sendable, Equatable {
     case remote(LoopbackRemoteResource)
     case generated(LoopbackGeneratedResource)
     case progressive(LoopbackProgressiveResource)
+
+    /// Akamai 长请求在首段之后可能显著降速，8 MiB 保留首段吞吐，也限制串行请求的额外往返。
+    private static let akamaiBlockLength: Int64 = 8 * 1_024 * 1_024
+
+    /// 服务一个下游 Range，逐块等待上游读取和下游写入完成，沿用连接 Task 的取消。
+    ///
+    /// 调用方只在首块回送原请求的响应头。每块都须验证同一来源、完整长度和精确区间，见 SECURITY-MODEL §4、§5。
+    func forEachUpstreamRange(
+        in range: HTTPByteRange,
+        forward: (HTTPByteRange) async throws -> Void
+    ) async throws {
+        guard case .remote(let remote) = self,
+            let mediaStart = remote.serialMediaStart,
+            range.start >= mediaStart, range.length > Self.akamaiBlockLength
+        else {
+            return try await forward(range)
+        }
+        var start = range.start
+        while true {
+            try Task.checkCancellation()
+            // 先计算剩余跨度，避免接近 Int64.max 的末块先相加再截断时溢出。
+            let end = start + min(range.endInclusive - start, Self.akamaiBlockLength - 1)
+            try await forward(HTTPByteRange(start: start, endInclusive: end))
+            if end == range.endInclusive { return }
+            start = end + 1
+        }
+    }
 
     /// `.generated` 没有固定长度，server 必须先 `resolve` 成内存正文再取。
     var contentLength: Int64 {

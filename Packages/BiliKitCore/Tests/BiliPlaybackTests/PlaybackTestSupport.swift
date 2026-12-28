@@ -376,13 +376,14 @@ extension Array where Element == CheckedContinuation<Void, Never> {
 /// BiliPlaybackTests 唯一的媒体 Range 替身，经 `HTTPRangeStreaming` 同时服务 SIDX／音频格式
 /// 读取（`HTTPRangeClient`）与 loopback 媒体转发。
 ///
-/// 按 URL 返回精确 206 Range；可让整个 URL 或指定 Range 头失败、隐藏完整长度、在响应头后
+/// 按 URL 返回精确 206 Range；可按 Range 头挂起或失败、让整个 URL 失败、隐藏完整长度、在响应头后
 /// 截断正文，或让某些 URL 除 SIDX index 以外的 Range 挂起到调用方取消或直接 403；也可以让最先的几个响应头
 /// 在交给下游前挂起到 `releaseHeldResponses()`，用来固定并发请求的先后。
 actor FixtureRangeTransport: HTTPRangeStreaming {
     private let media: [URL: Data]
     private let failingURLs: Set<URL>
     private let failingRangeHeaders: [URL: Set<String>]
+    private let blockingRangeHeaders: [URL: Set<String>]
     private let unknownLengthURLs: Set<URL>
     private let truncatedBodyLengths: [URL: Int]
     private let blockingURLIndexRanges: [URL: MediaByteRange]
@@ -403,6 +404,7 @@ actor FixtureRangeTransport: HTTPRangeStreaming {
         media: [URL: Data],
         failingURLs: Set<URL> = [],
         failingRangeHeaders: [URL: Set<String>] = [:],
+        blockingRangeHeaders: [URL: Set<String>] = [:],
         unknownLengthURLs: Set<URL> = [],
         truncatedBodyLengths: [URL: Int] = [:],
         blockingURLIndexRanges: [URL: MediaByteRange] = [:],
@@ -413,6 +415,7 @@ actor FixtureRangeTransport: HTTPRangeStreaming {
         self.media = media
         self.failingURLs = failingURLs
         self.failingRangeHeaders = failingRangeHeaders
+        self.blockingRangeHeaders = blockingRangeHeaders
         self.unknownLengthURLs = unknownLengthURLs
         self.truncatedBodyLengths = truncatedBodyLengths
         self.blockingURLIndexRanges = blockingURLIndexRanges
@@ -553,7 +556,9 @@ actor FixtureRangeTransport: HTTPRangeStreaming {
             range.endInclusive < Int64(data.count),
             failingURLIndexRanges[url].map({ $0 == range }) != false
         else { return nil }
-        if let indexRange = blockingURLIndexRanges[url], range != indexRange {
+        if blockingRangeHeaders[url]?.contains(rangeHeader) == true
+            || blockingURLIndexRanges[url].map({ $0 != range }) == true
+        {
             try await blockUntilCancelled()
         }
         return data

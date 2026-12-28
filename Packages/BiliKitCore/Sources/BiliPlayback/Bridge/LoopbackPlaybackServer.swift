@@ -528,7 +528,6 @@ public final class LoopbackPlaybackServer: Sendable {
             // Content-Length，正文长度由逐字节计数保证，因此不强制该头。
             try await streamRange(
                 requestedRange,
-                rangeHeader: requestedRange.headerValue,
                 of: resource,
                 sources: ([remote.sourceURL], followsRedirects: false),
                 headers: remote.headers,
@@ -548,7 +547,7 @@ public final class LoopbackPlaybackServer: Sendable {
                 do {
                     return try await streamRange(
                         requestedRange,
-                        rangeHeader: requestedRangeHeader,
+                        progressiveRangeHeader: requestedRangeHeader,
                         of: resource,
                         sources: progressive.eligibleSources,
                         headers: progressive.headers,
@@ -566,12 +565,12 @@ public final class LoopbackPlaybackServer: Sendable {
 
     /// 按候选顺序把上游 Range 逐 chunk 转发给 AVPlayer，每个 chunk 等待 send completion。
     ///
-    /// 只有尚未发送响应头的候选在上游失败时才会尝试下一个来源；已发送 206 后失败只能断开连接。
+    /// 只有尚未发送响应头的候选在上游失败时才会尝试下一个来源；首块发出 206 后，后续块失败只能断开连接。
     /// `sources.followsRedirects` 只在来源尚未固定时为 true；`selectSource` 收到候选与实际回了 206 的地址。
     /// 下游发送失败按取消处理，不换备用线路。
     private func streamRange(
         _ range: HTTPByteRange,
-        rangeHeader: String,
+        progressiveRangeHeader: String? = nil,
         of resource: LoopbackPlaybackResource,
         sources: (urls: [URL], followsRedirects: Bool),
         headers: [String: String],
@@ -580,13 +579,12 @@ public final class LoopbackPlaybackServer: Sendable {
         selectSource: @escaping @Sendable (_ candidate: URL, _ resolved: URL) -> Bool,
         on connection: NWConnection
     ) async throws {
-        var headHeaders = responseHeaders(
+        let headHeaders = responseHeaders(
             for: resource,
             bodyLength: Int(range.length),
             range: range,
             isHead: false
         )
-        headHeaders["Connection"] = "close"
         let head = Self.responseHead(
             status: 206,
             reason: "Partial Content",
@@ -599,34 +597,37 @@ public final class LoopbackPlaybackServer: Sendable {
             let responseStarted = LockedFlag()
             let sourceRejected = LockedFlag()
             do {
-                let result = try await rangeStreamer.stream(
-                    from: sourceURL,
-                    rangeHeader: rangeHeader,
-                    expectedRange: range,
-                    expectedCompleteLength: resource.contentLength,
-                    headers: headers,
-                    followsMediaRedirects: sources.followsRedirects,
-                    allowedContentTypes: allowedUpstreamContentTypes,
-                    requiresContentLength: requiresUpstreamContentLength,
-                    onResponse: { [weak connection] response in
-                        guard selectSource(sourceURL, response.sourceURL) else {
-                            sourceRejected.set()
-                            throw CancellationError()
+                try await resource.forEachUpstreamRange(in: range) { part in
+                    let result = try await rangeStreamer.stream(
+                        from: sourceURL,
+                        rangeHeader: progressiveRangeHeader ?? part.headerValue,
+                        expectedRange: part,
+                        expectedCompleteLength: resource.contentLength,
+                        headers: headers,
+                        followsMediaRedirects: sources.followsRedirects,
+                        allowedContentTypes: allowedUpstreamContentTypes,
+                        requiresContentLength: requiresUpstreamContentLength,
+                        onResponse: { [weak connection] response in
+                            guard part.start == range.start else { return }
+                            guard selectSource(sourceURL, response.sourceURL) else {
+                                sourceRejected.set()
+                                throw CancellationError()
+                            }
+                            guard let connection else { throw CancellationError() }
+                            try await Self.sendChunk(head, on: connection)
+                            responseStarted.set()
+                        },
+                        onChunk: { [weak connection] chunk in
+                            guard let connection else { throw CancellationError() }
+                            try await Self.sendChunk(chunk, on: connection)
                         }
-                        guard let connection else { throw CancellationError() }
-                        try await Self.sendChunk(head, on: connection)
-                        responseStarted.set()
-                    },
-                    onChunk: { [weak connection] chunk in
-                        guard let connection else { throw CancellationError() }
-                        try await Self.sendChunk(chunk, on: connection)
-                    }
-                )
-                guard result.byteCount == range.length else {
-                    throw HTTPRangeResponseError.bodyLengthMismatch(
-                        expected: range.length,
-                        actual: result.byteCount
                     )
+                    guard result.byteCount == part.length else {
+                        throw HTTPRangeResponseError.bodyLengthMismatch(
+                            expected: part.length,
+                            actual: result.byteCount
+                        )
+                    }
                 }
                 connection.cancel()
                 return
@@ -696,7 +697,6 @@ public final class LoopbackPlaybackServer: Sendable {
         on connection: NWConnection
     ) {
         var responseHeaders = headers
-        responseHeaders["Connection"] = "close"
         responseHeaders["Content-Length"] =
             responseHeaders["Content-Length"]
             ?? "\(body.count)"
