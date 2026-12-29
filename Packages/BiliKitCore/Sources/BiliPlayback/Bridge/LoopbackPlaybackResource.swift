@@ -13,8 +13,27 @@ public struct LoopbackRemoteResource: Sendable, Equatable {
     public let contentType: String
     public let headers: [String: String]
 
+    /// 仅随该 route 存活，文件长度和来源与索引一起固定，见 SECURITY-MODEL §5。
+    fileprivate private(set) var initialization: Data?
+
     /// 仅指定视频档的媒体正文可以分块，起点之前的 init 和索引保持单次读取。
     fileprivate private(set) var serialMediaStart: Int64?
+
+    /// 桥接层仅为已有完整文件长度的索引登记音视频路由。
+    init(
+        index: LoadedSegmentIndex,
+        contentLength: Int64,
+        contentType: String,
+        headers: [String: String]
+    ) throws {
+        try self.init(
+            sourceURL: index.sourceURL,
+            contentLength: contentLength,
+            contentType: contentType,
+            headers: headers
+        )
+        initialization = index.initialization
+    }
 
     /// 由播放桥按 SIDX 最终命中的主机登记视频路由，线路偏好不保证该来源可用。
     init(
@@ -23,7 +42,7 @@ public struct LoopbackRemoteResource: Sendable, Equatable {
         headers: [String: String]
     ) throws {
         try self.init(
-            sourceURL: video.index.sourceURL,
+            index: video.index,
             contentLength: video.completeMediaLength,
             contentType: video.representation.mimeType,
             headers: headers
@@ -287,6 +306,22 @@ public enum LoopbackPlaybackResource: Sendable, Equatable {
 
     /// Akamai 长请求在首段之后可能显著降速，8 MiB 保留首段吞吐，也限制串行请求的额外往返。
     private static let akamaiBlockLength: Int64 = 8 * 1_024 * 1_024
+
+    /// server 已按完整文件长度验证请求区间；DASH 只复用精确命中的 init，其他区间不拼接，见 SECURITY-MODEL §5。
+    func localBody(for range: HTTPByteRange?) -> Data? {
+        switch self {
+        case .inMemory(let data, _):
+            guard let range else { return data }
+            return data.subdata(in: Int(range.start)..<(Int(range.endInclusive) + 1))
+        case .remote(let remote):
+            guard let range, range.start == 0, let data = remote.initialization,
+                range.length == UInt64(data.count)
+            else { return nil }
+            return data
+        case .generated, .progressive:
+            return nil
+        }
+    }
 
     /// 服务一个下游 Range，逐块等待上游读取和下游写入完成，沿用连接 Task 的取消。
     ///

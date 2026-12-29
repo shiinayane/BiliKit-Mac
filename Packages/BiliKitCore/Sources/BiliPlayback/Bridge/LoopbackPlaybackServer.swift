@@ -497,16 +497,7 @@ public final class LoopbackPlaybackServer: Sendable {
             return
         }
 
-        switch resource {
-        case .inMemory(let data, _):
-            let body: Data
-            if let requestedRange {
-                body = data.subdata(
-                    in: Int(requestedRange.start)..<(Int(requestedRange.endInclusive) + 1)
-                )
-            } else {
-                body = data
-            }
+        if let body = resource.localBody(for: requestedRange) {
             sendResponse(
                 status: requestedRange == nil ? 200 : 206,
                 reason: requestedRange == nil ? "OK" : "Partial Content",
@@ -519,6 +510,9 @@ public final class LoopbackPlaybackServer: Sendable {
                 body: body,
                 on: connection
             )
+            return
+        }
+        switch resource {
         case .remote(let remote):
             guard let requestedRange else {
                 sendStatus(400, reason: "Range Required", on: connection)
@@ -558,8 +552,8 @@ public final class LoopbackPlaybackServer: Sendable {
                     )
                 } catch is LoopbackSourceSupersededError where attempt == 0 {}
             }
-        case .generated:
-            preconditionFailure("Generated resource was not resolved")
+        case .inMemory, .generated:
+            preconditionFailure("Local resource was not resolved")
         }
     }
 

@@ -377,7 +377,7 @@ extension Array where Element == CheckedContinuation<Void, Never> {
 /// 读取（`HTTPRangeClient`）与 loopback 媒体转发。
 ///
 /// 按 URL 返回精确 206 Range；可按 Range 头挂起或失败、让整个 URL 失败、隐藏完整长度、在响应头后
-/// 截断正文，或让某些 URL 除 SIDX index 以外的 Range 挂起到调用方取消或直接 403；也可以让最先的几个响应头
+/// 截断正文，或让某些 URL 除索引（可含 init）以外的 Range 挂起到调用方取消或直接 403；也可以让最先的几个响应头
 /// 在交给下游前挂起到 `releaseHeldResponses()`，用来固定并发请求的先后。
 actor FixtureRangeTransport: HTTPRangeStreaming {
     private let media: [URL: Data]
@@ -550,14 +550,17 @@ actor FixtureRangeTransport: HTTPRangeStreaming {
         rangeHeader: String,
         range: MediaByteRange
     ) async throws -> Data? {
+        func isIndex(_ index: MediaByteRange) -> Bool {
+            range == index || (range.start == 0 && range.endInclusive == index.endInclusive)
+        }
         guard !failingURLs.contains(url),
             failingRangeHeaders[url]?.contains(rangeHeader) != true,
             let data = media[url],
             range.endInclusive < Int64(data.count),
-            failingURLIndexRanges[url].map({ $0 == range }) != false
+            failingURLIndexRanges[url].map(isIndex) != false
         else { return nil }
         if blockingRangeHeaders[url]?.contains(rangeHeader) == true
-            || blockingURLIndexRanges[url].map({ $0 != range }) == true
+            || blockingURLIndexRanges[url].map(isIndex) == false
         {
             try await blockUntilCancelled()
         }

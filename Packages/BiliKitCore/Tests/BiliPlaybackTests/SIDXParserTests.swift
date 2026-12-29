@@ -7,6 +7,8 @@ import Testing
 
 /// SIDX 只接受合规的直接引用 box 并换算成绝对字节范围；独立分段只有一个判定（非空且每段从 type 1、
 /// delta 为 0 的 SAP 开始），media、master playlist 与 I-frame 都按它。
+///
+/// 合并 init 不改变绝对偏移或备用来源顺序。
 @Suite(.timeLimit(.minutes(1)))
 struct SIDXParserTests {
     @Test
@@ -61,6 +63,66 @@ struct SIDXParserTests {
         }
     }
 
+    @Test(arguments: [
+        (0, 65_535, 65_536, 0),
+        (1, 65_535, 65_536, 65_536),
+        (0, 65_534, 65_536, 65_536),
+        (0, 65_536, 65_537, 65_537)
+    ])
+    func coalescingPreservesAbsoluteOffsetsAndSkipsGapsOrOversizedPrefixes(
+        initStart: Int,
+        initEnd: Int,
+        offset: Int,
+        requestedStart: Int
+    ) async throws {
+        let url = try #require(URL(string: "https://init.fixture.bilivideo.com/video"))
+        let box = try fixtureData()
+        let data = Data(count: offset) + box + Data(count: 1024)
+        let transport = FixtureRangeTransport(media: [url: data])
+        let end = offset + box.count - 1
+        let representation = MediaRepresentation(
+            id: 80,
+            kind: .video,
+            codecs: "avc1.640032",
+            mimeType: "video/mp4",
+            primaryURL: url,
+            backupURLs: [],
+            segmentBase: SegmentBase(
+                initialization: try MediaByteRange(
+                    start: Int64(initStart),
+                    endInclusive: Int64(initEnd)
+                ),
+                index: try MediaByteRange(start: Int64(offset), endInclusive: Int64(end))
+            )
+        )
+        let loaded = try await RepresentationIndexLoader(
+            rangeClient: HTTPRangeClient(streamer: transport)
+        ).load(for: representation)
+        #expect(loaded.index.references.first?.byteRange.start == Int64(end + 1))
+        let expected = "bytes=\(requestedStart)-\(end)"
+        #expect(await transport.requests.map { $0.headers["Range"] } == [expected])
+    }
+
+    @Test
+    func unknownCompleteLengthDoesNotAuthorizeServingInitialization() async throws {
+        let fixture = try makeFourSecondMedia(host: "unknown.fixture.bilivideo.com")
+        let video = fixture.video
+        let transport = FixtureRangeTransport(
+            media: fixture.media,
+            unknownLengthURLs: [video.primaryURL]
+        )
+        let loaded = try await RepresentationIndexLoader(
+            rangeClient: HTTPRangeClient(streamer: transport)
+        ).load(for: video)
+        #expect(loaded.completeMediaLength == nil)
+        #expect(loaded.initialization == nil)
+        let range = video.segmentBase.index
+        #expect(
+            await transport.requests.last?.headers["Range"]
+                == "bytes=\(range.start)-\(range.endInclusive)"
+        )
+    }
+
     @Test
     func loadsIndexThroughRangeValidationAndKeepsSuccessfulCDN() async throws {
         let data = try fixtureData()
@@ -89,8 +151,12 @@ struct SIDXParserTests {
 
         #expect(loaded.sourceURL == backupURL)
         #expect(loaded.index.references[0].byteRange.start == 156)
-        #expect(await transport.requests.map(\.url) == [primaryURL, backupURL])
-        #expect(await transport.requests[1].headers["Range"] == "bytes=100-155")
+        #expect(await transport.requests.map(\.url) == [primaryURL, primaryURL, backupURL])
+        #expect(
+            await transport.requests.map { $0.headers["Range"] } == [
+                "bytes=0-155", "bytes=100-155", "bytes=100-155"
+            ]
+        )
     }
 
     @Test
@@ -157,7 +223,7 @@ struct SIDXParserTests {
 
         #expect(loaded.sourceURL == backupURL)
         #expect(loaded.index.references.count == 2)
-        #expect(await transport.requests.map(\.url) == [primaryURL, backupURL])
+        #expect(await transport.requests.map(\.url) == [primaryURL, primaryURL, backupURL])
     }
 
     @Test(arguments: ["video-avc", "audio-aac"])

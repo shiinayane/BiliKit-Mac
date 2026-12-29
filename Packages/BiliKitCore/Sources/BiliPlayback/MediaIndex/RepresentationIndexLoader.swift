@@ -11,6 +11,9 @@ public struct LoadedSegmentIndex: Sendable, Equatable {
     public let completeMediaLength: Int64?
     public let index: SegmentIndex
 
+    /// 同一次已验证的 206 返回的文件头，随本档索引传给格式解析器与 loopback，不能跨来源使用。
+    fileprivate(set) var initialization: Data?
+
     public init(
         sourceURL: URL,
         completeMediaLength: Int64?,
@@ -28,6 +31,9 @@ public struct LoadedSegmentIndex: Sendable, Equatable {
 /// P2P 节点降级只在这里做一次，排在线路偏好之后。
 /// 超过 `SIDXParser.maximumBoxByteCount` 的 `index_range` 在发起任何请求前失败。
 public struct RepresentationIndexLoader: Sendable {
+    /// 普通 init 仅数 KiB；限制每档顺带读取的前缀，避免为未选中的画质拉取大块数据。
+    private static let maximumPrefetchedInitializationBytes: Int64 = 64 * 1_024
+
     private let rangeClient: HTTPRangeClient
     private let parser: SIDXParser
 
@@ -52,8 +58,26 @@ public struct RepresentationIndexLoader: Sendable {
         guard range.length <= UInt64(SIDXParser.maximumBoxByteCount) else {
             throw SIDXParserError.indexTooLarge(byteCount: range.length)
         }
+        let candidates = PlaybackDispatchOrdering.ordered(representation.urlCandidates)
+        let initialization = representation.segmentBase.initialization
+        // 只取紧邻索引的有界文件头，不把中间未声明的媒体字节带入内存，见 SECURITY-MODEL §4。
+        if initialization.start == 0, initialization.endInclusive == indexRange.start - 1,
+            indexRange.start <= Self.maximumPrefetchedInitializationBytes,
+            let first = candidates.first
+        {
+            do {
+                return try await loadWithInitialization(
+                    from: first,
+                    indexRange: range,
+                    headers: headers
+                )
+            } catch {
+                // CDN 可能只接受原始区间。先在首选线路重试单独索引，不因优化失败改变线路优先级。
+                if Task.isCancelled || error is CancellationError { throw CancellationError() }
+            }
+        }
         let response = try await rangeClient.fetch(
-            from: PlaybackDispatchOrdering.ordered(representation.urlCandidates),
+            from: candidates,
             range: range,
             headers: headers,
             // 候选可以重定向到第三方 CDN 或节点；跟随后的最后一跳成为这个 representation 的唯一来源。
@@ -76,5 +100,35 @@ public struct RepresentationIndexLoader: Sendable {
             completeMediaLength: response.contentRange.completeLength,
             index: index
         )
+    }
+
+    private func loadWithInitialization(
+        from url: URL,
+        indexRange: HTTPByteRange,
+        headers: [String: String]
+    ) async throws -> LoadedSegmentIndex {
+        let response = try await rangeClient.fetch(
+            from: [url],
+            range: HTTPByteRange(start: 0, endInclusive: indexRange.endInclusive),
+            headers: headers,
+            followsMediaRedirects: true
+        )
+        try Task.checkCancellation()
+        // 只有完整长度已知的精确 206 才能同时用于索引解析与后续 Range 响应，见 SECURITY-MODEL §4、§5。
+        guard let length = response.contentRange.completeLength else {
+            throw HTTPRangeResponseError.missingCompleteLength
+        }
+        let split = Int(indexRange.start)
+        let index = try parser.parse(
+            Data(response.body.dropFirst(split)),
+            boxStartOffset: UInt64(indexRange.start)
+        )
+        var loaded = LoadedSegmentIndex(
+            sourceURL: response.sourceURL,
+            completeMediaLength: length,
+            index: index
+        )
+        loaded.initialization = Data(response.body.prefix(split))
+        return loaded
     }
 }

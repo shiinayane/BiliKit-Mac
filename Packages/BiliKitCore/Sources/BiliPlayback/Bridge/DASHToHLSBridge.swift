@@ -494,7 +494,7 @@ public struct DASHToHLSBridge: Sendable {
                 relativePath: mediaPath,
                 resource: .remote(
                     try LoopbackRemoteResource(
-                        sourceURL: index.sourceURL,
+                        index: index,
                         contentLength: completeMediaLength,
                         contentType: representation.mimeType,
                         headers: headers

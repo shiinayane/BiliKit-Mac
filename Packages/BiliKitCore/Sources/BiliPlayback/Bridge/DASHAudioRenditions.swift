@@ -6,17 +6,17 @@ extension DASHToHLSBridge {
     /// 读一次音频 init：音频格式，以及 `marksJointObjectCoding` 时补上 JOC 标记的 init（形状不符时为 nil）。
     ///
     /// 音频格式只是 master 里的可选属性：读取或解析失败时返回 nil，不输出相应属性，播放照常；
-    /// 取消原样传播。init 只向 SIDX 成功的 `sourceURL` 读取。
+    /// 取消原样传播。init 只取自同档 SIDX 的最终来源。
     private func optionalAudioInitialization(
         for audio: MediaRepresentation,
-        sourceURL: URL,
+        index: LoadedSegmentIndex,
         headers: [String: String],
         marksJointObjectCoding: Bool = false
     ) async throws -> LoadedAudioInitialization? {
         do {
             return try await initializationLoader.load(
                 for: audio,
-                sourceURL: sourceURL,
+                index: index,
                 headers: headers,
                 parse: { data in
                     LoadedAudioInitialization(
@@ -68,7 +68,7 @@ extension DASHToHLSBridge {
                         }
                         let format = try await optionalAudioInitialization(
                             for: audio,
-                            sourceURL: index.sourceURL,
+                            index: index,
                             headers: headers
                         )?.format
                         return (
@@ -121,7 +121,7 @@ extension DASHToHLSBridge {
                             index.index.hasPlayableSegments,
                             let initialization = try await optionalAudioInitialization(
                                 for: representation,
-                                sourceURL: index.sourceURL,
+                                index: index,
                                 headers: headers,
                                 marksJointObjectCoding: representation == atmos
                             )
@@ -167,7 +167,7 @@ struct LoadedAudioRendition: Sendable {
 /// 原声的一个附加版本：representation、SIDX、完整长度与音频格式；每个版本成为一个音频组。
 ///
 /// `jointObjectCodedInitialization` 是全景声版本补上 JOC 标记的 init：有它时 loopback 用它代替远端 init，
-/// master 同时声明 `/JOC`；没有时按区间读远端 init、写声道数。
+/// master 同时声明 `/JOC`；没有时使用同档原始 init、写声道数。
 struct LoadedAudioVersion: Sendable {
     let representation: MediaRepresentation
     let index: LoadedSegmentIndex
