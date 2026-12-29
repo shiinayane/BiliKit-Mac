@@ -13,7 +13,7 @@ private typealias Comment = Testing.Comment
 /// DASH→HLS bridge 只发布能完整播放的路线，非法输入在启动 server 之前拒绝。
 ///
 /// 覆盖 I-frame 引用完整 SIDX 分段、语义音轨角色校验、SIDX 读取前的媒体来源白名单复核（见 SECURITY-MODEL §4）、
-/// AI 配音的长度与时间线校验、音频格式不跨 CDN 借用、loopback 沿用 SIDX 读取成功的 CDN，
+/// AI 配音的长度与时间线校验、音频格式不跨 CDN 借用、loopback 复用同源 init 和合并失败时的回退，
 /// 以及视频档读取失败时丢档、全部失败时报首档错误、取消不算失败。
 @Suite(.serialized, .timeLimit(.minutes(2)))
 struct DASHBridgeRouteTests {
@@ -471,8 +471,63 @@ struct DASHBridgeRouteTests {
         #expect(!master.contains("CHANNELS="))
         #expect(!master.contains("BIT-DEPTH="))
         #expect(!master.contains("SAMPLE-RATE="))
-        #expect(requests.filter { $0.url == primaryAudioURL }.count == 2)
+        #expect(requests.contains { $0.url == primaryAudioURL })
         #expect(requests.allSatisfy { $0.url != backupAudioURL })
+    }
+
+    @Test(arguments: [false, true])
+    func adjacentInitializationServesExactRangesAndFallsBackWhenRejected(reject: Bool) async throws
+    {
+        let fixture = try makeFourSecondMedia(host: "init.fixture.bilivideo.com")
+        let video = fixture.video
+        let audio = fixture.audio
+        let combined = "bytes=0-\(video.segmentBase.index.endInclusive)"
+        let transport = FixtureRangeTransport(
+            media: fixture.media,
+            failingRangeHeaders: reject ? [video.primaryURL: [combined]] : [:]
+        )
+        let prepared = try await makeFixtureBridge(transport).prepare(
+            videos: [video],
+            audioTracks: [makeSelectedAudioTrack(representation: audio)],
+            headers: [:],
+            subtitleSource: nil
+        )
+        defer { prepared.stop() }
+
+        for (track, path) in [(video, "media/video/80.mp4"), (audio, "media/audio/0/30280.mp4")] {
+            let data = try #require(fixture.media[track.primaryURL])
+            let url = prepared.url.deletingLastPathComponent().appending(path: path)
+            var request = URLRequest(url: url)
+            let end = track.segmentBase.initialization.endInclusive
+            request.setValue("bytes=0-\(end)", forHTTPHeaderField: "Range")
+            let (body, response) = try await URLSession.shared.data(for: request)
+            let http = try #require(response as? HTTPURLResponse)
+            #expect(http.statusCode == 206)
+            #expect(
+                http.value(forHTTPHeaderField: "Content-Range") == "bytes 0-\(end)/\(data.count)"
+            )
+            #expect(body == data.prefix(Int(end) + 1))
+            let ranges = await transport.requests.filter { $0.url == track.primaryURL }.compactMap {
+                $0.headers["Range"]
+            }
+            let index = track.segmentBase.index
+            if reject && track.kind == .video {
+                #expect(
+                    ranges == [
+                        combined, "bytes=\(index.start)-\(index.endInclusive)", "bytes=0-\(end)"
+                    ]
+                )
+            } else {
+                #expect(ranges == ["bytes=0-\(index.endInclusive)"])
+
+                // 同样从零开始但越过 init 的请求必须完整转发，不能拿缓存前缀拼接。
+                let overlap = "bytes=0-\(end + 1)"
+                request.setValue(overlap, forHTTPHeaderField: "Range")
+                let (extended, _) = try await URLSession.shared.data(for: request)
+                #expect(extended == data.prefix(Int(end) + 2))
+                #expect(await transport.requests.last?.headers["Range"] == overlap)
+            }
+        }
     }
 
     @Test
@@ -532,8 +587,11 @@ struct DASHBridgeRouteTests {
             requests.dropFirst(preparationRequestCount).map(\.url)
                 == [backupVideo, backupAudio]
         )
-        #expect(requests.filter { $0.url == primaryVideo }.count == 1)
-        #expect(requests.filter { $0.url == primaryAudio }.count == 1)
+        for (primary, backup) in [(primaryVideo, backupVideo), (primaryAudio, backupAudio)] {
+            let sources = requests.map(\.url).filter { $0 == primary || $0 == backup }
+            #expect(sources.first == primary)
+            #expect(sources.drop(while: { $0 == primary }).allSatisfy { $0 == backup })
+        }
     }
 
     /// 某一档视频 SIDX 全部候选失败时丢弃该档，其余档照常发布。
@@ -613,6 +671,7 @@ struct DASHBridgeRouteTests {
             try await preparation.value
         }
         #expect(await transport.cancelledBlockedRequestCount == 1)
+        #expect(await transport.requests.filter { $0.url == tiers.highURL }.count == 1)
         #expect(registry.servers.isEmpty)
     }
 

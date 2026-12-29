@@ -7,11 +7,10 @@ enum InitializationSegmentLoaderError: Error, Sendable, Equatable {
     case initializationTooLarge
 }
 
-/// 有界读取一条 representation 的 fMP4 initialization，并用调用方给的解析器解出结果。
+/// 复用同档索引携带的 init 或有界读取该档的 fMP4 initialization，并用调用方给的解析器解出结果。
 ///
 /// 只向 SIDX 成功的那个来源读取，不跨来源拼字节；区间超过上限时不发请求（见 SECURITY-MODEL §4）。
-/// 正文先通过 `parse` 才被 Range client 接受，解析失败与读取失败一样抛错。不缓存结果，也不决定失败
-/// 是否影响播放，由调用方决定。
+/// 两条路径都必须通过调用方的 `parse`。读取或解析失败时抛错，由调用方决定是否影响播放。
 struct InitializationSegmentLoader: Sendable {
     /// init 区间上限，超出时不发请求。
     ///
@@ -27,7 +26,7 @@ struct InitializationSegmentLoader: Sendable {
 
     func load<Value>(
         for representation: MediaRepresentation,
-        sourceURL: URL,
+        index: LoadedSegmentIndex,
         headers: [String: String],
         parse: @escaping @Sendable (Data) throws -> Value
     ) async throws -> Value {
@@ -39,8 +38,12 @@ struct InitializationSegmentLoader: Sendable {
         guard range.length <= UInt64(Self.maximumByteCount) else {
             throw InitializationSegmentLoaderError.initializationTooLarge
         }
+        try Task.checkCancellation()
+        if let initialization = index.initialization {
+            return try parse(initialization)
+        }
         let response = try await rangeClient.fetch(
-            from: [sourceURL],
+            from: [index.sourceURL],
             range: range,
             headers: headers,
             // 来源已由 SIDX 读取固定，不再跟到别的节点。

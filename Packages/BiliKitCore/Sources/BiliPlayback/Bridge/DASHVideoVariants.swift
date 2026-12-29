@@ -23,7 +23,7 @@ extension DASHToHLSBridge {
                 else { continue }
                 let metadata = try await initializationLoader.load(
                     for: candidate,
-                    sourceURL: index.sourceURL,
+                    index: index,
                     headers: headers,
                     parse: { try VideoDynamicRangeParser().parse($0) }
                 )
