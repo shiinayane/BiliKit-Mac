@@ -86,7 +86,7 @@ public struct HLSSubtitleRendition: Sendable, Equatable {
 
 /// 把一个或多个视频 variant 与音频组（稿件没有声音时为空）组合成 AVPlayer 的 ABR master playlist。
 ///
-/// 每个视频档与每个音频组组合成一行 variant，按音频组在外、视频档在内排列，所以首行是第一组配第一个
+/// 调用方按原声 AAC 码率从高到低传入音频组，再传杜比与无损组。首行是第一组配第一个
 /// 视频档。Builder 从真实分段计算带宽并验证媒体类型、视频属性与可嵌入字符串，不决定 CDN 或会话生命周期。
 public struct HLSMasterPlaylistBuilder: Sendable {
     public init() {}
@@ -160,8 +160,21 @@ public struct HLSMasterPlaylistBuilder: Sendable {
 
         let groupsForVariants: [AudioGroupSummary?] =
             audio.summaries.isEmpty ? [nil] : audio.summaries
+        // 减少 AVPlayer 起播时要比较的组合，弱网仍可在最低档同时降低音视频码率。
+        // 有档位缺少带宽时无法可靠识别最低档，保留完整组合。
+        let lowest = videoVariants.min {
+            ($0.representation.bandwidth ?? 0) < ($1.representation.bandwidth ?? 0)
+        }
         for group in groupsForVariants {
-            for variant in videoVariants {
+            let variants: [HLSVideoVariant]
+            if group?.lowestVideoOnly == true, let lowest,
+                (lowest.representation.bandwidth ?? 0) > 0
+            {
+                variants = [lowest]
+            } else {
+                variants = videoVariants
+            }
+            for variant in variants {
                 lines += try variantLines(
                     variant,
                     audioGroup: group,

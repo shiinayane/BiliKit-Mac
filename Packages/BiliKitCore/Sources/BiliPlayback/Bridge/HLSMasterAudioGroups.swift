@@ -51,12 +51,16 @@ public struct HLSAudioGroup: Sendable, Equatable {
 }
 
 extension HLSMasterPlaylistBuilder {
+    /// 每个视频档保留一主一备，避免默认 AAC 在读取索引后失效时被迫降到最低画质。
+    private static let fullLadderAACCount = 2
+
     /// 一个已写进 master 的音频组：GROUP-ID、组内 codec（按出现顺序去重）与组内最高的峰值、平均码率。
     ///
     /// 组内任一成员都可能被选中，所以引用这一组的视频档按组内最高码率计带宽、列出组内全部 codec。
     struct AudioGroupSummary {
         let id: String
         let codecs: [String]
+        let lowestVideoOnly: Bool
         let peakBitRate: Int
         let averageBitRate: Int
     }
@@ -72,12 +76,14 @@ extension HLSMasterPlaylistBuilder {
         var summaries: [AudioGroupSummary] = []
         var groupIDs = Set<String>()
         var memberIDs: Set<String>?
+        var readableAACCount = 0
         for group in groups {
             let defaults = group.renditions.filter(\.track.isDefault)
             guard defaults.count == 1 else {
                 throw HLSPlaylistBuilderError.invalidDefaultAudioRenditionCount(defaults.count)
             }
-            let groupID = "audio-\(defaults[0].representation.id)"
+            let original = defaults[0]
+            let groupID = "audio-\(original.representation.id)"
             guard groupIDs.insert(groupID).inserted else {
                 throw HLSPlaylistBuilderError.duplicateAudioGroup(groupID)
             }
@@ -108,14 +114,21 @@ extension HLSMasterPlaylistBuilder {
                 throw HLSPlaylistBuilderError.inconsistentAudioGroupMembers
             }
             memberIDs = trackIDs
+            // 配音在每组都可能是 AAC，只有原声决定该组是否属于 AAC 阶梯。
+            let isAAC = original.representation.codecs.lowercased().hasPrefix("mp4a")
             summaries.append(
                 AudioGroupSummary(
                     id: groupID,
                     codecs: codecs,
+                    lowestVideoOnly: isAAC && readableAACCount >= Self.fullLadderAACCount,
                     peakBitRate: peakBitRate,
                     averageBitRate: averageBitRate
                 )
             )
+            // 默认组允许缺少格式信息；未读出 init 时不把它算作可用的回退路径。
+            if isAAC, original.channelCount != nil {
+                readableAACCount += 1
+            }
         }
         return (lines, summaries)
     }
