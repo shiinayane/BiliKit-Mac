@@ -11,6 +11,7 @@
 _OBJC_CLASS_$_NSGlassEffectView  # AppKit: NSGlassEffectView (Objective-C class)
 __swift_FORCE_LOAD_$_swiftFoundation  # Foundation: _swift_FORCE_LOAD_$_swiftFoundation
 _$s7SwiftUI12SpacerSizingV5fixedACvgZ  # SwiftUI: static SwiftUI.SpacerSizing.fixed.getter : SwiftUI.SpacerSizing
+_$s7SwiftUI12SpacerSizingV8flexibleACvgZ  # SwiftUI: static SwiftUI.SpacerSizing.flexible.getter : SwiftUI.SpacerSizing
 _$s7SwiftUI12SpacerSizingVMa  # SwiftUI: type metadata accessor for SwiftUI.SpacerSizing
 _$s7SwiftUI13NSHostingViewC5coder04rootD0ACyxGSgSo7NSCoderC_xtcfCTq  # SwiftUI: method descriptor for SwiftUI.NSHostingView.__allocating_init(coder: __C.NSCoder, rootView: A) -> SwiftUI.NSHostingView<A>?
 _$s7SwiftUI13NSHostingViewC5coder04rootD0ACyxGSgSo7NSCoderC_xtcfc  # SwiftUI: SwiftUI.NSHostingView.init(coder: __C.NSCoder, rootView: A) -> SwiftUI.NSHostingView<A>?
