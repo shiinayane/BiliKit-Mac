@@ -1,8 +1,10 @@
 import SwiftUI
 
-/// 播放详情交给 App「显示」菜单的开合命令；文字与动作来自当前窗口的工具栏，偏好与动画由播放页处理。
+/// 播放详情向所在窗口的侧栏工具栏和「显示」菜单提供同一份横排开合命令；动画由详情管理。
 public struct PlaybackShelfCommand {
     public let title: String
+    /// 窗口切换专注模式且横排可见性即将反转时调用；调用方须在同一轮更新绑定，不写开合偏好。
+    public let prepareToggle: @MainActor () -> Void
     public let perform: @MainActor () -> Void
 }
 

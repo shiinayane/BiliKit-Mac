@@ -61,7 +61,12 @@ struct AppShellView: View {
     /// 播放页点赞、投币、收藏按钮的状态；窗口写入账户变化时交给它重读。
     let engagementModel: VideoEngagementModel
     @Binding var isAuthenticationPresented: Bool
+    @FocusedValue(\.playbackShelfCommand) private var shelf
+    @Environment(\.appearsActive) private var appearsActive
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    // 分栏绑定独立保存：与专注状态共用一个值类型会让 SwiftUI 在退出时提前重设列宽，打断系统动画。
     @State private var columnVisibility = NavigationSplitViewVisibility.all
+    @State private var playbackLayout = PlaybackWindowLayout()
     @State private var gridScroll = SourceGridScrollStates()
     /// 整页空间页网格的滚动位置；换空间项、换排序或搜索时回顶。
     @State private var spaceGridScroll = SourceGridScrollState()
@@ -81,7 +86,23 @@ struct AppShellView: View {
     /// 动态详情主区网格的滚动位置；换详情项时回顶。
     @State private var dynamicDetailGridScroll = SourceGridScrollState()
 
+    private func togglePlaybackFocus() {
+        if !playbackLayout.isSwitchingSidebar && playbackShelfVisibility.isExpanded {
+            shelf?.prepareToggle()
+        }
+        if playbackLayout.toggleFocus(columns: columnVisibility) { toggleSidebar() }
+    }
+
+    private func toggleSidebar() {
+        // 复用菜单的响应链以保留动画；反向切换前若已失焦，直接写本窗口，避免把动作发给其他窗口。
+        let action = #selector(NSSplitViewController.toggleSidebar(_:))
+        if !appearsActive || reduceMotion || !NSApp.sendAction(action, to: nil, from: nil) {
+            columnVisibility = columnVisibility == .detailOnly ? .all : .detailOnly
+        }
+    }
+
     var body: some View {
+        let showingPlayback = navigationCoordinator.currentPlaybackBVID != nil
         NavigationSplitView(columnVisibility: $columnVisibility) {
             // 侧栏 = 底层（导航或播放详情）+ 可选的上下文层（UP 主空间）。两层并列叠放，
             // 各自按安全区布局；上下文层打开时底层保留状态（关闭后评论位置还在），但不可见、
@@ -89,7 +110,7 @@ struct AppShellView: View {
             // 只设透明度与 hit testing 管不到 cursor rect 和 tracking area。
             ZStack {
                 Group {
-                    if navigationCoordinator.currentPlaybackBVID != nil {
+                    if showingPlayback {
                         playbackSidebar
                     } else if navigationCoordinator.currentDynamicDetailID != nil {
                         dynamicDetailSidebar
@@ -124,6 +145,18 @@ struct AppShellView: View {
             }
             // 浏览与播放各自记住用户拖出的宽度；挂在 ZStack 上而不是随进出播放重建的 Group 里。
             .background(SidebarWidthRestorer(mode: sidebarColumnMode))
+            .toolbar(removing: showingPlayback ? .sidebarToggle : nil)
+            .toolbar {
+                if showingPlayback {
+                    PlaybackLayoutControls(
+                        isFocused: playbackLayout.isFocused,
+                        sidebarHidden: columnVisibility == .detailOnly,
+                        shelf: shelf,
+                        toggleFocus: togglePlaybackFocus,
+                        toggleSidebar: toggleSidebar
+                    )
+                }
+            }
             .navigationSplitViewColumnWidth(
                 min: sidebarColumnMode.minimumWidth,
                 ideal: sidebarColumnMode.idealWidth,
@@ -148,6 +181,14 @@ struct AppShellView: View {
         .environment(\.videoEngagementActions, engagementActions)
         .environment(\.uploaderFollowingMenu, followingMenu)
         .navigationSplitViewStyle(.balanced)
+        .onChange(of: columnVisibility) {
+            if playbackLayout.sidebarDidChange(&columnVisibility), showingPlayback {
+                togglePlaybackFocus()
+            }
+        }
+        .onChange(of: showingPlayback) {
+            if !showingPlayback { playbackLayout.exitFocus(restoring: &columnVisibility) }
+        }
         .focusedSceneValue(
             \.appNavigation,
             AppNavigationMenuTarget(
@@ -579,6 +620,8 @@ struct AppShellView: View {
     private var playbackDestination: PlaybackDestinationView {
         PlaybackDestinationView(
             shelfVisibility: playbackShelfVisibility,
+            layout: playbackLayout,
+            exitFocus: { playbackLayout.exitFocus(restoring: &columnVisibility) },
             model: videoModel,
             danmakuModel: danmakuModel,
             chapterModel: chapterModel,
