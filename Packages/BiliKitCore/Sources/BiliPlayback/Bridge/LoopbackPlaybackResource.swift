@@ -16,7 +16,7 @@ public struct LoopbackRemoteResource: Sendable, Equatable {
     /// 仅随该 route 存活，文件长度和来源与索引一起固定，见 SECURITY-MODEL §5。
     fileprivate private(set) var initialization: Data?
 
-    /// 仅指定视频档的媒体正文可以分块，起点之前的 init 和索引保持单次读取。
+    /// 仅 Akamai 视频的媒体正文可以分块，起点之前的 init 和索引保持单次读取。
     fileprivate private(set) var serialMediaStart: Int64?
 
     /// 桥接层仅为已有完整文件长度的索引登记音视频路由。
@@ -38,7 +38,6 @@ public struct LoopbackRemoteResource: Sendable, Equatable {
     /// 由播放桥按 SIDX 最终命中的主机登记视频路由，线路偏好不保证该来源可用。
     init(
         video: LoadedVideoVariant,
-        dynamicRange: VideoDynamicRangeMetadata?,
         headers: [String: String]
     ) throws {
         try self.init(
@@ -47,12 +46,7 @@ public struct LoopbackRemoteResource: Sendable, Equatable {
             contentType: video.representation.mimeType,
             headers: headers
         )
-        // PQ 和 HLG 也可能是杜比视界的基础层，排除带杜比补充编码或指定编码的 init。
-        if video.representation.id == MediaRepresentation.hdrTrueColorID,
-            let dynamicRange, dynamicRange.supplementalCodecs == nil,
-            dynamicRange.requiredCodecs == nil,
-            PlaybackSourceClassifier.category(for: sourceURL) == .akamai
-        {
+        if PlaybackSourceClassifier.category(for: sourceURL) == .akamai {
             serialMediaStart = video.index.index.references.first?.byteRange.start
         }
     }
@@ -304,7 +298,10 @@ public enum LoopbackPlaybackResource: Sendable, Equatable {
     case generated(LoopbackGeneratedResource)
     case progressive(LoopbackProgressiveResource)
 
-    /// Akamai 长请求在首段之后可能显著降速，8 MiB 保留首段吞吐，也限制串行请求的额外往返。
+    /// Akamai 的长请求在约 10 MiB 后可能降速，较短的请求不拆分，避免额外往返。
+    private static let akamaiSplitThreshold: UInt64 = 10 * 1_024 * 1_024
+
+    /// 每块取 8 MiB，给降速点留出余量，同时控制串行请求次数。
     private static let akamaiBlockLength: Int64 = 8 * 1_024 * 1_024
 
     /// server 已按完整文件长度验证请求区间；DASH 只复用精确命中的 init，其他区间不拼接，见 SECURITY-MODEL §5。
@@ -332,7 +329,7 @@ public enum LoopbackPlaybackResource: Sendable, Equatable {
     ) async throws {
         guard case .remote(let remote) = self,
             let mediaStart = remote.serialMediaStart,
-            range.start >= mediaStart, range.length > Self.akamaiBlockLength
+            range.start >= mediaStart, range.length > Self.akamaiSplitThreshold
         else {
             return try await forward(range)
         }

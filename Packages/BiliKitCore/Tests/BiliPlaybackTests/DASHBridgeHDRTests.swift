@@ -11,7 +11,7 @@ import Testing
 /// 缺帧率、编码与 init 不符或时间轴起点与 SDR 档不同时只丢这一档，SDR 档与字幕照常发布；SIDX 能解析
 /// 但有零时长分段时同样只丢这一档。
 ///
-/// 仅 Akamai HDR 真彩的大媒体请求在上游串行分块。
+/// 各视频档的 Akamai 大媒体请求在上游串行分块，音频和其他来源保持单次读取。
 struct DASHBridgeHDRTests {
     @Test
     func bridgeAddsOneTaggedHDRRungBesideTheSDRLadder() async throws {
@@ -59,22 +59,19 @@ struct DASHBridgeHDRTests {
         #expect(master.contains("video/\(fixture.pq.id).m3u8"))
     }
 
-    /// 覆盖来源、画质与字节区间三个分块条件，其他情形保持一次上游请求。
+    /// 验证分块只依赖最终来源、媒体类型与请求区间，不依赖视频档位。
     enum RangeCase: CaseIterable, Sendable {
-        case trueColor, exactBlock, includesInitialization, otherCDN, dolbyVision,
-            mislabeledDolbyVision, sdr, audio
+        case trueColor, exactThreshold, includesInitialization, otherCDN, dolbyVision,
+            sdr, audio
     }
 
     /// SIDX 重定向后的主机决定是否分块；AVPlayer 始终收到自己请求的一个闭区间。
     @Test(.serialized, arguments: RangeCase.allCases)
-    func onlyAkamaiTrueColorMediaUsesSerialRanges(_ scenario: RangeCase) async throws {
+    func onlyLargeAkamaiVideoMediaUsesSerialRanges(_ scenario: RangeCase) async throws {
         let fixture = try HDRFixture(
-            host: scenario == .otherCDN ? "upos-test.akamaized.net" : "hdr.fixture.bilivideo.com",
-            dolbyVisionID: scenario == .mislabeledDolbyVision ? 125 : 126
+            host: scenario == .otherCDN ? "upos-test.akamaized.net" : "hdr.fixture.bilivideo.com"
         )
-        let hdr =
-            scenario == .dolbyVision || scenario == .mislabeledDolbyVision
-            ? fixture.dolbyVision : fixture.pq
+        let hdr = scenario == .dolbyVision ? fixture.dolbyVision : fixture.pq
         let track =
             switch scenario {
             case .sdr: fixture.sdr
@@ -92,16 +89,16 @@ struct DASHBridgeHDRTests {
         var data = try #require(media[track.primaryURL])
         let start =
             scenario == .includesInitialization ? 0 : Int(track.segmentBase.index.endInclusive) + 1
+        let threshold = 10 * 1_024 * 1_024
         let length =
             switch scenario {
             case .trueColor: 2 * Self.block + 3
-            case .exactBlock: Self.block
-            default: Self.block + 3
+            case .exactThreshold: threshold
+            case .dolbyVision: 2 * Self.block
+            default: threshold + 1
             }
         data.append(Data(repeating: 0x47, count: Self.block))
-        if scenario == .trueColor {
-            data.append(Data(repeating: 0x89, count: Self.block))
-        }
+        data.append(Data(repeating: 0x89, count: length - Self.block))
         media[source] = data
         let transport = FixtureRangeTransport(
             media: media,
@@ -129,14 +126,19 @@ struct DASHBridgeHDRTests {
         #expect(http.expectedContentLength == Int64(length))
         #expect(body == data.subdata(in: start..<(end + 1)))
         let requests = await transport.requests.dropFirst(before)
+        let first = "bytes=\(start)-\(start + Self.block - 1)"
         let expected =
-            scenario == .trueColor
-            ? [
-                "bytes=\(start)-\(start + Self.block - 1)",
-                "bytes=\(start + Self.block)-\(start + 2 * Self.block - 1)",
-                "bytes=\(start + 2 * Self.block)-\(end)"
-            ]
-            : [range]
+            switch scenario {
+            case .trueColor:
+                [
+                    first,
+                    "bytes=\(start + Self.block)-\(start + 2 * Self.block - 1)",
+                    "bytes=\(start + 2 * Self.block)-\(end)"
+                ]
+            case .sdr, .dolbyVision:
+                [first, "bytes=\(start + Self.block)-\(end)"]
+            default: [range]
+            }
         #expect(requests.map { $0.headers["Range"] } == expected)
         #expect(requests.allSatisfy { $0.url == source })
     }
@@ -228,7 +230,7 @@ struct DASHBridgeHDRTests {
         let profile5LabeledHEVC: MediaRepresentation
         let media: [URL: Data]
 
-        init(host: String, failure: Failure? = nil, dolbyVisionID: Int = 126) throws {
+        init(host: String, failure: Failure? = nil) throws {
             let base = try makeFourSecondMedia(host: host)
             let baseVideo = try #require(base.media[base.video.primaryURL])
             let dolbyVisionInit =
@@ -252,7 +254,7 @@ struct DASHBridgeHDRTests {
             sdr = base.video
             audio = base.audio
             dolbyVision = try makeFixtureTrack(
-                id: dolbyVisionID,
+                id: 126,
                 kind: .video,
                 codecs: "hvc1.2.4.L150.90",
                 bandwidth: 200_000,

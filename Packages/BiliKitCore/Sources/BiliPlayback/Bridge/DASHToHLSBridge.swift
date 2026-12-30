@@ -352,7 +352,6 @@ public struct DASHToHLSBridge: Sendable {
                         resource: .remote(
                             try LoopbackRemoteResource(
                                 video: loadedVideo,
-                                dynamicRange: dynamicRange,
                                 headers: headers
                             )
                         )
