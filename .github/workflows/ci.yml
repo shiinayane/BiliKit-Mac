@@ -158,6 +158,18 @@ jobs:
           BILIKIT_APP_OUTPUT: ${{ runner.temp }}/BiliKit.app.tar
         run: sh Scripts/run-quality-gates.sh ci-app
       - *evidence
+      - name: Check app weak imports
+        working-directory: Scripts/release
+        run: |
+          scan=$(mktemp -d "$RUNNER_TEMP/weak-imports.XXXXXX")
+          trap 'rm -rf -- "$scan"' EXIT
+          tar -xf "$RUNNER_TEMP/BiliKit.app.tar" -C "$scan" BiliKit.app/Contents/MacOS
+          python3 -B - "$scan/BiliKit.app" <<'PY'
+          import sys
+          from pathlib import Path
+          from release import check_weak_imports
+          check_weak_imports(Path(sys.argv[1]), debug=True)
+          PY
       - name: Share app with older macOS runners
         uses: *upload
         with:
