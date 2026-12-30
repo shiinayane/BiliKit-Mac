@@ -5,6 +5,19 @@ import SwiftUI
 struct PlaybackDestinationView: View {
     @Bindable var shelfVisibility: PlaybackShelfVisibilityStore
 
+    let layout: PlaybackWindowLayout
+    let exitFocus: () -> Void
+
+    private var shelfExpanded: Binding<Bool> {
+        Binding(
+            get: { layout.showsShelf(preferred: shelfVisibility.isExpanded) },
+            set: { expands in
+                if layout.isFocused { exitFocus() }
+                if shelfVisibility.isExpanded != expands { shelfVisibility.isExpanded = expands }
+            }
+        )
+    }
+
     let model: VideoViewModel
     let danmakuModel: DanmakuControlsViewModel
     let chapterModel: VideoChapterModel
@@ -24,7 +37,7 @@ struct PlaybackDestinationView: View {
     var body: some View {
         VideoPlaybackView(
             model: model,
-            isShelfExpanded: $shelfVisibility.isExpanded,
+            isShelfExpanded: shelfExpanded,
             danmakuModel: danmakuModel,
             chapterModel: chapterModel,
             onlineViewerModel: onlineViewerModel,
@@ -43,5 +56,52 @@ struct PlaybackDestinationView: View {
         .historyPageBackground()
         .navigationTitle("播放")
         .toolbarBackgroundVisibility(.visible, for: .windowToolbar)
+    }
+}
+
+/// 播放页在侧栏列把专注、横排与侧栏开关放在同一组，开合状态由窗口持有。
+///
+/// 横排命令由窗口读取，与「显示」菜单共用；侧栏按钮交给系统分栏处理。
+struct PlaybackLayoutControls: ToolbarContent {
+    let isFocused: Bool
+    let sidebarHidden: Bool
+    let shelf: PlaybackShelfCommand?
+    let toggleFocus: () -> Void
+    let toggleSidebar: () -> Void
+
+    var body: some ToolbarContent {
+        if #available(macOS 26.0, *) {
+            ToolbarSpacer(.flexible, placement: .primaryAction)
+        }
+        ToolbarItemGroup(placement: .primaryAction) {
+            let title: LocalizedStringKey = isFocused ? "退出专注模式" : "进入专注模式"
+            Button(action: toggleFocus) {
+                Label(
+                    title,
+                    systemImage: isFocused
+                        ? "arrow.down.right.and.arrow.up.left"
+                        : "arrow.up.left.and.arrow.down.right"
+                )
+            }
+            .help(Text(title))
+            // 详情加载或切换期间命令暂时为空，保留按钮以免整组移位。
+            let shelfTitle = Text(playbackShelf: shelf)
+            Button {
+                shelf?.perform()
+            } label: {
+                Label {
+                    shelfTitle
+                } icon: {
+                    Image(systemName: "inset.filled.bottomthird.rectangle")
+                }
+            }
+            .help(shelfTitle)
+            .disabled(shelf == nil)
+            let sidebarTitle: LocalizedStringKey = sidebarHidden ? "显示侧栏" : "隐藏侧栏"
+            Button(action: toggleSidebar) {
+                Label(sidebarTitle, systemImage: "sidebar.left")
+            }
+            .help(Text(sidebarTitle))
+        }
     }
 }

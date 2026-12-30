@@ -10,14 +10,21 @@ struct PlaybackShelfCommands: Commands {
             Button {
                 command?.perform()
             } label: {
-                if let command {
-                    Text(verbatim: command.title)
-                } else {
-                    Text("播放横排")
-                }
+                Text(playbackShelf: command)
             }
             .keyboardShortcut("y", modifiers: [.command, .shift])
             .disabled(command == nil)
+        }
+    }
+}
+
+extension Text {
+    /// 工具栏和「显示」菜单共用的横排标题，命令不可用时显示功能名。
+    init(playbackShelf command: PlaybackShelfCommand?) {
+        if let command {
+            self.init(verbatim: command.title)
+        } else {
+            self.init("播放横排")
         }
     }
 }
