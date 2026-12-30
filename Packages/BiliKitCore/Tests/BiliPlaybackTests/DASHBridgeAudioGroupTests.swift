@@ -19,7 +19,7 @@ struct DASHBridgeAudioGroupTests {
 
         let master = try await fixture.prepareMaster()
 
-        for groupID in ["audio-30280", "audio-30232", "audio-30250"] {
+        for groupID in ["audio-30280", "audio-30232", "audio-30216", "audio-30250"] {
             #expect(master.contains(#"AUDIO="\#(groupID)""#))
         }
         #expect(
@@ -28,8 +28,54 @@ struct DASHBridgeAudioGroupTests {
             )
         )
         let dubLines = master.split(separator: "\n").filter { $0.contains(#"NAME="English（AI）""#) }
-        #expect(dubLines.count == 3)
+        #expect(dubLines.count == 4)
         #expect(Set(dubLines.map { $0.split(separator: ",").last ?? "" }).count == 1)
+    }
+
+    @Test(arguments: [50_000, 200_000, nil], [true, false])
+    func aacFallbackIsAvailableAtEveryVideoQuality(
+        bandwidth: Int?,
+        readableDefault: Bool
+    ) async throws {
+        var fixture = try AudioGroupFixture(host: "audio-ladder.fixture.bilivideo.com")
+        if !readableDefault {
+            // 仅破坏最高 AAC 的 init，保留 SIDX，模拟默认音频格式不可用但仍能生成 master。
+            let audio = fixture.original.representation
+            let data = try #require(fixture.media[audio.primaryURL])
+            fixture.media[audio.primaryURL] = try replacingInitialization(
+                in: data,
+                with: Data(count: Int(audio.segmentBase.index.start))
+            )
+        }
+        let video = fixture.video
+        let other = MediaRepresentation(
+            id: 16,
+            kind: .video,
+            codecs: video.codecs,
+            mimeType: video.mimeType,
+            bandwidth: bandwidth,
+            videoAttributes: video.videoAttributes,
+            primaryURL: video.primaryURL,
+            segmentBase: video.segmentBase
+        )
+        let master = try await fixture.prepareMaster(videos: [video, other])
+        let lines = master.split(separator: "\n")
+        func variants(_ group: String) -> [String] {
+            zip(lines, lines.dropFirst()).compactMap { line, uri in
+                line.contains(#"AUDIO="\#(group)""#)
+                    ? String(uri.split(separator: "/").last ?? "") : nil
+            }
+        }
+        let expected: Set<String> =
+            switch readableDefault ? bandwidth : nil {
+            case 50_000: ["16.m3u8"]
+            case 200_000: ["80.m3u8"]
+            default: ["80.m3u8", "16.m3u8"]
+            }
+        #expect(Set(variants("audio-30216")) == expected)
+        for group in ["audio-30280", "audio-30232", "audio-30250"] {
+            #expect(Set(variants(group)) == ["80.m3u8", "16.m3u8"])
+        }
     }
 
     enum Failure: String, CaseIterable, Sendable {
@@ -66,7 +112,7 @@ struct DASHBridgeAudioGroupTests {
 
         let master = try await fixture.prepareMaster()
 
-        for groupID in ["audio-30280", "audio-30232", "audio-30250"] {
+        for groupID in ["audio-30280", "audio-30232", "audio-30216", "audio-30250"] {
             #expect(master.contains(#"AUDIO="\#(groupID)""#))
         }
         #expect(master.contains(#"NAME="English（AI）""#))
@@ -130,7 +176,7 @@ struct DASHBridgeAudioGroupTests {
         #expect(!master.contains("JOC"))
     }
 
-    /// 一档视频，原声 30280 带两个附加版本（AAC 30232 与合成 init 的杜比 30250），加一条 AI 配音。
+    /// 原声 30280 带两档备用 AAC 和合成 init 的杜比 30250，加一条 AI 配音。
     ///
     /// 杜比默认与 AAC 同起点；`dolbyAlignedToVideo` 时改为视频的起点（与 AAC 不同）。`dolbyIsAtmos` 时杜比
     /// 用 B 站全景声 init 的 `dec3`。
@@ -138,7 +184,7 @@ struct DASHBridgeAudioGroupTests {
         let video: MediaRepresentation
         let original: SelectedPlaybackAudioTrack
         let dub: SelectedPlaybackAudioTrack
-        let media: [URL: Data]
+        var media: [URL: Data]
 
         init(
             host: String,
@@ -174,11 +220,20 @@ struct DASHBridgeAudioGroupTests {
             let lowURL = try #require(URL(string: "https://\(host)/aac-low"))
             let dolbyURL = try #require(URL(string: "https://\(host)/dolby"))
             let dubURL = try #require(URL(string: "https://\(host)/dub-en"))
-            let low = try makeFixtureTrack(
+            let mediumURL = try #require(URL(string: "https://\(host)/aac-medium"))
+            let medium = try makeFixtureTrack(
                 id: 30_232,
                 kind: .audio,
                 codecs: "mp4a.40.2",
                 bandwidth: 16_000,
+                data: audioData,
+                primaryURL: mediumURL
+            ).representation
+            let low = try makeFixtureTrack(
+                id: 30_216,
+                kind: .audio,
+                codecs: "mp4a.40.2",
+                bandwidth: 8_000,
                 data: audioData,
                 primaryURL: lowURL
             ).representation
@@ -201,12 +256,12 @@ struct DASHBridgeAudioGroupTests {
             video = base.video
             original = SelectedPlaybackAudioTrack(
                 track: .original(
-                    representations: [base.audio, low],
+                    representations: [base.audio, medium, low],
                     dolby: dolby,
                     dolbyIsAtmos: dolbyIsAtmos
                 ),
                 representation: base.audio,
-                additionalRepresentations: [low, dolby]
+                additionalRepresentations: [medium, low, dolby]
             )
             dub = makeSelectedAudioTrack(
                 trackID: "machine-generated:en",
@@ -218,6 +273,7 @@ struct DASHBridgeAudioGroupTests {
                 representation: dubAudio
             )
             var media = base.media
+            media[mediumURL] = audioData
             media[lowURL] = audioData
             media[dolbyURL] = dolbyData
             media[dubURL] = audioData
@@ -226,10 +282,11 @@ struct DASHBridgeAudioGroupTests {
 
         /// 准备播放并取回 master；`inspect` 在会话停止前检查同一会话的其他 route。
         func prepareMaster(
+            videos: [MediaRepresentation]? = nil,
             inspect: (URL, String) async throws -> Void = { _, _ in }
         ) async throws -> String {
             let prepared = try await makeFixtureBridge(FixtureRangeTransport(media: media)).prepare(
-                videos: [video],
+                videos: videos ?? [video],
                 audioTracks: [original, dub],
                 headers: [:],
                 subtitleSource: nil

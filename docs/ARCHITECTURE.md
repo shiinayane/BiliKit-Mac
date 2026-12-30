@@ -156,7 +156,9 @@ session path，提供内存中生成的 master／media playlist，并把 AVPlaye
   B 站不给 30fps 及以下的 HDR 档，不满足 Authoring Spec 对 HDR 阶梯的要求，这是已知偏离。
 - 音频组：原声的每个版本各成一个 AUDIO group——码率最高的 AAC（默认组）、其余 AAC 档、杜比音频（E-AC-3）、
   “无损音频”开关开着时的 FLAC。每组成员相同（RFC 8216bis §4.4.6.1.1）：原声取这一组的版本、同名“原声”，
-  配音只有 AAC、在每组引用同一个 URI；每个视频档（含 HDR 档）与每组各写一行 variant，CODECS 与带宽只计这一组。
+  配音只有 AAC、在每组引用同一个 URI。默认组、杜比和无损与全部视频档（含 HDR 档）组合。
+  原声 AAC 按码率降序排列，读出格式的前两档覆盖全部视频档，供默认音频失效时回退；其余只配最低带宽
+  视频档以减少起播选档等待。视频带宽信息不全时保留完整组合。CODECS 与带宽只计引用的组。
   同名的原声在系统菜单里合并成一项，组之间由 AVPlayer 选择（实测）：AAC 档按网速切换；E-AC-3 写声道数后，
   内置扬声器与 AirPods 都在起播约 2 秒后从 AAC 切到杜比组，所以不进菜单、不手动选；FLAC
   只有设了 `variantPreferences = .scalabilityToLosslessAudio` 才会在带宽足够时选中。
