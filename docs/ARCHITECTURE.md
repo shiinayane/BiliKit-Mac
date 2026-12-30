@@ -15,8 +15,8 @@
   调用时仍离开主线程。代码在 App 与 Package 之间移动时不改变执行位置。
 - 最低系统低于 SDK 时，编译器会把部分系统 API 编成“新系统调用新符号、旧系统走内联”的弱链接分支；新符号在
   版本号已到、实际却还没有它的测试版系统上为空地址，一调用就崩溃。Xcode 27.2 SDK 的 `Date` `<=`／`>=` 即如此
-  （macOS 27.2 测试版扫码登录闪退），所以 `Date` 只用 `<`／`>` 比较。发版时 `release.py prepare` 列出主程序的
-  弱链接符号，不在白名单里的就停止，见 `docs/release/README.md`。
+  （macOS 27.2 测试版扫码登录闪退），所以 `Date` 只用 `<`／`>` 比较。CI 与发版按同一规则拦截已知危险的弱链接符号，
+  其他新增符号仅提示复核，见 `docs/release/README.md`。
 - 用户可见 App、构建产品与 Swift app module 为 `BiliKit`；仓库、Xcode 工程、内部 App target
   和 `BiliKitMacTests` 保留 `BiliKitMac`，与原 BiliKit userscript 仓库区分。
 - App 身份按渠道而不按 Debug／Release 区分，只在 `Configuration/BiliKit-Channel.xcconfig` 派生。正式渠道是

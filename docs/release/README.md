@@ -57,8 +57,12 @@ python3 Scripts/release/release.py prepare --output /private/tmp/bilikit-release
 - Archive 以 `BILIKIT_CHANNEL=Production` 构建，App 是正式渠道身份（Bundle ID、显示名 BiliKit、`AppIcon`、正式 feed），
   archive 后、export 前即核对；工程默认的开发渠道见 [`../ARCHITECTURE.md`](../ARCHITECTURE.md)「平台与命名」。
 - Archive 为 macOS App Archive，Products 只有预期 App；App 主程序仅 `arm64`，嵌套 Mach-O 均含 `arm64`。
-- App 主程序的弱链接符号都在 [`Scripts/release/weak-imports.txt`](../../Scripts/release/weak-imports.txt) 白名单内；
-  多出的符号在版本号已到、实际还没有它的测试版系统上为空地址，会让 App 一调用就崩溃。
+- CI 复用 App 测试构建的 Debug 主程序和可选的调试动态库扫描弱链接。Debug 与 Release 的引用可能不同，
+  `prepare` 在 Release Archive 完成后、Developer ID 导出前独立扫描。两处均拦截已知危险符号
+  （Foundation `Date.<=` 与 `Date.>=`），导出件与 DMG 内的 App 也复查危险符号。
+- [`weak-imports.txt`](../../Scripts/release/weak-imports.txt) 只用于过滤重复提示，不能豁免危险符号。
+  CI 额外读取 [Debug 基线](../../Scripts/release/weak-imports-debug.txt)，其中的符号首次进入 Release 仍会提示。
+  其他新增符号仅告警，按来源库和可读名核对调用处的系统版本保护与回退路径，无需为消除提示重打包。
 - Developer ID、Hardened Runtime、secure timestamp 与嵌套签名正确；entitlement 只含最小能力，无
   `get-task-allow`、用户选择文件读写以外的文件权限、App Group 或 runtime exception。
 - App／DMG 不含源码、fixture、reference、trace、日志、dSYM、凭据或开发产物。

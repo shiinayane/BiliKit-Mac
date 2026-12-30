@@ -38,9 +38,13 @@ CASK_URL = ('url "https://github.com/' + REPO + '/releases/download/v#{version.c
             'BiliKit-#{version.csv.first}-#{version.csv.second}-arm64.dmg"')
 CASK_VERSION = re.compile(r'^  version "([^",]+),(\d+)"$', re.M)
 CASK_SHA256 = re.compile(r'^  sha256 "([0-9a-f]{64})"$', re.M)
-# 主程序允许的弱链接符号；为什么要拦、怎样加条目写在文件头里。
+# 部分 macOS 27.2 测试版缺失这两个实现，版本判断通过后仍会调用空地址，见 ARCHITECTURE「平台与命名」。
+BLOCKED_WEAK_IMPORTS = {
+    '_$s10Foundation4DateV2leoiySbAC_ACtFZ': 'Foundation.Date.<=',
+    '_$s10Foundation4DateV2geoiySbAC_ACtFZ': 'Foundation.Date.>=',
+}
 WEAK_IMPORTS = ROOT / 'Scripts/release/weak-imports.txt'
-WEAK_IMPORT = re.compile(r'^\s*\(undefined\) weak external (\S+) \(from [^)]+\)$')
+WEAK_IMPORT = re.compile(r'^\s*\(undefined\) weak external (\S+) \(from ([^)]+)\)$')
 
 
 def require(ok, message):
@@ -220,18 +224,46 @@ def verify_architectures(architectures, *, is_app):
 
 
 def weak_imports(nm_output):
-    """`nm -m` 输出里由其他库提供、弱链接的符号（mangled 名）；本程序自己定义的 weak 符号不算。"""
-    return {m.group(1) for line in nm_output.splitlines() if (m := WEAK_IMPORT.match(line))}
+    """只取由外部库提供的弱引用及其来源，忽略程序自己定义的 weak 符号。"""
+    return {m[1]: m[2] for line in nm_output.splitlines() if (m := WEAK_IMPORT.match(line))}
 
 
-def allowed_weak_imports(text):
-    return {line.split('#', 1)[0].strip() for line in text.splitlines() if line.split('#', 1)[0].strip()}
+def app_weak_imports(app):
+    # Xcode 的 Debug 主程序可能只是启动壳，真正的调用在同目录的调试动态库中。
+    executable = app / 'Contents/MacOS/BiliKit'
+    imports = weak_imports(run('nm', '-m', '-u', '-arch', 'arm64', executable))
+    debug = executable.with_suffix('.debug.dylib')
+    if debug.exists():
+        imports.update(weak_imports(run('nm', '-m', '-u', '-arch', 'arm64', debug)))
+    return imports
 
 
-def verify_weak_imports(names, allowed):
-    # 弱链接符号在版本号已到、实际还没有该符号的测试版系统上为空地址，调用即崩溃，见 ARCHITECTURE「平台与命名」。
-    unexpected = sorted(names - allowed)
-    require(not unexpected, '主程序有未裁决的弱链接符号，先查引入它的代码（见 weak-imports.txt）：' + ', '.join(unexpected))
+def reject_dangerous_imports(imports):
+    blocked = [label for name, label in BLOCKED_WEAK_IMPORTS.items() if name in imports]
+    require(not blocked, '主程序引用已知危险弱符号，请改写调用：' + ', '.join(blocked))
+
+
+def verify_weak_imports(imports, baseline):
+    reject_dangerous_imports(imports)
+    unknown = sorted(imports.keys() - baseline)
+    if not unknown:
+        return
+    # 可读名只用于提示，工具不可用时仍输出原始符号。
+    try:
+        labels = run('xcrun', 'swift-demangle', '--compact', *unknown).splitlines()
+    except (OSError, subprocess.CalledProcessError):
+        labels = unknown
+    prefix = '::warning::' if os.environ.get('GITHUB_ACTIONS') == 'true' else '警告：'
+    for name, label in zip(unknown, labels if len(labels) == len(unknown) else unknown):
+        print(f'{prefix}新增弱链接符号 {imports[name]}: {label}', file=sys.stderr)
+
+
+def check_weak_imports(app, *, debug=False):
+    text = WEAK_IMPORTS.read_text()
+    if debug:
+        text += '\n' + WEAK_IMPORTS.with_name('weak-imports-debug.txt').read_text()
+    baseline = {line.partition('#')[0].strip() for line in text.splitlines()}
+    verify_weak_imports(app_weak_imports(app), baseline)
 
 
 def verify_production_identity(info):
@@ -253,8 +285,8 @@ def verify_app(app, state, notarized=True):
             and all(info.get(k) is False for k in ('SUEnableDownloaderService', 'SUEnableSystemProfiling'))
             and info.get('SUSignedFeedFailureExpirationInterval') == 0, '更新验签或 Sparkle 安全配置错误')
     run('codesign', '--verify', '--deep', '--strict', app)
-    verify_weak_imports(weak_imports(run('nm', '-m', '-arch', 'arm64', app / 'Contents/MacOS/BiliKit')),
-                        allowed_weak_imports(WEAK_IMPORTS.read_text()))
+    # 导出件和挂载的 DMG 仍独立拦截危险符号，新增符号的提示只在 Archive 输出一次。
+    reject_dangerous_imports(app_weak_imports(app))
     binaries = []
     for path in sorted(app.rglob('*')):
         if path.is_symlink() or not path.is_file() or 'Mach-O' not in run('file', '-b', path):
@@ -403,6 +435,7 @@ def prepare(out):
         # export 会按 Bundle ID 联网补建 Developer ID profile，身份不对要在 export 之前停下。
         verify_production_identity(plistlib.loads((archive / 'Products/Applications/BiliKit.app/Contents/Info.plist').read_bytes()))
     step('archive', build_archive)
+    check_weak_imports(archive / 'Products/Applications/BiliKit.app')
     step('export', lambda: logged(out / 'export.log', 'xcodebuild', '-exportArchive', '-archivePath', archive,
                                 '-exportOptionsPlist', ROOT / 'Scripts/release/ExportOptions.plist', '-exportPath', out / 'export',
                                 '-allowProvisioningUpdates'))

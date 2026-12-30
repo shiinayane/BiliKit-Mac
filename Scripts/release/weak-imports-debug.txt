@@ -1,0 +1,5 @@
+# 仅过滤 Debug 启动壳和未优化代码的提示，Release 仍按 weak-imports.txt 单独判断。
+__dyld_get_dlopen_image_header  # libSystem: _dyld_get_dlopen_image_header
+_$s12AVFoundation22AVPartialAsyncPropertyC18keyFromDescriptionSSvg  # libswiftAVFoundation: AVPartialAsyncProperty.keyFromDescription
+_$s12AVFoundation22AVPartialAsyncPropertyC19usableFromInlineKeySSvgTj  # libswiftAVFoundation: AVPartialAsyncProperty.usableFromInlineKey
+_$s7SwiftUI13ToolbarSpacerVAA012CustomizableC7ContentAAWP  # SwiftUI: ToolbarSpacer 对 CustomizableToolbarContent 的协议见证表

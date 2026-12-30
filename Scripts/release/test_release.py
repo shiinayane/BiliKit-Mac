@@ -1,5 +1,6 @@
 """Release safety contracts; no Keychain, signing, network or external mutation."""
 import importlib.util
+import io
 import json
 import sys
 sys.dont_write_bytecode = True
@@ -23,19 +24,58 @@ class ReleaseSafetyTests(unittest.TestCase):
             with self.subTest(architectures=architectures, is_app=is_app), self.assertRaises(ValueError):
                 release.verify_architectures(architectures, is_app=is_app)
 
-    def test_unreviewed_weak_imports_stop_the_release(self):
+    def test_only_known_dangerous_weak_imports_block_even_if_baselined(self):
+        for op in ('le', 'ge'):
+            symbol = f'_$s10Foundation4DateV2{op}oiySbAC_ACtFZ'
+            with self.subTest(op=op), self.assertRaisesRegex(ValueError, 'Date'):
+                imports = release.weak_imports(f'(undefined) weak external {symbol} (from Foundation)')
+                release.verify_weak_imports(imports, {symbol})
+
+    def test_new_weak_import_warns_without_blocking_or_reporting_known_and_local_symbols(self):
+        known = '_$s7SwiftUI16GlassButtonStyleVACycfC'
         nm = '\n'.join([
-            '                 (undefined) weak external _$s10Foundation4DateV2leoiySbAC_ACtFZ (from Foundation)',
-            '                 (undefined) weak external _$s7SwiftUI16GlassButtonStyleVACycfC (from SwiftUI)',
+            '                 (undefined) weak external _NewAPI (from AppKit)',
+            f'                 (undefined) weak external {known} (from SwiftUI)',
             '                 (undefined) external _$s10Foundation4DateV3nowACvgZ (from Foundation)',
             '0000000100188f2c (__TEXT,__text) weak external _$s21BiliVideoCollectionUI4ownN (owned)',
         ])
-        names = release.weak_imports(nm)
-        self.assertEqual(names, {'_$s10Foundation4DateV2leoiySbAC_ACtFZ', '_$s7SwiftUI16GlassButtonStyleVACycfC'})
-        allowed = release.allowed_weak_imports(release.WEAK_IMPORTS.read_text())
-        release.verify_weak_imports({'_$s7SwiftUI16GlassButtonStyleVACycfC'}, allowed)
-        with self.assertRaises(ValueError):
-            release.verify_weak_imports(names, allowed)
+        with patch('sys.stderr', new_callable=io.StringIO) as warnings:
+            release.verify_weak_imports(release.weak_imports(nm), {known})
+        output = warnings.getvalue()
+        self.assertIn('AppKit', output)
+        self.assertIn('_NewAPI', output)
+        self.assertNotIn('GlassButtonStyle', output)
+        self.assertNotIn('Foundation', output)
+        self.assertNotIn('BiliVideoCollectionUI', output)
+
+    def test_debug_launcher_does_not_hide_dangerous_imports_in_debug_library(self):
+        with tempfile.TemporaryDirectory() as directory:
+            app = Path(directory)
+            binaries = app / 'Contents/MacOS'
+            binaries.mkdir(parents=True)
+            (binaries / 'BiliKit.debug.dylib').touch()
+
+            def nm(*args):
+                if args[-1].name == 'BiliKit.debug.dylib':
+                    return '(undefined) weak external _$s10Foundation4DateV2geoiySbAC_ACtFZ (from Foundation)'
+                return ''
+
+            with patch.object(release, 'run', nm), self.assertRaisesRegex(ValueError, 'Date'):
+                release.check_weak_imports(app, debug=True)
+
+    def test_debug_only_symbol_still_warns_in_release(self):
+        with tempfile.TemporaryDirectory() as directory, patch('sys.stderr', new_callable=io.StringIO) as warnings:
+            root = Path(directory)
+            baseline = root / 'weak-imports.txt'
+            baseline.write_text('')
+            (root / 'weak-imports-debug.txt').write_text('_DebugAPI  # libSystem')
+            with patch.object(release, 'WEAK_IMPORTS', baseline), patch.object(
+                release, 'app_weak_imports', return_value={'_DebugAPI': 'libSystem'}
+            ):
+                release.check_weak_imports(root, debug=True)
+                self.assertEqual(warnings.getvalue(), '')
+                release.check_weak_imports(root)
+                self.assertIn('_DebugAPI', warnings.getvalue())
 
     def test_only_production_channel_identity_can_be_released(self):
         production = {'CFBundleIdentifier': release.BUNDLE, 'CFBundleDisplayName': 'BiliKit',
